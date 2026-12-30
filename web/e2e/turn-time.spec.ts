@@ -17,7 +17,7 @@ async function open(page: Page, language: string) {
   await page.clock.setFixedTime(new Date("2026-12-18T12:00:00+08:00"));
   // Each run's changes were recorded: a turn whose changes never were says nothing of files (WEB-U-824), and the line
   // beside the time is what is looked at here.
-  await page.route(/\/runs\/[^/]+\/changes$/, (route) =>
+  await page.route(/\/runs\/[^/]+\/changes(\?|$)/, (route) =>
     route.fulfill({
       json: {
         run_id: new URL(route.request().url()).pathname.split("/").at(-2),

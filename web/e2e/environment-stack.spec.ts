@@ -57,10 +57,10 @@ test("E2E-ENV-010 retained file, pytest and headless browser after a switch", as
   // and Safe Browsing. So none may show.
   const notes = await page
     .getByRole("region", { name: "Transcript" })
-    .getByText(/^Blocked network access to /)
+    .getByText(/^The agent couldn't reach /)
     .allTextContents();
   const hosts = notes.map(
-    (note) => /^Blocked network access to ([^:]+):/.exec(note)?.[1] ?? note,
+    (note) => /^The agent couldn't reach ([^:]+):/.exec(note)?.[1] ?? note,
   );
   expect(hosts).toEqual([]);
   await page.locator(".activity-heading").last().click();

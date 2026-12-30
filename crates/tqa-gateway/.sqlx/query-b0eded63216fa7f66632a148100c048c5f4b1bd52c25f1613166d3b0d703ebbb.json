@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM egress_refusals WHERE ctid = ANY(ARRAY(SELECT ctid FROM egress_refusals WHERE conversation_id=$1 LIMIT $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b0eded63216fa7f66632a148100c048c5f4b1bd52c25f1613166d3b0d703ebbb"
+}

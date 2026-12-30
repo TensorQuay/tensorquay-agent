@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { newActionKey } from "../api/action-key";
 import { ApiError } from "../api/error";
@@ -13,11 +13,13 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Skeleton } from "../ui/Skeleton";
 
 import {
+  ENVIRONMENTS_KEY,
   SANDBOX_BACKEND_KEY,
   type SandboxBackend,
   type SandboxBackendApi,
   type SandboxBackendName,
 } from "./admin/templates";
+import { BackendForNowLine } from "./BackendForNow";
 import { LoadFailure } from "./LoadFailure";
 import { PageSection } from "./SettingsPage";
 
@@ -91,6 +93,20 @@ export function WhereTasksRun({ api }: { api: SandboxBackendApi }) {
     retry: false,
     refetchInterval: (query) => readAgain(query.state.data),
   });
+  // At a build's end the gateway checks its environment again: the list of them is read again too (WEB-U-912).
+  const cache = useQueryClient();
+  const builds = useRef(new Set<string>());
+  useEffect(() => {
+    if (!read.data) return;
+    const now = new Set(
+      read.data.environments
+        .filter((item) => item.rootfs === "building")
+        .map((item) => item.name),
+    );
+    const ended = [...builds.current].some((name) => !now.has(name));
+    builds.current = now;
+    if (ended) void cache.invalidateQueries({ queryKey: ENVIRONMENTS_KEY });
+  }, [cache, read.data]);
   // The backend picked and not yet saved, held here with the version it was picked on: a newer choice read (another
   // administrator's, after a conflict) starts the form again from it.
   const [picked, setPicked] = useState<{
@@ -231,6 +247,7 @@ function Choice({
           ? t("environments.where.microvmReady")
           : t(MICROVM_REASONS[microvm.reason ?? "other"])}
       </p>
+      <BackendForNowLine current={current} />
       {!current.docker.ready && (
         <p className="type-small">{t("environments.where.dockerNotRunning")}</p>
       )}

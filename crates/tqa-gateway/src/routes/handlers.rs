@@ -130,6 +130,11 @@ pub(crate) enum Handler {
     Profiles(ProfileRoute),
     Channels(ChannelRoute),
     Environment,
+    /// What a point would leave out, the choice, and bringing back (ADR-0048).
+    LeftOutWould,
+    Turns,
+    LeftOutChoose,
+    LeftOutBringBack,
     Events,
     Message,
     HeldMessages,
@@ -210,6 +215,7 @@ pub(crate) enum Handler {
     WorkspaceUpdate,
     WorkspaceFork,
     HostKeys(HostKeyRoute),
+    EgressRefusals,
     /// The desktop's screen (ADR-0039 slice 5).
     Screen(ScreenRoute),
     /// A task's watchers, as its person sees and stops them (ADR-0042).
@@ -234,6 +240,8 @@ pub(crate) struct Route {
 pub(crate) enum WatcherRoute {
     List,
     Stop,
+    SendLines,
+    DropLines,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

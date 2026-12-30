@@ -83,7 +83,9 @@ function Overview({ api, teams }: { api: OverviewApi; teams: boolean }) {
             readiness.data
               ? readiness.data.ready
                 ? "ok"
-                : "danger"
+                : readiness.data.preparing
+                  ? "warn"
+                  : "danger"
               : undefined
           }
           loading={readiness.isPending}
@@ -96,10 +98,12 @@ function Overview({ api, teams }: { api: OverviewApi; teams: boolean }) {
               ? t("overview.ready", {
                   count: Object.keys(readiness.data.checks).length,
                 })
-              : t("overview.notReady", {
-                  count: failing.length,
-                  checks: failing.join(", "),
-                }))}
+              : readiness.data.preparing
+                ? t("health.preparing")
+                : t("overview.notReady", {
+                    count: failing.length,
+                    checks: failing.join(", "),
+                  }))}
         </Line>
         <Line
           label={t("settings.models")}

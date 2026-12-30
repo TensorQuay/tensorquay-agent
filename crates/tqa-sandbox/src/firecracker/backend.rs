@@ -227,7 +227,7 @@ impl FirecrackerBackend {
     }
 
     /// A registry pin's local image ID, or `None` when not exactly one build lists it.
-    async fn located(
+    pub(super) async fn located(
         &self,
         image: &crate::ImageRef,
     ) -> Result<Option<crate::ImageRef>, SandboxError> {
@@ -271,7 +271,7 @@ impl FirecrackerBackend {
     /// The configured VM host image's ID when it is pinned by that ID. The guest init comes from the rootfs builder, so a
     /// rootfs from another VM host image is refused; a registry digest need not be the ID the builder recorded, so then
     /// the builder is not compared.
-    fn builder(&self) -> Option<String> {
+    pub(super) fn builder(&self) -> Option<String> {
         self.config
             .vmm_image
             .is_local()
@@ -669,6 +669,10 @@ impl SandboxBackend for FirecrackerBackend {
         })
     }
 
+    async fn image_revision(&self, image: &crate::ImageRef) -> Result<Option<u16>, SandboxError> {
+        let rootfs = self.verified_rootfs(image).await?;
+        Ok(Some(rootfs.protocol_revision))
+    }
     async fn address(&self, handle: &SandboxHandle) -> Result<std::net::IpAddr, SandboxError> {
         let container = self.owned(handle).await?;
         // As in Docker mode: an exited VM host (after a host reboot, or a VM that died) is not a live sandbox.
@@ -893,7 +897,7 @@ fn storage(error: &std::io::Error) -> SandboxError {
     ))
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     bound: Duration,
     work: impl FnOnce() -> Result<T, SandboxError> + Send + 'static,
 ) -> Result<T, SandboxError> {

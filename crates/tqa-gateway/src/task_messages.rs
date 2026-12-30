@@ -525,6 +525,7 @@ async fn tell(state: &Arc<State>, undelivered: &Undelivered) -> Result<(), Gatew
             title: to.title,
             hop: undelivered.hop.saturating_add(1),
         })),
+        left_out: None,
     };
     let key = format!("{UNDELIVERED}{}", undelivered.key);
     match crate::actions::send_turn(state, &person, &undelivered.sender, (&key, turn), None).await {
@@ -574,6 +575,7 @@ fn turn(
             title: me.title.clone(),
             hop,
         })),
+        left_out: None,
     })
 }
 
@@ -794,6 +796,7 @@ async fn no_answer(
             title: me.title.clone(),
             hop: question.hop.saturating_add(1),
         })),
+        left_out: None,
     };
     match crate::actions::send_turn(state, &person, &question.from, (&key, turn), None).await {
         Ok(_) | Err(GatewayError::NotFound | GatewayError::Conflict("conversation_deleted")) => {

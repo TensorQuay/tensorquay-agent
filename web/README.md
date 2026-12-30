@@ -182,9 +182,11 @@ and runtime with a narrow administrator Ask rule. It independently observes the 
 replay and refusal responses, and checks the resulting workspace on the host. Its expiry case uses the default
 five-minute lifetime. Set `TQA_WEB_EVIDENCE_DIR` to retain its light/dark captures.
 
-A live `egress_denied` error becomes one quiet line, "Blocked network access to <host>:<port> - it is not on the
-allow-list.", at most once per destination per minute by the store's clock; it is never stored, so a reload shows only the
-denied `fetch_url` activity line, which uses the same words. Repository clones read "Cloning the repository…",
+A site that the network proxy refused becomes one quiet line in the turn it happened in, "The agent couldn't reach
+<host>:<port>: …" with its reason. The task page reads the task's stored refusals (`GET …/egress-refusals`) when it opens,
+after a lost connection and after a live `egress_denied` error, so the line is there after a reload too. Until they are read,
+or with an older gateway, the live error's line names the site without a reason. A denied `fetch_url` says it in its own line,
+and no second one is shown. Repository clones read "Cloning the repository…",
 "Repository cloned" or "Clone failed: <reason>" from their stable code; a skipped clone is hidden.
 The shell fills the viewport. The conversation scrolls inside its own column and keeps the composer visible.
 Admission updates use unsequenced `session.ready` metadata. The bar shows "Waiting for a free slot · 2 ahead"

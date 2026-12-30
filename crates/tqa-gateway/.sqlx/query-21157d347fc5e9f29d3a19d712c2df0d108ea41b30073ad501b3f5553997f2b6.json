@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.backend,c.template_digest,(SELECT t.image FROM templates t WHERE t.name=c.template AND t.enabled AND (t.check_state<>'refused' OR t.check_reason LIKE 'rootfs_%')) AS \"current?\" FROM conversations c WHERE c.id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "backend",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "backend"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "template_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "template_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "current?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "21157d347fc5e9f29d3a19d712c2df0d108ea41b30073ad501b3f5553997f2b6"
+}

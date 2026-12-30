@@ -37,6 +37,8 @@ export type Known = {
   opening?: Transcript | undefined;
   /** The gateway's list of its messages; null: not read yet. */
   list?: QueuedMessages | null;
+  /** An administrator may have a step of their own after a failure. */
+  admin?: boolean;
 };
 
 /**
@@ -71,7 +73,7 @@ export function usePrompt(
   initial: FirstMessage | null,
   /** The gateway's list of messages can't be read, so it can't show one whose environment didn't start. */
   unlisted = false,
-  { opening, list }: Known = {},
+  { opening, list, admin = false }: Known = {},
 ) {
   const [draft, setDraft] = useState("");
   const [prompt, setPrompt] = useState<Prompt | null>(() =>
@@ -108,7 +110,7 @@ export function usePrompt(
       : null;
   const failure = !request.pending
     ? frameFailure
-      ? failureSentence(actionFailure(frameFailure.code), t)
+      ? failureSentence(actionFailure(frameFailure.code), t, admin)
       : request.error
         ? requestFailureMessage(request.error, t)
         : null
@@ -192,6 +194,8 @@ export function usePrompt(
           failure: failure ?? null,
           status: progress ?? ("sending" as const),
           message: prompt.message,
+          /** It didn't come from the box: sent once more, it leaves the box alone, too. */
+          again: prompt.again,
         }
       : null,
   };

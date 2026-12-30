@@ -1,10 +1,11 @@
-//! RT-I-015: pre-run failures journal a turn without executing a model step.
+//! RT-I-015: pre-run failures journal a turn without executing a model step. RT-I-100: such a turn's choice of what is left
+//! out (ADR-0048) is journaled just before it, as any other's.
 mod support;
 use std::sync::Arc;
 use support::{MemorySink, TestResult, assert_closed, turn};
 use tokio_util::sync::CancellationToken;
 use tqa_core::{CoreError, PreRunFailure, RunOutcome, fail_before_run};
-use tqa_types::{ErrorCode, Event, ServerFrame};
+use tqa_types::{ErrorCode, Event, LeftOutPart, RunFailure, Seq, ServerFrame};
 
 fn failure(history: &[ServerFrame]) -> PreRunFailure<'_> {
     PreRunFailure {
@@ -101,6 +102,7 @@ async fn rt_i_015_pre_run_failure_leaves_idle_history_unchanged_and_validates_in
     );
     let mut input = failure(&[]);
     input.message = Some(tqa_core::UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -131,5 +133,61 @@ async fn rt_i_015_pre_run_failure_refuses_to_replace_an_active_model_step() -> T
         Err(CoreError::Busy)
     ));
     assert_eq!(sink.frames(), history);
+    Ok(())
+}
+
+// TEST: RT-I-100
+/// The message is in the journal from now on, so its choice has to be as well; a repeated one is not written again.
+#[tokio::test]
+async fn rt_i_100_a_message_that_fails_before_its_run_keeps_its_choice() -> TestResult {
+    let first = MemorySink::new(&[]);
+    let mut input = failure(&[]);
+    input.message = Some(turn());
+    fail_before_run(&first, input, &CancellationToken::new()).await?;
+    let history = first.frames();
+    let parts = vec![LeftOutPart {
+        from: Seq::from(1),
+        through: Seq::from(3),
+    }];
+    let sink = MemorySink::new(&history);
+    let mut input = failure(&history);
+    input.message = Some(tqa_core::UserTurn {
+        left_out: Some(parts.clone()),
+        ..turn()
+    });
+    fail_before_run(&sink, input, &CancellationToken::new()).await?;
+    assert_eq!(
+        sink.types()[3..],
+        [
+            "history.left_out",
+            "message.user",
+            "run.started",
+            "run.failed"
+        ]
+    );
+    assert!(
+        matches!(&sink.events()[3], Event::HistoryLeftOut { parts: written } if *written == parts)
+    );
+    // Somebody has to act first (the network's rules), and the event says so (RT-I-103).
+    assert!(matches!(
+        sink.events()[6],
+        Event::RunFailed {
+            failure: Some(RunFailure::ActionNeeded),
+            ..
+        }
+    ));
+
+    let history = sink.frames();
+    let again = MemorySink::new(&history);
+    let mut input = failure(&history);
+    input.message = Some(tqa_core::UserTurn {
+        left_out: Some(parts),
+        ..turn()
+    });
+    fail_before_run(&again, input, &CancellationToken::new()).await?;
+    assert_eq!(
+        again.types()[7..],
+        ["message.user", "run.started", "run.failed"]
+    );
     Ok(())
 }

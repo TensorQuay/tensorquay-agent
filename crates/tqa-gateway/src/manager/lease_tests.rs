@@ -85,6 +85,7 @@ async fn behind(
             per_user,
             desktops: 4,
             taken: std::time::Duration::from_secs(30),
+            building: &[],
         },
     )
     .await?)
@@ -202,11 +203,13 @@ async fn gw_u_172_a_desktop_waiter_that_cant_start_is_no_waiter(pool: PgPool) ->
         per_user: 4,
         desktops: 1,
         taken: std::time::Duration::from_secs(30),
+        building: &[],
     };
     let room = Caps {
         per_user: 4,
         desktops: 2,
         taken: std::time::Duration::from_secs(30),
+        building: &[],
     };
     let mut connection = pool.acquire().await?;
     // Desktops full: the waiter isn't one. The holder doesn't yield, isn't handed over, and a new start doesn't wait.
@@ -321,6 +324,7 @@ async fn gw_u_201_a_holder_whose_turn_is_delivered_but_not_started_isnt_handed_o
         per_user: 4,
         desktops: 4,
         taken: std::time::Duration::from_secs(30),
+        building: &[],
     };
     let mut connection = pool.acquire().await?;
     let waiting = block(&mut connection, waiter, caps)
@@ -378,6 +382,7 @@ async fn gw_u_245_a_holder_whose_run_was_stopped_has_no_turn_in_flight(pool: PgP
         per_user: 4,
         desktops: 4,
         taken: std::time::Duration::from_secs(30),
+        building: &[],
     };
     let mut connection = pool.acquire().await?;
     assert!(
@@ -398,5 +403,53 @@ async fn gw_u_245_a_holder_whose_run_was_stopped_has_no_turn_in_flight(pool: PgP
         .await?
         .ok_or("the holder holds the lease")?;
     assert!(!next.handoff, "its next turn keeps the workspace");
+    Ok(())
+}
+
+// TEST: GW-I-755
+/// On one workspace, a task whose environment's present image was refused is a waiter like any other while that image is
+/// built: it starts on the image it has. One that may move to the image is none.
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_755_a_waiter_isnt_passed_over_for_a_build_it_never_gets(pool: PgPool) -> TestResult {
+    let owner = person(&pool).await?;
+    let waiter = task(&pool, owner, workspace(&pool, owner).await?).await?;
+    let [bound, saved] = ["b", "c"].map(|digit| format!("sha256:{}", digit.repeat(64)));
+    sqlx::query("UPDATE conversations SET backend='firecracker',template_digest=$2 WHERE id=$1")
+        .bind(waiter)
+        .bind(&bound)
+        .execute(&pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO templates (name,display_name,image,capabilities) VALUES ('workstation','Workstation',$1,'{}')",
+    )
+    .bind(&saved)
+    .execute(&pool)
+    .await?;
+    let building = [saved];
+    for (state, reason, admitted) in [
+        ("verified", None, false),
+        ("unchecked", None, false),
+        ("refused", Some("rootfs_missing"), false),
+        ("refused", Some("entrypoint"), true),
+    ] {
+        sqlx::query("UPDATE templates SET check_state=$1,check_reason=$2")
+            .bind(state)
+            .bind(reason)
+            .execute(&pool)
+            .await?;
+        let caps = Caps {
+            per_user: 4,
+            desktops: 4,
+            taken: std::time::Duration::from_secs(30),
+            building: &building,
+        };
+        let mut connection = pool.acquire().await?;
+        assert_eq!(
+            admits_waiter(&mut connection, waiter, None, caps).await?,
+            admitted,
+            "{state} {reason:?}"
+        );
+    }
     Ok(())
 }

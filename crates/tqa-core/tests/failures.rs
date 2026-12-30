@@ -30,6 +30,7 @@ async fn core_e_009_transient_status_retries_with_bounded_event_reason() -> Test
         delay_ms: 1500,
         reason: "http 503".into(),
         provider_message: Some("private-response-marker".into()),
+        provider_code: None,
         fallback_problem: None,
     }));
     // The body reaches events only as the sanitised `provider_message` (CORE-U-052), never in a reason.

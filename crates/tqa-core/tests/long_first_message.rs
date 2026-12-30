@@ -155,6 +155,7 @@ async fn run(
     }
     let (sink, provider) = (h.sink.clone(), h.provider.clone());
     let turn = message.map(|text| UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -383,6 +384,7 @@ async fn next_message(events: Vec<Event>, text: Option<&str>) -> Fallible<(Vec<E
     h.sink_with(MemorySink::new(&frames));
     let sink = h.sink.clone();
     let turn = text.map(|text| UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

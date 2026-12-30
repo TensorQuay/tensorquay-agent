@@ -36,7 +36,11 @@ pub(super) struct Execution<'a> {
     /// How many of `frames` the run was given; the rest are its own.
     given: usize,
     /// The given summary that names the history file for this run only, as it was (CORE-E-046).
-    pub renamed: Option<(usize, tqa_types::CompactionSummary)>,
+    pub renamed: Option<(tqa_types::Seq, tqa_types::CompactionSummary)>,
+    /// The events of which this run's view says that they didn't file the first message (CORE-E-071).
+    pub unfiled: Vec<tqa_types::Seq>,
+    /// It had no room for the whole of it, so it stays cut to the run's end.
+    pub first_message_stays_cut: bool,
     pub context: EventContext,
     pub cancel: CancellationToken,
     pub shutdown: CancellationToken,
@@ -55,6 +59,10 @@ pub(super) struct Execution<'a> {
     pub too_long: Option<tqa_types::TooLong>,
     /// What this run learned from such a refusal, and the estimate of the request it last sent (CORE-E-049).
     pub refused: super::model::Refused,
+    /// And its own error code (CORE-U-106).
+    pub provider_code: Option<String>,
+    /// What kind of failure ends the run, where its code alone doesn't say (ADR-0048, section 14).
+    pub failure: Option<tqa_types::RunFailure>,
     /// The PDF pages this run drew for the model, so a page shown on every request is drawn once (CORE-U-092).
     pub drawn_pages: std::sync::Mutex<super::model::DrawnPages>,
     /// The files this run's requests go without, since the model's server failed with them (CORE-U-102).
@@ -77,6 +85,8 @@ impl<'a> Execution<'a> {
             given: history.len(),
             frames: history,
             renamed: None,
+            unfiled: Vec::new(),
+            first_message_stays_cut: false,
             context: EventContext::default(),
             cancel,
             shutdown,
@@ -89,6 +99,8 @@ impl<'a> Execution<'a> {
             provider_message: None,
             too_long: None,
             refused: super::model::Refused::default(),
+            provider_code: None,
+            failure: None,
             drawn_pages: std::sync::Mutex::default(),
             held_media: super::model::HeldMedia::default(),
             native_retry: super::model::NativeRetry::default(),
@@ -262,6 +274,8 @@ impl<'a> Execution<'a> {
         self.context.run_id = Some(run_id.clone());
         let provider_message = self.provider_message.take();
         let too_long = self.too_long.take();
+        let provider_code = self.provider_code.take();
+        let kind = self.failure.take();
         if let Some((code, reason)) = failure {
             self.append(Event::RunFailed {
                 run_id,
@@ -269,11 +283,17 @@ impl<'a> Execution<'a> {
                 reason: reason.clone(),
                 provider_message: provider_message.filter(|_| code == ErrorCode::ProviderError),
                 too_long: too_long.filter(|_| code == ErrorCode::ProviderError),
+                provider_code: provider_code.filter(|_| code == ErrorCode::ProviderError),
+                failure: Some(kind.unwrap_or(tqa_types::RunFailure::of(code))),
             })
             .await?;
             Ok(RunOutcome::Failed { code, reason })
         } else {
-            self.append(Event::RunCancelled { run_id }).await?;
+            self.append(Event::RunCancelled {
+                run_id,
+                cause: None,
+            })
+            .await?;
             Ok(RunOutcome::Cancelled)
         }
     }
@@ -330,14 +350,12 @@ impl<'a> Execution<'a> {
     /// journal's are the ones to go on with (CORE-U-110). Only the states that a summary of this run replaced are gone.
     pub fn into_given(mut self) -> Vec<ServerFrame> {
         self.frames.truncate(self.given);
-        if let Some((index, before)) = self.renamed.take()
-            && let Some(ServerFrame::Event {
-                event: Event::Compaction { summary, .. },
-                ..
-            }) = self.frames.get_mut(index)
+        if let Some((seq, before)) = self.renamed.take()
+            && let Some(summary) = tqa_context::summary_mut(&mut self.frames, seq)
         {
             *summary = before;
         }
+        tqa_context::first_message_filed_again(&mut self.frames, &self.unfiled);
         self.frames
     }
     pub async fn join_workers(&mut self) {

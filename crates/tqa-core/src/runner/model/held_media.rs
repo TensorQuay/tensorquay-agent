@@ -209,6 +209,7 @@ impl Execution<'_> {
             delay_ms: 0,
             reason: provider_reason(error),
             provider_message: error.provider_message(),
+            provider_code: error.provider_code(),
             fallback_problem: None,
         })
         .await?;

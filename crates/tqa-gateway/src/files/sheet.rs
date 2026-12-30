@@ -52,6 +52,9 @@ pub(crate) struct SheetQuery {
     path: String,
     /// The sheet to show; the first when absent.
     sheet: Option<String>,
+    /// As a file's reads take it (GW-I-660): the page reads a file again by itself once it changed.
+    #[serde(default)]
+    if_awake: bool,
 }
 
 /// The table the panel shows.
@@ -121,7 +124,7 @@ pub(crate) async fn sheet(
     let format = Format::of(&target).ok_or(GatewayError::PreviewUnsupported)?;
     let files = &state.config.files;
     let limit = files.preview(files.preview_sheet_bytes);
-    let body = match tree(&state, &user, &id, (true, false)).await? {
+    let body = match tree(&state, &user, &id, (!query.if_awake, false)).await? {
         Tree::Directory(root) => directory_download(root, target, limit).await?.1,
         Tree::Runtime(link) => {
             let (_, stream) = linked::download(state.clone(), link, &target, limit).await?;

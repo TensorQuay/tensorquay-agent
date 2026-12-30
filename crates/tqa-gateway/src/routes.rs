@@ -333,6 +333,11 @@ pub(crate) const ROUTES: &[Route] = &[
     },
     Route {
         method: "GET",
+        path: "/api/v1/conversations/{id}/egress-refusals",
+        handler: Handler::EgressRefusals,
+    },
+    Route {
+        method: "GET",
         path: "/api/v1/conversations/{id}/screen/notices",
         handler: Handler::Screen(ScreenRoute::Notices),
     },
@@ -350,6 +355,16 @@ pub(crate) const ROUTES: &[Route] = &[
         method: "POST",
         path: "/api/v1/conversations/{id}/watchers/stop",
         handler: Handler::Watchers(WatcherRoute::Stop),
+    },
+    Route {
+        method: "POST",
+        path: "/api/v1/conversations/{id}/watchers/lines/send",
+        handler: Handler::Watchers(WatcherRoute::SendLines),
+    },
+    Route {
+        method: "POST",
+        path: "/api/v1/conversations/{id}/watchers/lines/drop",
+        handler: Handler::Watchers(WatcherRoute::DropLines),
     },
     Route {
         method: "GET",
@@ -760,6 +775,26 @@ pub(crate) const ROUTES: &[Route] = &[
         method: "PUT",
         path: "/api/v1/conversations/{id}/environment",
         handler: Handler::Environment,
+    },
+    Route {
+        method: "GET",
+        path: "/api/v1/conversations/{id}/history/left-out",
+        handler: Handler::LeftOutWould,
+    },
+    Route {
+        method: "PUT",
+        path: "/api/v1/conversations/{id}/history/left-out",
+        handler: Handler::LeftOutChoose,
+    },
+    Route {
+        method: "POST",
+        path: "/api/v1/conversations/{id}/history/left-out/bring-back",
+        handler: Handler::LeftOutBringBack,
+    },
+    Route {
+        method: "GET",
+        path: "/api/v1/conversations/{id}/turns",
+        handler: Handler::Turns,
     },
     Route {
         method: "GET",

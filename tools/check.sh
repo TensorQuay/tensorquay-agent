@@ -180,6 +180,10 @@ if [[ "$skip_audit" == true ]]; then
 else
     run_gate G-10-audit python3 tools/git-guard.py audit
 fi
+# G-16 (TK-U-070): every test that a plain run leaves out has a place where it does run. How long ago the release run's
+# steps ran is asked only when a release is made (--release VERSION), never of a pull request.
+run_gate G-16-unit python3 -m unittest tools/test_skipped_tests.py
+run_gate G-16 python3 tools/skipped_tests.py
 run_gate G-10-unit python3 -m unittest tools/test_git_guard.py tools/test_install_gitleaks.py
 run_gate G-10-secrets python3 tools/check-secrets.py
 finish

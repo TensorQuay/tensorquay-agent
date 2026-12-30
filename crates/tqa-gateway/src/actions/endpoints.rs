@@ -54,6 +54,7 @@ pub(crate) async fn message(
             text: body.text,
             attachments: body.attachments,
             host_keys: Vec::new(),
+            left_out: None,
         },
     )?;
     // Before the message is stored: the sandbox it may start reads the zone (GW-I-571).

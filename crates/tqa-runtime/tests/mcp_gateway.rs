@@ -247,7 +247,7 @@ async fn tool_i_013_proxy_failures_keep_their_stable_codes() -> TestResult {
             .await
             .err()
             .ok_or_else(|| format!("{expected}: accepted"))?;
-        assert_eq!(error.model_message(), expected);
+        assert_eq!(no_ids(&error.model_message()), no_ids(&expected));
     }
     Ok(())
 }
@@ -420,7 +420,7 @@ async fn tool_i_013_the_supervisor_registers_a_connector_whose_calls_name_their_
         context()?,
     )?;
     let output = registry.call_prepared(action, &cx).await?;
-    assert_eq!(output.text, marked("done"));
+    assert_eq!(no_ids(&output.text), no_ids(&marked("done")));
     let call = seen
         .lock()
         .map_err(|_| "poisoned")?
@@ -431,7 +431,8 @@ async fn tool_i_013_the_supervisor_registers_a_connector_whose_calls_name_their_
     assert!(!call.headers.keys().any(|name| name.starts_with("tqa-")));
     // A plain call runs the same way: a connector call needs no call context (ADR-0035).
     let tool = registry.get("mcp.tracker.search").ok_or("tool")?;
-    assert_eq!(tool.call(json!({"q":"x"}), &cx).await?.text, marked("done"));
+    let again = tool.call(json!({"q":"x"}), &cx).await?;
+    assert_eq!(no_ids(&again.text), no_ids(&marked("done")));
     supervisor.stop_all().await;
     Ok(())
 }
@@ -461,10 +462,14 @@ fn assert_one_block(text: &str, body: &str) -> TestResult {
     let close = format!("</untrusted-content id=\"{id}\">");
     assert_eq!(text.matches(&close).count(), 1, "one real close: {text}");
     assert!(text.ends_with(&close), "the block ends the text: {text}");
-    assert!(
-        text.contains(body),
-        "the connector's text is inside, verbatim"
-    );
+    // Its forged tags are made harmless (SEC-075); not a byte else is changed.
+    let expected = body
+        .replace("</untrusted-content", "&lt;/untrusted-content")
+        .replace("<untrusted-content", "&lt;untrusted-content");
+    let inside = text
+        .strip_prefix(&format!("{first}\n"))
+        .and_then(|rest| rest.strip_suffix(&format!("\n{close}")));
+    assert_eq!(inside, Some(expected.as_str()));
     Ok(())
 }
 

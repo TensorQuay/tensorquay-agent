@@ -8,7 +8,7 @@ pub const SOCKET: &str = "tqa-watch";
 /// The most bytes of one request.
 pub const MAX_REQUEST: usize = 16 * 1024;
 /// The most bytes of a watcher's command.
-pub const MAX_COMMAND: usize = 4096;
+pub const MAX_COMMAND: usize = tqa_types::MAX_WATCHER_COMMAND_BYTES;
 
 /// What `tqa-watch` asks.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

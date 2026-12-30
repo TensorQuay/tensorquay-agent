@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { api } from "../api/client";
 import { ApiError } from "../api/error";
@@ -16,9 +16,13 @@ import { Skeleton } from "../ui/Skeleton";
 import { ChangeRow } from "./ChangeRow";
 import { DiffView } from "./DiffView";
 import "./changes-catalogue";
-import { filesRetry, mayLoadLater, waitingForSlot } from "./file-errors";
+import { filesRetry, waitingForSlot } from "./file-errors";
+import { mayLoadLater } from "./file-failure";
 import { previewKind } from "./file-kind";
+import { isResting, pressFor, readFor } from "./page-asks";
+import { RestingFiles } from "./RestingFiles";
 import { SlotWait } from "./SlotWait";
+import { useOpened } from "./use-opened";
 
 /** A run by its message's first line and when it started. */
 export type RunChoice = { id: string; label: string; startedAt: string | null };
@@ -28,12 +32,15 @@ export function ChangesView({
   conversationId,
   runs,
   running,
+  refresh,
   onOpenFile,
 }: {
   conversationId: string;
   /** In order; the last is the latest run. */
   runs: readonly RunChoice[];
   running: boolean;
+  /** The panel's button that reads it all again, at the first row's end. */
+  refresh?: ReactNode;
   /** Shows a file as what it is in the Files tab: a created file, or a changed image. */
   onOpenFile?: (path: string) => void;
 }) {
@@ -55,11 +62,14 @@ export function ChangesView({
       : latest;
   if (!run)
     return (
-      <p className="type-small muted files-state">{t("changes.noRuns")}</p>
+      <div className="files-row">
+        <p className="type-small muted">{t("changes.noRuns")}</p>
+        {refresh}
+      </div>
     );
   return (
     <div className="changes-view stack">
-      <div className="changes-picker">
+      <div className="changes-picker files-row">
         {/* A run is named by its first message: one line each, and Latest on the button only (WEB-E2E-097). */}
         <MenuButton
           label={t("changes.run")}
@@ -86,6 +96,7 @@ export function ChangesView({
               ) : undefined,
           }))}
         />
+        {refresh}
       </div>
       {file?.run === run ? (
         <DiffView
@@ -139,9 +150,14 @@ function ChangeList({
   onOpen: (change: FileChange) => void;
 }) {
   const t = useT();
+  const queryKey = ["changes", conversationId, run];
+  useOpened(queryKey);
   const changes = useQuery({
-    queryKey: ["changes", conversationId, run],
-    queryFn: ({ signal }) => api.runChanges(conversationId, run, signal),
+    queryKey,
+    queryFn: ({ signal }) =>
+      readFor(queryKey, signal, (ifAwake) =>
+        api.runChanges(conversationId, run, signal, ifAwake),
+      ),
     ...filesRetry,
   });
   if (changes.isPending)
@@ -150,15 +166,20 @@ function ChangeList({
     ) : (
       <Skeleton label={t("changes.loading")} />
     );
-  if (changes.isError) {
+  const read = () => {
+    pressFor(queryKey);
+    void changes.refetch();
+  };
+  // What is here stays while the task rests; a read that failed says so.
+  if (isResting(changes.error) && !changes.data)
+    return <RestingFiles onShow={read} />;
+  if (!changes.data || (changes.isError && !isResting(changes.error))) {
     const code = changes.error instanceof ApiError ? changes.error.code : "";
     const key = REFUSALS[code];
     return (
       <div className="files-state stack">
         <p className="type-small muted">{t(key ?? "changes.failed")}</p>
-        {(!key || mayLoadLater(key)) && (
-          <RetryButton onRetry={() => void changes.refetch()} />
-        )}
+        {(!key || mayLoadLater(key)) && <RetryButton onRetry={read} />}
       </div>
     );
   }

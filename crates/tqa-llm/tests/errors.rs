@@ -23,6 +23,7 @@ fn llm_c_019_all_error_kinds_format_safely() -> Result<(), Box<dyn Error>> {
             LlmError::RateLimited {
                 retry_after: None,
                 message: None,
+                code: None,
             },
             "rate_limited",
             true,

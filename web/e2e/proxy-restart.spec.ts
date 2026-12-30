@@ -135,18 +135,29 @@ for (const [name, answer] of [
         ? route.abort("internetdisconnected")
         : route.fulfill({ status: answer, body: "Bad Gateway" });
     const channel = (url: string) => new URL(url).pathname.endsWith(PRICING);
+    let failed = false;
+    page.on("requestfailed", (request) => {
+      failed ||= answer === null && channel(request.url());
+    });
+    page.on("response", (response) => {
+      failed ||= response.status() === answer && channel(response.url());
+    });
     await page.route("**/api/**", bad);
-    const failed =
-      answer === null
-        ? page.waitForEvent("requestfailed", (request) =>
-            channel(request.url()),
-          )
-        : page.waitForResponse((response) => channel(response.url()));
-    // What the browser says as the reader comes back to the window; unlike the window's own, it bubbles.
-    await page.evaluate(() =>
-      document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
-    );
-    await failed;
+    // What the browser says as the reader comes back to the window; unlike the window's own, it bubbles. Said until a read
+    // of the channel has failed: beside one that is going on, as its stream has just opened, the page starts no second.
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate(() =>
+            document.dispatchEvent(
+              new Event("visibilitychange", { bubbles: true }),
+            ),
+          );
+          return failed;
+        },
+        { timeout: 20_000, intervals: [500] },
+      )
+      .toBe(true);
     await page.waitForTimeout(2_000);
     await expect(box).toHaveValue("Not sent yet");
     await expect(

@@ -379,7 +379,7 @@ async fn name(state: &State, id: &ConversationId) -> Result<(), GatewayError> {
     let task = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query!(
             "SELECT c.title, c.title_source, c.model_route, c.owner_id, \
-             (SELECT count(*) FROM events e WHERE e.conversation_id=c.id AND e.lifecycle='run.completed') AS \"completed!\" \
+             (SELECT count(*) FROM (SELECT 1 FROM events e WHERE e.conversation_id=c.id AND e.lifecycle='run.completed' LIMIT 2) few) AS \"completed!\" \
              FROM conversations c WHERE c.id=$1 AND c.state='active'",
             conversation
         )
@@ -387,7 +387,7 @@ async fn name(state: &State, id: &ConversationId) -> Result<(), GatewayError> {
         .await?)
     })
     .await?;
-    // Only after the first completed run, and only a title nobody has set.
+    // Only after the first completed run (two are enough to know that it isn't), and only a title nobody has set.
     let Some(task) = task.filter(|task| task.title_source == "message" && task.completed == 1)
     else {
         return Ok(());

@@ -106,6 +106,10 @@ pub(crate) enum Received {
     },
     /// A watcher's wake (ADR-0042), journaled as `watcher.woke`: it becomes the task's next turn.
     Wake(Box<crate::watchers::Wake>),
+    /// The agent or the person stopped this watcher, as journaled: its lines that wait are withdrawn (GW-I-423).
+    WatcherStopped(String),
+    /// The watchers that run now (ADR-0042): the link keeps the list, and the open pages are told.
+    Watchers(Vec<tqa_types::RunningWatcher>),
     /// The runtime refused a message as busy: the turn of held messages goes back to waiting when it was one
     /// (GW-I-129); otherwise the refusal reaches clients as any other.
     Busy(Box<ServerFrame>),
@@ -117,6 +121,9 @@ fn not_from_a_runtime(frame: &ServerFrame) -> Option<&'static str> {
     match frame {
         ServerFrame::MessageQueue { .. } => Some("a runtime may not send message.queue"),
         ServerFrame::TaskTitled { .. } => Some("a runtime may not send task.titled"),
+        ServerFrame::HistoryLeftOutChanged { .. } => {
+            Some("a runtime may not send history.left_out.changed")
+        }
         ServerFrame::TeamChanged { .. } => Some("a runtime may not send team.changed"),
         ServerFrame::ScreenNotice { .. } => Some("a runtime may not send screen.notice"),
         ServerFrame::HostKeyUsed { .. } | ServerFrame::HostKeyRefused { .. } => {
@@ -141,6 +148,7 @@ fn answered_here(
     match frame {
         ServerFrame::Heartbeat { run_id } => Ok(Received::Heartbeat(run_id)),
         ServerFrame::WorkspaceReply(reply) => Ok(Received::Workspace(Box::new(reply))),
+        ServerFrame::WatchersNow { watchers } => Ok(Received::Watchers(watchers)),
         ServerFrame::ScreenUpload {
             id,
             chunk,
@@ -176,6 +184,30 @@ fn answered_here(
     }
 }
 
+fn ends_a_run(frame: &ServerFrame) -> bool {
+    matches!(
+        frame,
+        ServerFrame::Event {
+            event: tqa_types::Event::RunCompleted { .. }
+                | tqa_types::Event::RunFailed { .. }
+                | tqa_types::Event::RunCancelled { .. },
+            ..
+        }
+    )
+}
+
+/// The sequence of a run's end that is no answer: it failed, or was stopped.
+fn cut_short(frame: &ServerFrame) -> Result<Option<i64>, GatewayError> {
+    match frame {
+        ServerFrame::Event {
+            seq,
+            event: tqa_types::Event::RunFailed { .. } | tqa_types::Event::RunCancelled { .. },
+            ..
+        } => wire::db_sequence(*seq).map(Some),
+        _ => Ok(None),
+    }
+}
+
 pub(crate) async fn receive(
     store: &dyn FrameSink,
     conversation: &ConversationId,
@@ -208,24 +240,9 @@ pub(crate) async fn receive(
                 ..
             }
         );
-        let cut = match &frame {
-            ServerFrame::Event {
-                seq,
-                event: tqa_types::Event::RunFailed { .. } | tqa_types::Event::RunCancelled { .. },
-                ..
-            } => Some(wire::db_sequence(*seq)?),
-            _ => None,
-        };
+        let cut = cut_short(&frame)?;
         append(store, conversation, std::slice::from_ref(&frame), bounds).await?;
-        if matches!(
-            &frame,
-            ServerFrame::Event {
-                event: tqa_types::Event::RunCompleted { .. }
-                    | tqa_types::Event::RunFailed { .. }
-                    | tqa_types::Event::RunCancelled { .. },
-                ..
-            }
-        ) {
+        if ends_a_run(&frame) {
             crate::screen::run_ended(conversation);
         }
         if let Some(sandbox) = transition {
@@ -255,6 +272,20 @@ pub(crate) async fn receive(
                 seq,
             })));
         }
+        if let ServerFrame::Event {
+            event:
+                tqa_types::Event::WatcherEnded {
+                    watcher,
+                    reason:
+                        tqa_types::WatcherEndReason::StoppedByAgent
+                        | tqa_types::WatcherEndReason::StoppedByPerson,
+                    ..
+                },
+            ..
+        } = frame
+        {
+            return Ok(Received::WatcherStopped(watcher));
+        }
     } else {
         store.control(conversation, frame)?;
     }
@@ -263,7 +294,7 @@ pub(crate) async fn receive(
 
 /// A plain journal frame: a sequenced event with no effect of its own beyond being stored and published, so it may
 /// be journaled in a batch (GW-U-116). A run lifecycle event moves the sandbox state and has per-event effects in its
-/// transaction, so it is never one; nor is a watcher's wake, which starts a turn once stored; nor is a frame that
+/// transaction, so it is never one; nor is a watcher's wake, which starts a turn once stored, nor its end; nor is a frame that
 /// doesn't parse, which is received alone to report why.
 pub(crate) fn plain_journal(bytes: &[u8]) -> Option<ServerFrame> {
     let frame = ServerFrame::parse(bytes).ok()?;
@@ -273,7 +304,7 @@ pub(crate) fn plain_journal(bytes: &[u8]) -> Option<ServerFrame> {
         && !matches!(
             frame,
             ServerFrame::Event {
-                event: tqa_types::Event::WatcherWoke { .. },
+                event: tqa_types::Event::WatcherWoke { .. } | tqa_types::Event::WatcherEnded { .. },
                 ..
             }
         )

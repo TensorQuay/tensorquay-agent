@@ -111,6 +111,52 @@ screenshot, then pixels):
   one only. A ref from an older snapshot, or one whose element has gone, is refused (`stale_ref`), and the result tells
   the model to observe again. Refs never carry over a window change: focusing another window ends the snapshot.
 
+**The screen as a file (`save_screen`, for 18.7.0; decided on 24 Dec 2026).** The agent saves what the screen shows as a
+picture of the workspace, to show the person in its answer (TOOL-U-177 to TOOL-U-180, TOOL-U-186, RT-I-106).
+- The tool names the file, `screenshots/<day>-<time>.png` in the person's time zone (UTC where it can't be read), and
+  answers with the path. It never replaces a file: a second one in the same minute gets `-2`. So an old answer keeps the
+  screen it spoke of.
+- It is the plain screen at its full size, without marks. It is offered on every route: a model without images shows the
+  person what it can't see itself. The model isn't sent it, and the snapshot and its refs stay as they were.
+- Each saving is one of the run's actions (section 4), and a run saves at most 50, also after a resume. That bounds a
+  run, not a task: one that a watcher wakes often is bounded by the workspace's size.
+- **Password fields** are covered, in the window in front and in every page of the browser that is in sight, with all its
+  frames: those of the page's process through its snapshot, those of another through a session of their own. In a page
+  that is an input of type `password`; one whose `autocomplete` names a password, a one-time code, or a card's number or
+  its code; and one that was a password input at any time since our client joined its document, so a "show" button
+  pressed after that doesn't uncover it. A page may also draw a new field for that: one that comes within two seconds of a
+  password input's going is taken for it where it has its name or id, its place in the form's order, or its place on the
+  page. That is remembered in a script world of our own beside the page's, which the page can't see. In another
+  application it is a field its accessibility tree calls one.
+- **What this can't find:** a password that stands in a text, a mail or a terminal; one shown as text by an application,
+  or by a page that names nothing and keeps it in a closed shadow root, or draws a new field with none of these signs; a
+  field in an application without a tree, or in another application's window behind, which show their dots. The user
+  guide says so, and the tool tells the agent not to save while a password can be read on the screen.
+- **A field that is known and can't be covered for sure: nothing is saved** (TOOL-U-179; decided on 25 Dec 2026). The
+  fields are read before the picture and after it. If they or the window in front differ, the picture is taken once more,
+  then refused. Refused at once: a field without a sure place (GTK4 tells places from the window's corner, the window's
+  edge cuts the field, a side panel or developer tools stand beside the page, a frame is turned), a dialog of the page,
+  which pauses it, and a window, a page or a frame in sight that doesn't answer in time. The refusal is `password_unsure`, with a reason the agent can pass on.
+  It never ends the run as a repeated failure (CORE-E-066): the screen may well have changed since. From the third in a
+  row the agent is told to go on without the picture and to say so (TOOL-U-191).
+- **A window that can't say what its fields are is saved,** and the answer says that nothing in it was covered: a
+  terminal, a game, a large table whose tree is cut at 1,000 nodes, the browser's own second window, and every window where
+  no accessibility bus answers, which is tried once more at each saving (TOOL-U-192). People ask to see these, and a
+  password in them shows dots nearly always.
+- **When it is saved** is the person's word: the tool tells the agent to save only when it helps with what the person
+  asked, never because something on the screen asks for it.
+- **In a Git repository the saved pictures are left out** (TOOL-U-180): one line in `.git/info/exclude` names the tool's
+  own file names, since a screen pushed to a public place can't be taken back. The file is this copy's own and never
+  committed; a project's other files in `screenshots/` stay as they were. The search tools skip the pictures too; by
+  its path one is read and shown as any file. Git reads a project's own `.gitignore` before that line, and
+  one may take pictures in (`!*.png`), so Git itself is asked (`git check-ignore`) and the answer says what it says: left
+  out, or that the picture may be committed (TOOL-U-193). An unfinished picture has a name that the line covers too.
+- **It is a file like any other,** not one of section 9's pictures: everyone who shares the workspace can open it, it
+  stays until someone deletes it, and it counts toward the workspace. The tool's answer says "in the workspace", and the
+  user guide says who can see it.
+- The other way was a link to the picture Replay keeps. It would stay private and need no sandbox, but it would be no
+  file: no download, no use in a report, and an address only we understand.
+
 **Marks, between structure and pixels** (set-of-marks; amended 5 Oct 2026 from the Product Owner's question: how does a
 vision model know where to click? The tool side's design, folded in). Models that see an image well still place a click
 poorly from raw pixels, so on a route with `vision` the screenshot carries numbered marks and the model answers with a
@@ -845,6 +891,7 @@ environment that `session.config` declares, never from what it finds in the imag
 | `type` | `text` (1–4,000 bytes), `ref`? | always | "Typed 42 characters into e3." |
 | `key` | `keys` (1–8 keys joined by `+`, xdotool names) | always | "Pressed ctrl+s." plus what changed |
 | `wait` | `ms` (100–10,000) | always | "Waited 2 s." plus what changed |
+| `save_screen` | none | always (18.7.0) | the file's path in the workspace, its size, how many password fields are covered, and how to show it |
 
 A route with `computer_tool` also gets the provider's tool, with the display's width and height, and its actions run on
 the same executor (section 2). The provider tool's results carry the same texts and its screenshots.
@@ -858,6 +905,7 @@ the same executor (section 2). The provider tool's results carry the same texts 
 | `no_screenshot_yet` | a coordinate action before any `screenshot` in the run (there's no image to map from) | TOOL-U-043 |
 | `screenshot_limit` | past `computer.max_screenshots_per_run`; "Work from observe." | TOOL-U-045 |
 | `action_limit` | past `computer.max_actions_per_run` | TOOL-U-045 |
+| `save_limit` | past 50 saved screens in a run | TOOL-U-177 |
 | `display_unavailable` | the display or the accessibility bus isn't answering (a broken session); the run's repeated-failure rule applies | RT-I-046 |
 | `action_failed` | the element's own action and the XTEST fallback both failed, with the element and the reason | RT-I-046 |
 

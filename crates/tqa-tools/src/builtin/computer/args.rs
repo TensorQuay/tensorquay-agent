@@ -61,6 +61,8 @@ pub struct Offer {
     /// The coordinate forms are offered: `x`/`y` on click, double click and scroll, and `drag`, only on a route with
     /// images that grounds well (`pixel_grounding`) or has its provider's own computer tool.
     pub pixels: bool,
+    /// `save_screen` is offered: the tool knows the time its files are named by.
+    pub save: bool,
 }
 
 /// Where a pointer action lands: an element by its ref, or a point in the latest screenshot's pixels.
@@ -93,6 +95,8 @@ pub enum Action {
     Key(Vec<String>),
     /// A wait, in milliseconds.
     Wait(u64),
+    /// The screen as a picture file of the workspace.
+    SaveScreen,
 }
 
 impl Action {
@@ -159,6 +163,9 @@ pub fn schema(offer: Offer) -> Value {
         actions.push("drag");
     }
     actions.extend(["type", "key", "wait"]);
+    if offer.save {
+        actions.push("save_screen");
+    }
     let action_words = if offer.vision {
         "observe or screenshot first, then act on an element by its ref from the latest snapshot; a screenshot's \
          marks are the refs' numbers"
@@ -242,6 +249,7 @@ pub fn parse(args: Value, offer: Offer) -> Result<Action, ToolError> {
         "type" => typed(&raw)?,
         "key" => Action::Key(keys(raw.keys.as_deref())?),
         "wait" => Action::Wait(wait(raw.ms)?),
+        "save_screen" if offer.save => Action::SaveScreen,
         _ => {
             return Err(ToolError::invalid(
                 "/action",

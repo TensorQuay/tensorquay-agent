@@ -453,7 +453,8 @@ def _retire(env, failure, configuration):
     actions = (lambda: command(configuration + ["stop", "--timeout", "10", "gateway"], env),
                lambda: remove(["docker", "ps", "-aq"], ["docker", "rm", "--force", "--volumes"], "container"),
                # With microVMs beside Docker, their VM hosts are an instance of their own, `<network>-vm` (29 Nov 2026:
-               # five were left running, their deleted disks held open, 12 GB).
+               # five were left running, their deleted disks held open, 12 GB). A rootfs build that a teardown cuts off
+               # has its unpacked tree in an unnamed volume too (27 Dec 2026).
                lambda: remove(["docker", "ps", "-aq"], ["docker", "rm", "--force", "--volumes"], "VM host",
                               label + "-vm"),
                # Only the gateway's per-sandbox networks carry tqa.subnet; Compose's own sandbox network shares the
@@ -547,10 +548,15 @@ def down(compose, env):
 
 
 def teardown_on_signals():
-    """A SIGTERM or SIGHUP ends the harness through its cleanup (the `finally` that brings the stack down), like Ctrl-C."""
+    """A SIGTERM or SIGHUP ends the harness through its cleanup (the `finally` that brings the stack down), like Ctrl-C. Only the
+    first: another one would break the cleanup off and leave its containers behind."""
+    numbers = (signal.SIGTERM, signal.SIGHUP)
+
     def interrupted(number, _frame):
+        for each in numbers:
+            signal.signal(each, signal.SIG_IGN)
         raise KeyboardInterrupt("signal {}".format(number))
-    for number in (signal.SIGTERM, signal.SIGHUP):
+    for number in numbers:
         signal.signal(number, interrupted)
 
 

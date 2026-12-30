@@ -51,7 +51,7 @@ struct Supervisor {
     /// The task's watchers (ADR-0042).
     watching: watching::Watching,
     link: JoinSet<Result<(), RuntimeError>>,
-    runs: JoinSet<Result<Vec<ServerFrame>, RuntimeError>>,
+    runs: JoinSet<Result<crate::run_services::Given, RuntimeError>>,
     link_shutdown: CancellationToken,
     /// The screen bridge of a session whose environment declares `desktop` (ADR-0039 section 5); it ends with the link.
     screen: JoinSet<()>,
@@ -93,22 +93,61 @@ fn journal_options(deps: &RuntimeDeps) -> JournalOptions {
     }
 }
 
+fn time_of(deps: &RuntimeDeps) -> Time {
+    Time {
+        clock: deps.clock.clone(),
+        sleeper: deps.sleeper.clone(),
+    }
+}
+
+/// The maker of the task's history file, from the gateway's journal, the token that ends it with the runs, and whether the
+/// gateway gives pages by their size, which each link says anew.
+fn history_filer(
+    deps: &RuntimeDeps,
+    time: &Time,
+) -> Result<
+    (
+        Arc<tqa_core::HistoryFiler>,
+        CancellationToken,
+        Arc<std::sync::atomic::AtomicBool>,
+    ),
+    RuntimeError,
+> {
+    let (limits, shutdown, sized) = (deps.limits, CancellationToken::new(), Arc::default());
+    let stored = crate::link::history::Stored::new(
+        deps.config.clone(),
+        limits,
+        time.clone(),
+        shutdown.clone(),
+        Arc::clone(&sized),
+    )?;
+    let filer = tqa_core::HistoryFiler::bounded(
+        Arc::new(stored),
+        limits.filed_beside_from,
+        // As much as the memory itself may hold.
+        tqa_context::HeldBound {
+            frames: limits.history_frames,
+            bytes: limits.history_bytes,
+        },
+        shutdown.clone(),
+    );
+    Ok((filer, shutdown, sized))
+}
+
 impl Supervisor {
     async fn open(deps: RuntimeDeps) -> Result<Self, RuntimeError> {
         let mcp = mcp_supervisor(&deps);
         let journal = Journal::open(journal_options(&deps)).await?;
         let (controls, control_receive) = mpsc::channel(deps.limits.queue_capacity);
-        let watching = watching::open(&deps, journal.journal.clone());
+        let watching = watching::open(&deps, journal.journal.clone(), controls.clone());
         let watchers = watching.watchers.clone();
-        let time = Time {
-            clock: deps.clock,
-            sleeper: deps.sleeper,
-        };
+        let time = time_of(&deps);
         let (actions, receive) = mpsc::channel(deps.limits.queue_capacity);
         let link_shutdown = CancellationToken::new();
         // The link's state and probes, for the runner's GatewayLink (CORE-U-062).
         let (link_state, probe_receive, gateway_link) =
             crate::link::LinkHandle::open(time.clone(), &deps.limits);
+        let (filer, run_shutdown, sized_history) = history_filer(&deps, &time)?;
         let mut link = JoinSet::new();
         link.spawn(
             Link {
@@ -128,7 +167,6 @@ impl Supervisor {
             }
             .run(),
         );
-        let screen_store = Arc::new(LinkScreenStore::new(controls.clone(), time.clone()));
         Ok(Self {
             watching,
             workspace: crate::workspace_service::Service::new(
@@ -143,6 +181,7 @@ impl Supervisor {
                 desktop: crate::desktop::Slot::default(),
                 config: deps.config,
                 limits: deps.limits,
+                screen_store: Arc::new(LinkScreenStore::new(controls.clone(), time.clone())),
                 time,
                 wall_clock: deps.wall_clock,
                 journal: journal.journal,
@@ -150,7 +189,9 @@ impl Supervisor {
                 repository_cloner: deps.repository_cloner,
                 jitter: Arc::new(Mutex::new(deps.model_jitter)),
                 gateway_link,
-                screen_store,
+                filer,
+                sized_history,
+                controls: controls.clone(),
             },
             frames: journal.frames,
             actions: receive,
@@ -159,7 +200,7 @@ impl Supervisor {
             runs: JoinSet::new(),
             link_shutdown,
             screen: JoinSet::new(),
-            run_shutdown: CancellationToken::new(),
+            run_shutdown,
             cancel: CancellationToken::new(),
             session: None,
             history: history::Kept::new(),
@@ -192,7 +233,10 @@ impl Supervisor {
                 frame=self.frames.recv()=>self.record(frame.ok_or(RuntimeError::Worker)?)?,
                 result=self.runs.join_next(),if !self.runs.is_empty()=>{
                     let given=result.ok_or(RuntimeError::Worker)?.map_err(|_|RuntimeError::Worker)??;
-                    self.history.give_back(given)?;
+                    match given.loaded {
+                        Some(loaded) => self.history.give_back_loaded(given.frames, loaded, self.services.limits)?,
+                        None => self.history.give_back(given.frames)?,
+                    }
                     self.bootstrap_idle=false;self.active=None;self.heartbeat=None;
                     self.signed_out_after_run().await;
                     if let Some((message, host_keys)) = self.pending_message.take() { self.start(Some(message), host_keys).await?; }
@@ -250,7 +294,10 @@ impl Supervisor {
         let session = self.session.clone().ok_or(RuntimeError::Worker)?;
         let services = self.services.clone();
         self.cancel = CancellationToken::new();
+        let chosen = message.as_ref().and_then(|turn| turn.left_out.as_ref());
         let input = Invocation {
+            load_again: self.history.lacks(chosen)?,
+            begun: false,
             session,
             history: self.history.take(),
             message,
@@ -265,8 +312,13 @@ impl Supervisor {
         Ok(())
     }
     fn record(&mut self, frame: ServerFrame) -> Result<(), RuntimeError> {
-        history::advance(&mut self.last, &frame)?;
-        if let ServerFrame::Event { event, .. } = &frame {
+        self.follow(&frame)?;
+        self.history.push(frame, self.services.limits)
+    }
+    /// Which event is the last, and which run is open.
+    fn follow(&mut self, frame: &ServerFrame) -> Result<(), RuntimeError> {
+        history::advance(&mut self.last, frame)?;
+        if let ServerFrame::Event { event, .. } = frame {
             match event {
                 Event::RunStarted { run_id } | Event::RunResumed { run_id, .. } => {
                     self.active = Some(run_id.clone());
@@ -286,7 +338,7 @@ impl Supervisor {
                 _ => {}
             }
         }
-        self.history.push(frame, self.services.limits)
+        Ok(())
     }
     fn heartbeat(&mut self) {
         if let Some(run_id) = &self.active {

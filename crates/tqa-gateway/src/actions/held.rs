@@ -1,7 +1,8 @@
 //! "Send after this" (GW-I-129..131): a message sent while the task's run is in progress waits on the gateway, as a
 //! queued action marked `held`, and goes out when the run ends. Every message held meanwhile goes out as one user
 //! turn, in order, the way people add "also…" follow-ups. A run that fails or is stopped drops them, but never a
-//! watcher's report or another task's message (ADR-0042 section 7). Their author or
+//! watcher's report or another task's message (ADR-0042 section 7); after a run whose content the model's server refused, a
+//! watcher's reports wait (`watchers::waiting`). Their author or
 //! the task's owner may cancel one before it goes out. Clients learn of every change through an unsequenced
 //! `message.queue` frame; the list endpoint is the durable view.
 use crate::{
@@ -90,6 +91,7 @@ pub(crate) fn join(parts: &[Part]) -> (usize, ClientFrame) {
                 text,
                 attachments: first.attachments.clone(),
                 host_keys: Vec::new(),
+                left_out: None,
             },
         );
     }
@@ -131,6 +133,7 @@ pub(crate) fn join(parts: &[Part]) -> (usize, ClientFrame) {
             text,
             attachments,
             host_keys: Vec::new(),
+            left_out: None,
         },
     )
 }
@@ -170,13 +173,22 @@ fn same_watcher(parts: &[Part]) -> (usize, String) {
     (taken, text)
 }
 
-/// Whether a failed action's error says its environment never started for it (GW-I-322): the message is then listed
+/// Why a message was refused whose task only a newer runtime may go on with (GW-I-582).
+pub(crate) const RUNTIME_TOO_OLD: &str = "runtime_too_old";
+
+/// Whether a failed action's error says its environment never started for it (GW-I-322), or only one too old for what the
+/// person left out (GW-I-582): the message is then listed
 /// as dropped with that reason, held or not, so a page that reloads still shows "Not sent, because the environment
 /// couldn't start" with Send again, and a client that polls the list can send it again.
 pub(crate) fn start_failed(error: Option<&str>) -> bool {
     matches!(
         error,
-        Some("sandbox_failed" | "runtime_start_failed" | "decision_engine_unavailable")
+        Some(
+            "sandbox_failed"
+                | "runtime_start_failed"
+                | "decision_engine_unavailable"
+                | RUNTIME_TOO_OLD
+        )
     )
 }
 
@@ -209,7 +221,7 @@ pub(crate) async fn publish(
     let rows = sqlx::query!(
         "SELECT ordinal AS \"ordinal!\", execution_status='queued' OR execution_error IS NULL AS \"waits!\" FROM idempotency WHERE conversation_id=$1 AND route=$2 \
          AND ((held AND (execution_status='queued' OR (execution_status='failed' AND (execution_error IS NULL OR execution_error IN ('run_failed','run_cancelled'))))) \
-              OR (execution_status='failed' AND execution_error IN ('sandbox_failed','runtime_start_failed','decision_engine_unavailable'))) \
+              OR (execution_status='failed' AND execution_error NOT IN ('run_failed','run_cancelled'))) \
          ORDER BY ordinal LIMIT $3",
         conversation,
         route(id),
@@ -261,7 +273,7 @@ pub(crate) struct Item {
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
-    /// Why its environment didn't start, beside the reason, when that is known (GW-I-643). A field of its own: an older page
+    /// Why its environment didn't start, beside the reason, when that is known (GW-I-636, GW-I-643). A field of its own: an older page
     /// refuses the whole list at a reason it doesn't know.
     #[serde(skip_serializing_if = "Option::is_none")]
     cause: Option<Cause>,
@@ -288,16 +300,47 @@ pub(crate) struct Item {
     origin: Option<Box<tqa_types::TurnOrigin>>,
 }
 
+/// A watcher's reports that wait, beside the messages and never among them: a page of 18.6, left open over the upgrade, refuses
+/// the whole list at a state it doesn't know, and with it the person's own messages.
 #[derive(Serialize)]
-pub(crate) struct Items {
+struct WaitingLines {
+    /// How many wait, also beyond those listed.
+    count: i64,
+    /// The newest of them, in order.
+    items: Vec<Item>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Listed {
     items: Vec<Item>,
     /// How far the task's journal went when the list was read, in one snapshot with it: a page whose transcript is
     /// behind keeps what it shows until it has caught up, and a person's turn past it took what waited (GW-I-652).
     seq: i64,
+    /// A watcher's reports that wait behind a refused run (ADR-0048).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waiting_lines: Option<WaitingLines>,
+    /// When the gateway wakes the task again by itself after its runs failed (GW-I-635).
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    next_try_at: Option<time::OffsetDateTime>,
 }
 
-/// A message as the list reads it.
-struct Listed {
+/// A dropped message's reason as its page is told it: one that a page of 18.6 knows, too. An environment too old for the
+/// message is one that couldn't start for it, and the `cause` beside it says the rest (GW-I-582); so is whatever a later
+/// version stored (GW-I-654).
+fn told_reason(stored: String) -> String {
+    match stored.as_str() {
+        "runtime_start_failed" | "decision_engine_unavailable" | "run_failed" | "run_cancelled" => {
+            stored
+        }
+        _ => "sandbox_failed".into(),
+    }
+}
+
+/// A stored message as [`list`] reads it.
+struct Row {
     ordinal: i64,
     user_id: uuid::Uuid,
     email: String,
@@ -305,45 +348,59 @@ struct Listed {
     updated_at: time::OffsetDateTime,
     execution_status: String,
     execution_error: Option<String>,
+    execution_cause: Option<String>,
     queued_frame: Option<Vec<u8>>,
     held: bool,
     /// Handed to a sandbox, and no run started since.
     handed: bool,
 }
 
-/// The task's messages, when the persons' turns in the journal that nothing answered yet were written (read only when a
-/// message was handed over), and how far the journal went: all in one snapshot.
+/// What one look at the store finds for the list.
+struct Read {
+    rows: Vec<Row>,
+    /// The messages in the journal that nothing answered yet; read only when a message was handed over.
+    answered: Vec<crate::events::Message>,
+    /// How far the journal went.
+    seq: i64,
+    /// How many of a watcher's reports wait.
+    waiting: i64,
+}
+
+/// The task's messages and what the page needs to place them, all in one snapshot.
 async fn read(
     state: &State,
     id: &ConversationId,
     conversation: uuid::Uuid,
-) -> Result<(Vec<Listed>, Vec<time::OffsetDateTime>, i64), GatewayError> {
+) -> Result<Read, GatewayError> {
     let mut transaction = state.pool.begin().await?;
     sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *transaction)
         .await?;
-    // Handed over as the settling after a lost sandbox has it (`manager::settle`): no run started since.
-    let rows = sqlx::query_as!(
-        Listed,
-                "WITH latest AS (SELECT e.lifecycle, e.created_at FROM events e WHERE e.conversation_id=$1 \
-                 AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1), \
-                 mine AS (SELECT i.*, i.team_copy_seq IS NULL AND (i.execution_status='sending' OR (i.execution_status='delivered' \
-                 AND i.updated_at>COALESCE((SELECT created_at FROM latest),'-infinity'::timestamptz) \
-                 AND COALESCE((SELECT lifecycle FROM latest),'') NOT IN ('run.started','run.resumed'))) AS handed \
-                 FROM idempotency i WHERE i.conversation_id=$1 AND i.route=$2) \
-                 SELECT i.ordinal AS \"ordinal!\", i.user_id AS \"user_id!\", u.email::text AS \"email!\", i.created_at AS \"created_at!\", \
-                 i.updated_at AS \"updated_at!\", i.execution_status AS \"execution_status!\", i.execution_error, i.queued_frame, \
-                 i.held AS \"held!\", i.handed AS \"handed!\" FROM mine i JOIN users u ON u.id=i.user_id \
-                 WHERE (i.held OR i.handed OR i.execution_status='queued' \
-                     OR (i.execution_status='failed' AND i.execution_error IN ('sandbox_failed','runtime_start_failed','decision_engine_unavailable'))) \
-                 AND i.execution_status<>'cancelled' \
-                 ORDER BY i.ordinal LIMIT $3",
-                conversation,
-                route(id),
-                MAX_LISTED
-            )
-            .fetch_all(&mut *transaction)
-            .await?;
+    let waiting = crate::watchers::waiting::count(&mut transaction, conversation).await?;
+    // Handed over as the settling after a lost sandbox has it (`manager::settle`): no run started since. Reports that wait may
+    // be many: they come last, the newest of them, so they push nobody's message off the list.
+    let mut rows = sqlx::query_as!(
+        Row,
+        "WITH latest AS (SELECT e.lifecycle, e.created_at FROM events e WHERE e.conversation_id=$1 \
+         AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1), \
+         mine AS (SELECT i.*, i.team_copy_seq IS NULL AND (i.execution_status='sending' OR (i.execution_status='delivered' \
+         AND i.updated_at>COALESCE((SELECT created_at FROM latest),'-infinity'::timestamptz) \
+         AND COALESCE((SELECT lifecycle FROM latest),'') NOT IN ('run.started','run.resumed'))) AS handed \
+         FROM idempotency i WHERE i.conversation_id=$1 AND i.route=$2) \
+         SELECT i.ordinal AS \"ordinal!\", i.user_id AS \"user_id!\", u.email::text AS \"email!\", i.created_at AS \"created_at!\", \
+         i.updated_at AS \"updated_at!\", i.execution_status AS \"execution_status!\", i.execution_error, i.execution_cause, \
+         i.queued_frame, i.held AS \"held!\", i.handed AS \"handed!\" FROM mine i JOIN users u ON u.id=i.user_id \
+         WHERE (i.held OR i.handed OR i.execution_status IN ('queued','waiting') \
+             OR (i.execution_status='failed' AND i.execution_error NOT IN ('run_failed','run_cancelled'))) \
+         AND i.execution_status<>'cancelled' \
+         ORDER BY i.execution_status='waiting', CASE WHEN i.execution_status='waiting' THEN -i.ordinal ELSE i.ordinal END LIMIT $3",
+        conversation,
+        route(id),
+        MAX_LISTED
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
+    rows.sort_by_key(|row| (row.execution_status == "waiting", row.ordinal));
     let answered = if rows.iter().any(|row| row.handed) {
         crate::events::unanswered(&mut transaction, &state.storage, conversation).await?
     } else {
@@ -356,11 +413,17 @@ async fn read(
     .fetch_one(&mut *transaction)
     .await?;
     transaction.commit().await?;
-    Ok((rows, answered, seq))
+    Ok(Read {
+        rows,
+        answered,
+        seq,
+        waiting,
+    })
 }
 
-/// One message for the client, or `None` for a frame that is no message.
-fn item(row: Listed, untaken: bool, known: Option<tqa_types::StartCause>) -> Option<Item> {
+/// One message for the client, or `None` for a frame that is no message; `known` is what the gateway still knows of why the
+/// task's last start failed.
+fn item(row: Row, untaken: bool, known: Option<tqa_types::StartCause>) -> Option<Item> {
     let Ok(ClientFrame::UserMessage {
         text,
         attachments,
@@ -378,9 +441,16 @@ fn item(row: Listed, untaken: bool, known: Option<tqa_types::StartCause>) -> Opt
         "failed" if no_room => ("held", None),
         "queued" if row.held => ("held", None),
         "queued" => ("waiting_for_slot", None),
+        "waiting" => ("waiting", None),
         "sending" | "delivered" => ("sent", Some(row.updated_at)),
         _ => ("dropped", None),
     };
+    // What is stored with it, or else what the gateway still knows of the task's last start.
+    let why = row
+        .execution_cause
+        .as_deref()
+        .and_then(tqa_types::StartCause::read)
+        .or_else(|| cause(row.execution_error.as_deref(), known));
     Some(Item {
         id: row.ordinal.to_string(),
         text,
@@ -394,13 +464,12 @@ fn item(row: Listed, untaken: bool, known: Option<tqa_types::StartCause>) -> Opt
         cause: if no_room {
             Some(Cause::Room(super::no_room::REASON))
         } else {
-            cause(row.execution_error.as_deref(), known)
-                .filter(|_| state == "dropped")
-                .map(Cause::Start)
+            why.filter(|_| state == "dropped").map(Cause::Start)
         },
         reason: (state == "dropped")
             .then_some(row.execution_error)
-            .flatten(),
+            .flatten()
+            .map(told_reason),
         sent_at,
         taken: untaken.then_some(false),
         team_wake,
@@ -416,9 +485,10 @@ fn item(row: Listed, untaken: bool, known: Option<tqa_types::StartCause>) -> Opt
 /// not behind a run that has not gone out yet (the task waits for a
 /// slot or its sandbox is starting), so every viewer can cancel it (GW-I-173). One that was handed to a sandbox and that
 /// no run has taken is `sent` with `taken: false`, held or not, also when that sandbox was lost and the next one is not
-/// there yet (GW-I-652). The gateway's wake of a team reader says
-/// so (`team_wake`, GW-I-298), and a member's first turn too (`lead_brief`, GW-I-300), so a client shows its notice
-/// rather than the person's message.
+/// there yet (GW-I-652). Beside them `waiting_lines`, a watcher's reports that wait behind a run whose content was refused
+/// (ADR-0048), and when the gateway wakes the task again by itself after failed runs (`next_try_at`, GW-I-635). The gateway's
+/// wake of a team reader says so (`team_wake`, GW-I-298), and a member's first turn too (`lead_brief`, GW-I-300), so a client
+/// shows its notice rather than the person's message.
 ///
 /// # Errors
 /// `404` for a task the caller can't read; a store failure.
@@ -426,39 +496,50 @@ pub(crate) async fn list(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
     Path(id): Path<ConversationId>,
-) -> Result<Json<Items>, GatewayError> {
+) -> Result<Json<Listed>, GatewayError> {
     conversations::authorize(&state, &user, &id, false).await?;
     let conversation = conversations::uuid(&id)?;
-    let (rows, answered, seq) = crate::io::bounded(
-        state.config.io_timeout(),
-        &state.cancel,
-        read(&state, &id, conversation),
-    )
+    let (read, next_try_at) = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let found = read(&state, &id, conversation).await?;
+        let next_try = crate::woken_again::next_try(&state, conversation).await?;
+        Ok((found, next_try))
+    })
     .await?;
     let known = state.manager.unsent_cause(conversation);
-    let items = rows
-        .into_iter()
-        .filter_map(|row| {
-            // In the journal, it is the transcript's, whether its run has started or not.
-            let untaken = row.handed && !answered.iter().any(|at| *at >= row.created_at);
-            if row.handed && !untaken && !row.held {
-                return None;
-            }
-            item(row, untaken, known)
-        })
-        .collect();
-    Ok(Json(Items { items, seq }))
+    let Read {
+        rows,
+        answered,
+        seq,
+        waiting,
+    } = read;
+    let items = rows.into_iter().filter_map(|row| {
+        // In the journal, it is the transcript's, whether its run has started or not.
+        let untaken = row.handed && !answered.iter().any(|message| message.at >= row.created_at);
+        if row.handed && !untaken && !row.held {
+            return None;
+        }
+        item(row, untaken, known)
+    });
+    let (lines, items): (Vec<Item>, Vec<Item>) = items.partition(|item| item.state == "waiting");
+    Ok(Json(Listed {
+        items,
+        seq,
+        waiting_lines: (waiting > 0).then_some(WaitingLines {
+            count: waiting,
+            items: lines,
+        }),
+        next_try_at,
+    }))
 }
 
-/// `DELETE /api/v1/conversations/{id}/messages/queued/{message_id}`: cancels a held message or one waiting for a
-/// slot (which withdraws the task from the slot queue), or dismisses a dropped one; only its author or the task's owner
-/// may. A team's own turn (a wake or a member's first turn), waiting or dropped, is the gateway's: no one cancels or
-/// dismisses it.
+/// `DELETE /api/v1/conversations/{id}/messages/queued/{message_id}`: cancels a message that hasn't been handed to the
+/// agent (one held behind a run, or one waiting for its sandbox or for a slot, which withdraws the task from the slot
+/// queue), or dismisses a dropped one; only its author or the task's owner may. A team's own turn (a wake or a member's
+/// first turn), waiting or dropped, is the gateway's: no one cancels or dismisses it.
 ///
 /// # Errors
 /// `404` for an unknown message or a task the caller can't reach, `403` for anyone else, `409 message_sent` once it
-/// went out or its slot was granted (its sandbox is starting), `409 team_turn` for an agent team's wake or a member's
-/// first turn; a store failure.
+/// went out, `409 team_turn` for an agent team's wake or a member's first turn; a store failure.
 pub(crate) async fn cancel(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
@@ -493,7 +574,7 @@ async fn cancel_row(
         let mut transaction = state.pool.begin().await?;
         // The admission lock, then the message's row: the admission's own order (admit_waiting_work takes the task's
         // row before the lock, which this needs no part of, and never a message's row). Under it a grant either
-        // committed before this cancel, and its reservation is seen below, or comes after and finds the work gone.
+        // committed before this cancel, or comes after and finds the work gone: no slot for a task nothing waits in.
         crate::db::queue(&mut transaction, crate::db::Queue::Key(74_271_012)).await?;
         let row = sqlx::query!(
             "SELECT i.key, i.user_id, i.execution_status, i.execution_error, i.held, i.queued_frame, c.owner_id FROM idempotency i JOIN conversations c ON c.id=i.conversation_id \
@@ -513,13 +594,11 @@ async fn cancel_row(
         if team_turn(row.queued_frame.as_deref()) {
             return Err(GatewayError::Conflict("team_turn"));
         }
-        // A message not held behind a run waits for a slot (GW-I-173). Once the slot is granted its sandbox is
-        // starting and the message will go out: a cancel that answers 204 means no sandbox starts for it.
+        // Nobody has a message that is queued, whatever its sandbox does (GW-I-595): a turn claims its rows under the same
+        // lock, so either the claim comes first, and the row reads `sending` here, or it finds the message gone. A sandbox
+        // that was starting for it still starts, and goes when idle (GW-I-173).
         match row.execution_status.as_str() {
-            "queued" if !row.held && granted(&mut transaction, conversation).await? => {
-                return Err(GatewayError::Conflict("message_sent"));
-            }
-            "queued" => {}
+            "queued" | "waiting" => {}
             "failed" if row.held => {}
             // Dropped because its environment never started (GW-I-322): dismissed like one a failed run dropped.
             "failed" if start_failed(row.execution_error.as_deref()) => {}
@@ -542,7 +621,7 @@ async fn cancel_row(
                 crate::manager::unsent::message(id, (&row.key, row.user_id), row.queued_frame.as_deref(), why)
             })
             .flatten();
-        Ok((!row.held, message))
+        Ok((!row.held && row.execution_status == "queued", message))
     })
     .await
 }
@@ -563,19 +642,6 @@ fn team_turn(frame: Option<&[u8]>) -> bool {
             ..
         }))
     )
-}
-
-/// Whether the task holds a slot: its sandbox's record, written by the grant under the admission lock.
-async fn granted(
-    connection: &mut sqlx::PgConnection,
-    conversation: uuid::Uuid,
-) -> Result<bool, GatewayError> {
-    Ok(sqlx::query_scalar!(
-        "SELECT EXISTS(SELECT 1 FROM sandbox_instances WHERE conversation_id=$1) AS \"granted!\"",
-        conversation
-    )
-    .fetch_one(connection)
-    .await?)
 }
 
 #[cfg(test)]

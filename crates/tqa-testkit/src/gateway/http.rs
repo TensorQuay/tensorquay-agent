@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::sync::{Arc, PoisonError};
-use tqa_types::Seq;
+use tqa_types::{ClientFrame, Seq, ServerFrame};
 
 /// How long the fake gateway's relay waits for a body or an upstream answer before answering 413 or 502: its own
 /// behaviour, which a test may observe, so it is not scaled with the harness's liveness waits.
@@ -39,6 +39,9 @@ pub(super) struct Page {
     #[serde(default)]
     after: u64,
     limit: Option<usize>,
+    /// The page's size, and a first page's beginning (revision 19).
+    bytes: Option<usize>,
+    from: Option<String>,
 }
 pub(super) async fn history(
     State(shared): State<Arc<Shared>>,
@@ -48,22 +51,78 @@ pub(super) async fn history(
     if !authorize(&shared, &headers, "/runtime/history") {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let mut held = shared.history_held.subscribe();
+    let released = tokio::select! {
+        released = held.wait_for(|held| !held) => released.is_ok(),
+        () = shared.cancel.cancelled() => false,
+    };
+    let away = shared
+        .history_away
+        .load(std::sync::atomic::Ordering::SeqCst);
+    if away || !released {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let data = shared.data.lock().unwrap_or_else(PoisonError::into_inner);
+    let revision = match &data.session {
+        ClientFrame::SessionConfig {
+            gateway_revision, ..
+        } => *gateway_revision,
+        _ => None,
+    };
+    let knows = revision >= Some(tqa_types::HISTORY_FROM_SUMMARY_REVISION);
+    // As the real one of before: it refuses what it doesn't know.
+    let sized = page.bytes.is_some() || page.from.is_some();
     let limit = page.limit.unwrap_or(100);
-    if !(1..=100).contains(&limit) {
+    let most = if knows { 1000 } else { 100 };
+    if !(1..=most).contains(&limit) || (sized && !knows) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let items = shared
-        .data
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .stored
-        .iter()
-        .filter(|frame| seq(frame).is_some_and(|s| s > Seq::from(page.after)))
-        .take(limit)
-        .cloned()
-        .collect::<Vec<_>>();
+    let mut answer = serde_json::Map::new();
+    let mut after = Seq::from(page.after);
+    if page.from.is_some() {
+        let choices = data.stored.iter().filter_map(|frame| match frame {
+            ServerFrame::Event {
+                seq,
+                event: tqa_types::Event::HistoryLeftOut { parts },
+                ..
+            } => Some(serde_json::json!({"seq": seq, "parts": parts})),
+            _ => None,
+        });
+        let mut choices: Vec<serde_json::Value> = choices.collect();
+        let order = std::sync::atomic::Ordering::SeqCst;
+        if !choices.is_empty()
+            && shared
+                .choice_late
+                .fetch_update(order, order, |late| late.checked_sub(1))
+                .is_ok()
+        {
+            choices.pop();
+        }
+        answer.insert("choices".into(), choices.into());
+    }
+    if page.from.as_deref() == Some("summary")
+        && let Some((form, begin, head)) = &data.history_head
+    {
+        after = begin.previous().unwrap_or(Seq::ZERO);
+        answer.insert("form".into(), (*form).into());
+        answer.insert("head".into(), head.clone());
+    }
+    let mut left = page.bytes.unwrap_or(usize::MAX);
+    let mut items: Vec<ServerFrame> = Vec::new();
+    let behind = |frame: &&ServerFrame| seq(frame).is_some_and(|s| s > after);
+    for frame in data.stored.iter().filter(behind).take(limit) {
+        let size = serde_json::to_vec(frame).map_or(0, |bytes| bytes.len());
+        if size > left && !items.is_empty() {
+            break;
+        }
+        left = left.saturating_sub(size);
+        items.push(frame.clone());
+    }
+    drop(data);
     let next_after = items.last().and_then(seq);
-    Json(serde_json::json!({"items":items,"next_after":next_after})).into_response()
+    answer.insert("items".into(), serde_json::json!(items));
+    answer.insert("next_after".into(), serde_json::json!(next_after));
+    Json(answer).into_response()
 }
 /// `GET /runtime/teams/role`: the scripted role, 404 when the fake has none (an older gateway), or no answer at all
 /// while it hangs.

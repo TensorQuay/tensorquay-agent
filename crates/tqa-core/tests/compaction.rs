@@ -158,6 +158,7 @@ fn request_tokens(request: &tqa_llm::CompletionRequest) -> u64 {
 }
 async fn run_turn(h: Harness, history: &[ServerFrame]) -> Result<RunOutcome, Box<dyn Error>> {
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -316,6 +317,7 @@ async fn core_u_025_cancel_during_the_summary_call_writes_no_compaction() -> Tes
     h.sink_with(sink);
     let sink = h.sink.clone();
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -527,6 +529,7 @@ async fn ctx_u_013_every_step_request_after_repeated_compactions_keeps_the_task_
     h.sink_with(MemorySink::new(&history));
     let (provider, sink) = (h.provider.clone(), h.sink.clone());
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

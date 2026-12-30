@@ -76,6 +76,25 @@ describe("WEB-U-001 sequence and replay", () => {
     expect(next.items).toBe(finished.items);
   });
 
+  // WEB-U-737 (ADR-0048): history.left_out.changed is unsequenced and never stored; the last list replaces the one before.
+  it("keeps the last list of left-out parts without moving the cursor or the items", () => {
+    const finished = replay(transcriptFrames);
+    expect(finished.leftOut).toBeNull();
+    const part = { from: 4, through: 9 };
+    const told = apply(finished, {
+      type: "history.left_out.changed",
+      left_out: [part],
+    });
+    expect(told.leftOut).toEqual([part]);
+    expect(told.lastSeq).toBe(finished.lastSeq);
+    expect(told.items).toBe(finished.items);
+    const back = apply(told, {
+      type: "history.left_out.changed",
+      left_out: [],
+    });
+    expect(back.leftOut).toEqual([]);
+  });
+
   // WEB-U-229 (ADR-0034 S6): team.changed is unsequenced and never stored; the page keeps the latest numbers so it reads
   // only what moved, and nothing in the transcript changes.
   it("keeps the latest team.changed without moving the cursor or the items", () => {
@@ -533,7 +552,7 @@ describe("SEC-001 blocked network attempts", () => {
   it("shows one quiet line with the destination and never the banner or the gateway message", () => {
     const state = applyAt(emptyTranscript(), denied("example.invalid"), start);
     expect(notices(state)).toEqual([
-      "Blocked network access to example.invalid:443: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.",
+      "The agent couldn't reach example.invalid:443.",
     ]);
     expect(state.banner).toBeNull();
     expect(state.lastSeq).toBe(0);
@@ -546,8 +565,8 @@ describe("SEC-001 blocked network attempts", () => {
       emptyTranscript(),
     );
     expect(notices(state)).toEqual([
-      "Blocked network access to [2001:db8::1]:8443: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.",
-      "Blocked network access: the network allow-list doesn't allow this host. An administrator can change the list under Settings › Administration › Internet access.",
+      "The agent couldn't reach [2001:db8::1]:8443.",
+      "The agent couldn't reach a site.",
     ]);
   });
 
@@ -562,9 +581,9 @@ describe("SEC-001 blocked network attempts", () => {
     state = at(state, denied("example.invalid", 80), start + 59_999);
     state = at(state, denied("example.invalid"), start + 60_000);
     expect(notices(state)).toEqual([
-      "Blocked network access to example.invalid:443: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.",
-      "Blocked network access to example.invalid:80: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.",
-      "Blocked network access to example.invalid:443: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.",
+      "The agent couldn't reach example.invalid:443.",
+      "The agent couldn't reach example.invalid:80.",
+      "The agent couldn't reach example.invalid:443.",
     ]);
     expect(new Set(state.items.map((item) => item.id)).size).toBe(3);
   });

@@ -20,6 +20,7 @@ const EVENT_TYPES: &[&str] = &[
     "watcher.woke",
     "watcher.ended",
     "message.user",
+    "history.left_out",
     "step.completed",
     "compaction",
     "route.fallback",

@@ -21,10 +21,14 @@ for (const width of [1280, 320])
     await expect(page.getByRole("heading", end)).toBeAttached({
       timeout: 60_000,
     });
-    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Stop", exact: true }),
+    ).toHaveCount(0);
     await input.fill("Wait for cancellation");
     await input.press("Enter");
-    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Stop", exact: true }),
+    ).toBeVisible();
 
     const reader = await context.newPage();
     await reader.setViewportSize({ width, height: 800 });

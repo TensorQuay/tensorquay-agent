@@ -54,6 +54,7 @@ fn turn(lead: bool, after: i64) -> Result<ClientFrame, GatewayError> {
         }),
         channel_wake: None,
         origin: None,
+        left_out: None,
     })
 }
 
@@ -70,53 +71,27 @@ fn turn(lead: bool, after: i64) -> Result<ClientFrame, GatewayError> {
 /// Only this round's helpers are read for: a helper not in the round (a round-1 helper not brought back) is never woken
 /// by the round's messages, so it stays idle and is brought back as itself if named (GW-I-340, decided on 19 Nov 2026).
 pub(crate) async fn team(state: &State, team: Uuid) -> Result<(), GatewayError> {
-    // The lead's place (`placed.after` below) is computed the same way in `people_read::found`, which gives it to the
-    // person as `lead.read_seq`: a change to one is a change to both (GW-I-319 checks they agree).
-    let readers = sqlx::query!(
-        "WITH readers AS ( \
-           SELECT t.lead_conversation AS conversation, true AS lead, t.lead_last_read_seq AS read, t.channel_id, \
-                  t.owner_id, false AS given_up, \
-                  (SELECT CASE WHEN e.lifecycle = 'run.failed' THEN e.seq END FROM events e \
-                   WHERE e.conversation_id = t.lead_conversation AND e.lifecycle IS NOT NULL \
-                   ORDER BY e.seq DESC LIMIT 1) AS failed \
-           FROM agent_teams t WHERE t.id = $1 AND t.state = 'running' \
-           UNION ALL \
-           SELECT m.conversation_id, false, m.last_read_seq, t.channel_id, t.owner_id, \
-                  m.state = 'failed' AND m.failed_run, NULLIF(m.failures, 0)::bigint \
-           FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id \
-           WHERE t.id = $1 AND t.state = 'running' AND m.round = t.round AND m.state NOT IN ('starting', 'stopped') \
-                 AND NOT (m.state = 'failed' AND NOT m.failed_run) \
-                 AND NOT (m.state = 'failed' AND t.spent_tokens * 100 >= t.token_budget * $2) \
-         ), placed AS ( \
-           SELECT r.*, GREATEST(r.read, COALESCE((SELECT max(s) FROM agent_team_reads a, unnest(a.seqs) AS s \
-                                                  WHERE a.reader = r.conversation), 0)) AS after \
-           FROM readers r \
-         ) \
-         SELECT p.conversation AS \"conversation!\", p.lead AS \"lead!\", p.after AS \"after!\", \
-                p.owner_id AS \"owner!\", p.channel_id AS \"channel!\", p.given_up AS \"given_up!\", p.failed \
-         FROM placed p \
-         WHERE EXISTS (SELECT 1 FROM channel_messages c WHERE c.channel_id = p.channel_id AND c.seq > p.after \
-                AND ((p.lead AND c.to_kind IN ('lead', 'team')) OR (NOT p.lead AND ((c.to_kind = 'member' \
-                AND c.to_conversation = p.conversation) OR c.to_kind IN ('members', 'team')))) \
-                AND NOT (p.lead AND c.type = 'notice' AND c.body->>'kind' = 'budget_80' AND EXISTS (SELECT 1 \
-                FROM agent_team_members w WHERE w.team_id = $1 AND w.state IN ('queued', 'starting', 'working'))) \
-                AND NOT (c.type = 'person_message' AND c.body->>'member' = '' AND NOT EXISTS (SELECT 1 \
-                FROM idempotency i WHERE i.team_copy_channel = c.channel_id AND i.team_copy_seq = c.seq \
-                AND i.execution_status IN ('queued', 'delivered')))) \
-           AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id = p.conversation \
-                AND i.execution_status = 'queued')",
-        team,
-        i64::from(state.config.agent_teams.helpers_stop_percent)
-    )
-    .fetch_all(&state.pool)
-    .await?;
-    for reader in readers {
-        let unread = crate::woken_again::Unread::Team {
-            channel: reader.channel,
-            after: reader.after,
-            lead: reader.lead,
+    for reader in readers(state, team).await? {
+        let (active, waits) = {
+            let mut connection = state.pool.acquire().await?;
+            let unread = crate::woken_again::Unread::Team {
+                channel: reader.channel,
+                after: reader.after,
+                lead: reader.lead,
+            };
+            (
+                super::store::current_run(&mut connection, reader.conversation).await?,
+                crate::woken_again::waits(&mut connection, reader.conversation, unread).await?,
+            )
         };
-        if stays(state, reader.conversation, unread, reader.given_up).await? {
+        // An active run reads with its own tools; if it ends without reading, the next pass wakes it. A helper whose
+        // sandbox was given up still reads as running (its cut run has no end stored, backlog B1), and nothing runs
+        // it: its wake is what starts it again, resuming the cut run on a new sandbox (GW-I-254).
+        if active.is_some() && !reader.given_up {
+            continue;
+        }
+        // Its last runs failed and nothing is new: it is woken again after a pause (GW-I-618, GW-I-623).
+        if waits {
             continue;
         }
         let user = super::first_turn::person(state, reader.owner).await?;
@@ -154,25 +129,99 @@ pub(crate) async fn team(state: &State, team: Uuid) -> Result<(), GatewayError> 
     Ok(())
 }
 
-/// Whether this pass leaves `reader` alone. An active run reads with its own tools; if it ends without reading, the next
-/// pass wakes it. A helper whose sandbox was given up still reads as running (its cut run has no end stored, backlog B1),
-/// and nothing runs it: its wake is what starts it again, resuming the cut run on a new sandbox (GW-I-254). One whose last
-/// runs failed, with nothing new for it, is woken again after a pause (GW-I-618, GW-I-623).
+/// A reader of a running team with a message it hasn't read.
+struct Reader {
+    conversation: Uuid,
+    lead: bool,
+    /// Its place in the team's log.
+    after: i64,
+    owner: Uuid,
+    channel: Uuid,
+    /// A helper whose sandbox was given up in the middle of a run.
+    given_up: bool,
+    /// Its latest run's failure, while that run failed.
+    failed: Option<i64>,
+}
+
+/// The readers of `team` with an unread message, as [`team`] says, none that has a turn queued.
+async fn readers(state: &State, team: Uuid) -> Result<Vec<Reader>, GatewayError> {
+    // The lead's place (`placed.after` below) is computed the same way in `people_read::found`, which gives it to the
+    // person as `lead.read_seq`: a change to one is a change to both (GW-I-319 checks they agree).
+    Ok(sqlx::query_as!(
+        Reader,
+        "WITH readers AS ( \
+           SELECT t.lead_conversation AS conversation, true AS lead, t.lead_last_read_seq AS read, t.channel_id, \
+                  t.owner_id, false AS given_up, \
+                  (SELECT CASE WHEN e.lifecycle = 'run.failed' THEN e.seq END FROM events e \
+                   WHERE e.conversation_id = t.lead_conversation AND e.lifecycle IS NOT NULL \
+                   ORDER BY e.seq DESC LIMIT 1) AS failed \
+           FROM agent_teams t WHERE t.id = $1 AND t.state = 'running' \
+           UNION ALL \
+           SELECT m.conversation_id, false, m.last_read_seq, t.channel_id, t.owner_id, \
+                  m.state = 'failed' AND m.failed_run, NULLIF(m.failures, 0)::bigint \
+           FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id \
+           WHERE t.id = $1 AND t.state = 'running' AND m.round = t.round AND m.state NOT IN ('starting', 'stopped') \
+                 AND NOT (m.state = 'failed' AND NOT m.failed_run) \
+                 AND NOT (m.state = 'failed' AND t.spent_tokens * 100 >= t.token_budget * $2) \
+         ), placed AS ( \
+           SELECT r.*, GREATEST(r.read, COALESCE((SELECT max(s) FROM agent_team_reads a, unnest(a.seqs) AS s \
+                                                  WHERE a.reader = r.conversation), 0)) AS after \
+           FROM readers r \
+         ) \
+         SELECT p.conversation AS \"conversation!\", p.lead AS \"lead!\", p.after AS \"after!\", \
+                p.owner_id AS \"owner!\", p.channel_id AS \"channel!\", p.given_up AS \"given_up!\", p.failed \
+         FROM placed p \
+         WHERE EXISTS (SELECT 1 FROM channel_messages c WHERE c.channel_id = p.channel_id AND c.seq > p.after \
+                AND ((p.lead AND c.to_kind IN ('lead', 'team')) OR (NOT p.lead AND ((c.to_kind = 'member' \
+                AND c.to_conversation = p.conversation) OR c.to_kind IN ('members', 'team')))) \
+                AND NOT (p.lead AND c.type = 'notice' AND c.body->>'kind' = 'budget_80' AND EXISTS (SELECT 1 \
+                FROM agent_team_members w WHERE w.team_id = $1 AND w.state IN ('queued', 'starting', 'working'))) \
+                AND NOT (c.type = 'person_message' AND c.body->>'member' = '' AND NOT EXISTS (SELECT 1 \
+                FROM idempotency i WHERE i.team_copy_channel = c.channel_id AND i.team_copy_seq = c.seq \
+                AND i.execution_status IN ('queued', 'delivered')))) \
+           AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id = p.conversation \
+                AND i.execution_status = 'queued')",
+        team,
+        i64::from(state.config.agent_teams.helpers_stop_percent)
+    )
+    .fetch_all(&state.pool)
+    .await?)
+}
+
+/// What waits unread for `task` as a team's lead or helper, for when it is woken next (GW-I-635).
 ///
 /// # Errors
 /// Storage failure.
-async fn stays(
+pub(crate) async fn unread(
     state: &State,
-    reader: Uuid,
-    unread: crate::woken_again::Unread,
-    given_up: bool,
-) -> Result<bool, GatewayError> {
-    let mut connection = state.pool.acquire().await?;
-    let active = super::store::current_run(&mut connection, reader).await?;
-    if active.is_some() && !given_up {
-        return Ok(true);
+    task: Uuid,
+) -> Result<Vec<crate::woken_again::Unread>, GatewayError> {
+    // With teams off, nothing wakes their readers.
+    if !state.config.agent_teams.enabled {
+        return Ok(Vec::new());
     }
-    crate::woken_again::waits(&mut connection, reader, unread).await
+    let teams = sqlx::query_scalar!(
+        "SELECT t.id FROM agent_teams t WHERE t.state = 'running' AND (t.lead_conversation = $1 \
+         OR EXISTS (SELECT 1 FROM agent_team_members m WHERE m.team_id = t.id AND m.conversation_id = $1))",
+        task
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let mut unread = Vec::new();
+    for team in teams {
+        unread.extend(
+            readers(state, team)
+                .await?
+                .into_iter()
+                .filter(|reader| reader.conversation == task)
+                .map(|reader| crate::woken_again::Unread::Team {
+                    channel: reader.channel,
+                    after: reader.after,
+                    lead: reader.lead,
+                }),
+        );
+    }
+    Ok(unread)
 }
 
 /// [`team`] in the background, after a commit that may have addressed someone: a failure is logged, and the next pass
@@ -207,6 +256,7 @@ mod tests {
                     team_wake: Some(TeamWake { after: 9 }),
                     channel_wake: None,
                     origin: None,
+                    left_out: None,
                 },
                 "a lead: {is_lead}"
             );

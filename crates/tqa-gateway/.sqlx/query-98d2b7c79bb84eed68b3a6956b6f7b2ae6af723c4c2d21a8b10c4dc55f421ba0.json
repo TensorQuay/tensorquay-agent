@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE((SELECT lifecycle IN ('run.completed', 'run.failed', 'run.cancelled') FROM events WHERE conversation_id = $1 AND lifecycle IS NOT NULL ORDER BY seq DESC LIMIT 1), false) AND COALESCE((SELECT lifecycle = 'run.failed' FROM events e WHERE conversation_id = $1 AND lifecycle IN ('run.completed', 'run.failed', 'run.cancelled') AND NOT (lifecycle = 'run.failed' AND EXISTS (SELECT 1 FROM conversations c, jsonb_array_elements(COALESCE(c.left_out, '[]'::jsonb)) AS part WHERE c.id = $1 AND e.seq BETWEEN (part->>'from')::bigint AND (part->>'through')::bigint)) ORDER BY seq DESC LIMIT 1), false) AND NOT EXISTS (SELECT 1 FROM idempotency WHERE conversation_id = $1 AND execution_status = 'queued') AS \"rests!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rests!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "98d2b7c79bb84eed68b3a6956b6f7b2ae6af723c4c2d21a8b10c4dc55f421ba0"
+}

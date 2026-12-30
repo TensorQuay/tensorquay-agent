@@ -1,6 +1,6 @@
 # Tasks
 
-<!-- Tests: WEB-E2E-004, WEB-U-013, WEB-U-015, WEB-U-016, WEB-U-017, WEB-U-018, WEB-U-031, WEB-U-071, WEB-U-072, WEB-E2E-018, WEB-U-119, WEB-U-558. -->
+<!-- Tests: WEB-E2E-004, WEB-U-013, WEB-U-015, WEB-U-016, WEB-U-017, WEB-U-018, WEB-U-031, WEB-U-071, WEB-U-072, WEB-E2E-018, WEB-U-119, WEB-U-558, WEB-U-736 to WEB-U-741, WEB-U-755. -->
 A task is one piece of work with the agent: your messages, the agent's answers and everything it did in between. Your
 tasks are listed in the sidebar, grouped by when they were last active, newest first.
 
@@ -77,6 +77,7 @@ The run status in the header, beside the task's title, says what is happening in
 | **Starting…** | The environment is starting for your message, including while one of your own idle environments closes to make room. It takes a second or two on a quiet computer, and up to a minute or more on a busy one |
 | **Working…** | The agent is working; the elapsed time is shown |
 | **Waiting for a free slot** | The installation is busy; your run starts when an environment is free. The header says "Waiting…", and the line above the message box how many are ahead. Tasks that watch something keep their place, so if it takes long, ask an administrator |
+| **Preparing this environment. Your message goes as soon as it's ready. This can take a few minutes.** | After an update the installation prepares its environments anew. You don't have to do anything; **Cancel** takes the message back |
 | **Waiting for one of your own tasks to finish. You have as many running as allowed.** | An administrator sets how many tasks one person may run at once; this one starts when another of yours ends |
 | **Waiting for the workspace** | Another task is using the workspace; your run starts when it is free |
 | **Done**, **Stopped**, **Failed: …** | The run ended; a failed run says why |
@@ -145,9 +146,8 @@ once as the agent's next instruction; what the agent already did is kept. If the
 **Stop**, a waiting message isn't sent: the message box says so, with **Send again** and **Dismiss**. What you write after pressing **Stop** goes to the agent next. You see what waits in every tab and on every device of yours, also after a reload.
 While the environment is starting, or while the task waits for a free slot, the message box says why it can't take a
 message yet. While the task waits for a free slot, your message shows in the task with **Cancel**, also after a reload;
-cancelling it takes it back and the task stops waiting. Once the environment starts, the agent gets the message: use
-**Stop** when it begins to work. If the slot came just before you pressed Cancel, the page says "It had already
-started."
+cancelling it takes it back and the task stops waiting. You can take it back until the agent has it. If the agent got it in
+that very moment, the page says "It had already started."
 
 ## Long messages and long tasks
 <!-- Tests: WEB-U-815, WEB-U-816, GW-I-640, CORE-E-044, CORE-E-047, CORE-E-049, GW-I-642, GW-I-643, E2E-LONG-001, E2E-LONG-003. -->
@@ -173,6 +173,24 @@ there. An administrator can give the environment [more memory](../admin-guide/se
 with the first of the two. In a very long task, ask the agent now and then to write what matters into a file, so that a
 new task can go on from it.
 
+## Go back to an earlier point
+From 18.7. When a provider refuses a message, everything the agent has read so far goes with every further one, so the
+next is often refused too. You don't have to start again: go back to before the words it minds, and go on from there with
+your files as they are. It also helps when a task has taken a wrong turn.
+
+- Under an answer, **Continue from here** leaves out everything after it. Under a message that failed or was stopped, **Go
+  back to before this message** leaves out that message, and puts its text and files back into the message box. When it is
+  refused once more after that, the button is **Go back further** and takes the answer before it along.
+- A question comes first. It says how many messages and which answers go, what the agent forgets that it did, for example
+  in a connector, and what stays. Nothing is undone: your files, and whatever the agent sent or changed elsewhere, stay as
+  they are.
+- What you left out folds to one line, **The agent doesn’t see this**. Open it to read it. **Bring back** puts it in its old
+  place, and what you wrote since stays.
+- You can't go back while the agent works, while a message waits, on a helper's task, or to before the start of helpers
+  whose team hasn't ended. The button is then off and says why.
+- After a refusal the agent is told not to open again what it had just read, unless you ask for it. Long results of a part
+  you left out can stay as files in the task's workspace, where the agent could still find them.
+
 ## Change the model, the environment or how much the agent thinks
 The task's **Model** and **Environment** are small pickers in the task header, right of the title and the run status.
 Each opens its choices below it. A new model applies at once. A new environment asks you to confirm the switch first,
@@ -197,7 +215,7 @@ Some events appear as a short notice in the transcript:
 | Switched to … (… unavailable) | The model was unavailable, so the agent continued on a fallback model your administrator set up |
 | Earlier steps summarised | A long task was summarised so the model can keep working on it. Nothing you wrote is lost: see [Long messages and long tasks](#long-messages-and-long-tasks) |
 | Resumed after the environment restarted | The environment was replaced; the agent continued from where it was |
-| Blocked network access to … | The agent tried to reach a host that is not on the installation's allow-list. An administrator sees it under Settings › Internet access, **Recently refused**, and can allow it there |
+| The agent couldn't reach … | The agent tried to reach a site that it may not reach. The notice says why: most often the site wasn't on the installation's list of allowed sites. It stays with the task, so you also read it when you open the task later. An administrator sees it under Settings › Internet access, **Recently refused**, and can allow it there |
 | The run stopped: this workspace went too far over its storage quota. … | The workspace is full. Your next message still goes through: ask the agent what can go, and say what it may delete. Watchers, channels and other tasks start no run here until there is room; what a watcher reports meanwhile waits above the message box, and goes to the agent then |
 
 When the model server has a brief problem, the agent tries again by itself. While it works, its steps say what
@@ -205,6 +223,11 @@ happened in plain words, for example that the model took too long to answer and 
 task is done, a retry that worked is only counted in the steps' summary line (such as "the model was slow, retried
 twice"); open the steps for any other reasons in words, with the technical codes after "Details:" for an
 administrator. A problem that stopped the task is said below it.
+
+When the model server stays away, or refuses the key, the agent stops and the page says why. Nothing keeps asking by itself.
+Once the model answers again, press **Try again** under the last message: it asks once. The agent then also sees whatever
+came in meanwhile and has no answer yet, such as a watcher's reports. A message of your own, or the next report, does the
+same.
 
 ## When the server restarts
 If the installation's server restarts while you have a task open, the page says "Reconnecting to the task…" and

@@ -16,6 +16,22 @@ pub struct Runtime {
     journaled: Option<u64>,
 }
 
+/// Whether the journal's last choice of what is left out is `parts`.
+async fn is_last_choice(
+    f: &Fixture,
+    conversation: &tqa_types::ConversationId,
+    parts: &[tqa_types::LeftOutPart],
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let journaled: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT frame->'event'->'parts' FROM events WHERE conversation_id::text = $1 \
+         AND frame->'event'->>'type' = 'history.left_out' ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(conversation.as_str())
+    .fetch_optional(&f.pool)
+    .await?;
+    Ok(journaled == Some(serde_json::to_value(parts)?))
+}
+
 impl Fixture {
     pub fn forget_runtime(&self, id: &tqa_types::ConversationId) -> TestResult {
         self.credentials
@@ -157,7 +173,7 @@ impl Fixture {
 
 impl Runtime {
     /// The next action; a turn is answered as a real runtime answers a short one (#313): it journals the message, then
-    /// its run's start and end. The gateway sends a task's next turn only once a lifecycle event after the last one shows
+    /// its run's start and end, and before them a choice it carried that is new (RT-I-100). The gateway sends a task's next turn only once a lifecycle event after the last one shows
     /// it was taken, and holds turns while a run goes, so a runtime that takes a turn and journals nothing would hold
     /// every later one back for 3 x `io_timeout`.
     pub async fn answered(
@@ -177,22 +193,23 @@ impl Runtime {
         action: ClientFrame,
     ) -> Result<ClientFrame, Box<dyn std::error::Error>> {
         if let ClientFrame::UserMessage {
-            text, attachments, ..
+            text,
+            attachments,
+            left_out,
+            ..
         } = &action
         {
-            let last = if let Some(last) = self.journaled {
+            let mut last = if let Some(last) = self.journaled {
                 last
             } else {
                 let stored: Option<i64> = sqlx::query_scalar(
-                    "SELECT MAX(seq) FROM events WHERE conversation_id::text = $1",
+                    "SELECT MAX(seq) FROM events WHERE conversation_id = $1::uuid",
                 )
                 .bind(conversation.as_str())
                 .fetch_one(&f.pool)
                 .await?;
                 u64::try_from(stored.unwrap_or(0))?
             };
-            let message = last + 1;
-            let run: tqa_types::RunId = format!("r-{message}").parse()?;
             let event = |seq: u64, run_id: Option<tqa_types::RunId>, event| ServerFrame::Event {
                 seq: seq.into(),
                 run_id,
@@ -200,6 +217,17 @@ impl Runtime {
                 ts: "2026-01-01T00:00:00Z".into(),
                 event,
             };
+            // As the real one: a choice that isn't the journal's last stands right before the message that carried it.
+            if let Some(parts) = left_out
+                && !is_last_choice(f, conversation, parts).await?
+            {
+                last += 1;
+                let parts = parts.clone();
+                let choice = tqa_types::Event::HistoryLeftOut { parts };
+                self.send(&event(last, None, choice)).await?;
+            }
+            let message = last + 1;
+            let run: tqa_types::RunId = format!("r-{message}").parse()?;
             for frame in [
                 event(
                     message,
@@ -284,6 +312,16 @@ impl Runtime {
             liveness(),
             self.socket
                 .send(Message::Text(serde_json::to_string(frame)?.into())),
+        )
+        .await??;
+        Ok(())
+    }
+
+    /// Sends a frame as it is written, for one that the types would refuse.
+    pub async fn send_json(&mut self, frame: &serde_json::Value) -> TestResult {
+        tokio::time::timeout(
+            liveness(),
+            self.socket.send(Message::Text(frame.to_string().into())),
         )
         .await??;
         Ok(())

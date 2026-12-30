@@ -23,7 +23,7 @@ class FilesDriverTests(unittest.TestCase):
                   for event in response["events"] if event["type"] == "tool_call" and event.get("name") == "write_file"]
         self.assertEqual(len(writes), 1)
         self.assertTrue(writes[0][1].startswith("/workspace/"), writes[0])
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 10)
         self.assertEqual(calls[0][0], "Summarise the attached sales file")
         self.assertIn("uploads/sales.csv", calls[0][1])
         self.assertIn("> report.md", calls[1][1])
@@ -34,9 +34,19 @@ class FilesDriverTests(unittest.TestCase):
         # An upload the run edits: its changes list it; a later upload is never listed.
         self.assertEqual(calls[3][0], "Correct the attached figures")
         self.assertIn(">> uploads/notes.csv", calls[3][1])
+        # WEB-E2E-280: one chart drawn twice under one name, then three photos, then a PDF and a page with its folder.
+        self.assertEqual({when for when, _ in calls[4:8]}, {"Draw our sales by month"})
+        self.assertTrue(all(command.endswith("> chart.png") for _, command in calls[4:6]))
+        self.assertNotEqual(calls[4][1], calls[5][1])
+        self.assertEqual(calls[6][1].count("> photos/") + calls[6][1].count("> 'photos/"), 3)
+        for name in ("report.pdf", "page/index.html", "page/look.css", "page/bars.js"):
+            self.assertIn("> " + name, calls[7][1])
+        # WEB-E2E-285: a task of its own with three pictures, looked at again once its sandbox has stopped.
+        self.assertEqual(calls[8][0], "Three pictures for the wall")
+        self.assertEqual(calls[8][1].count("wall/spring.png"), 3)
         # WEB-E2E-281: a thousand small files in one run.
-        self.assertEqual(calls[4][0], "Many small files")
-        self.assertIn("range(1000)", calls[4][1])
+        self.assertEqual(calls[9][0], "Many small files")
+        self.assertIn("range(1000)", calls[9][1])
 
     def test_scenario_mount_is_single_read_only_and_exact(self):
         mount = {"type": "bind", "source": str((FIXTURES / "files.json").resolve()),

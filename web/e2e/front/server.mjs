@@ -16,8 +16,9 @@ import { userConnectorRoute } from "./connectors.mjs";
 import { checkContract, forgetDrift } from "./contract.mjs";
 import { switchEnvironment } from "./environments.mjs";
 import { changesRoute, filesRoute, missingAttachment } from "./files.mjs";
-import { frame, models, templates, user } from "./fixtures.mjs";
+import { models, templates, user } from "./fixtures.mjs";
 import { hostKeysRoute, keyOfUse } from "./host-keys.mjs";
+import { leftOutRoute } from "./left-out.mjs";
 import { page } from "./pages.mjs";
 import { profileRoute, taskProfile } from "./profiles.mjs";
 import {
@@ -46,7 +47,6 @@ import {
   resume,
   subscribe,
   notify,
-  emit,
 } from "./stream.mjs";
 import {
   deleteTeamTask,
@@ -56,6 +56,7 @@ import {
   teamOf,
   teamRoute,
 } from "./teams.mjs";
+import { watcherRoute } from "./watchers.mjs";
 import { bindable, workspaceRoute } from "./workspaces.mjs";
 
 const sessions = new Map();
@@ -150,9 +151,11 @@ function metadata(value) {
     team = null,
     profile,
     reasoning_level = null,
+    left_out = [],
   } = value;
   return {
     id,
+    left_out,
     owner_id,
     title,
     title_source,
@@ -168,7 +171,7 @@ function metadata(value) {
     mcp_servers,
     connectors,
     team: teamOf(value) ?? team,
-    run_status: runStatus(value.history ?? []),
+    run_status: runStatus(value.history ?? [], value.left_out ?? []),
     ...(profile ? { profile } : {}),
     // The level in force: one the route no longer offers reads as its default (ADR-0047).
     reasoning_level: levels(model_route).includes(reasoning_level)
@@ -176,14 +179,20 @@ function metadata(value) {
       : null,
   };
 }
-/** As the gateway: the task's last run as recorded, "idle" before any (a first message still waiting for a slot). */
-function runStatus(history) {
+/**
+ * As the gateway: the task's last run as recorded, "idle" before any (a first message still waiting for a slot). One that
+ * its person left out says nothing any more (GW-I-120).
+ */
+function runStatus(history, leftOut) {
   const ended = {
     "run.completed": "completed",
     "run.failed": "failed",
     "run.cancelled": "cancelled",
   };
   for (let index = history.length - 1; index >= 0; index -= 1) {
+    const { seq } = history[index];
+    if (leftOut.some(({ from, through }) => from <= seq && seq <= through))
+      continue;
     const type = history[index].type === "event" && history[index].event.type;
     if (type === "run.started" || type === "run.resumed") return "running";
     if (ended[type]) return ended[type];
@@ -746,43 +755,9 @@ async function handle(request, response) {
     subscribe(request, response, conversation, url);
     return;
   }
-  // ADR-0042: the watchers running in the task's sandbox, oldest first.
-  if (suffix === "/watchers" && method === "GET") {
-    json(response, 200, { watchers: conversation.watchers ?? [] });
+  if (watcherRoute(conversation, suffix, method, response)) return;
+  if (await leftOutRoute(conversation, suffix, method, request, response, url))
     return;
-  }
-  // Stop watchers: accepted with no body, and each watcher's end comes as its notice, outside any run (WEB-E2E-189).
-  if (suffix === "/watchers/stop" && method === "POST") {
-    const stopped = conversation.watchers ?? [];
-    conversation.watchers = [];
-    response.writeHead(202).end();
-    for (const { id } of stopped)
-      emit(conversation, {
-        ...frame(conversation.history.length + 1, {
-          type: "watcher.ended",
-          watcher: id,
-          reason: "stopped_by_person",
-        }),
-        run_id: null,
-      });
-    return;
-  }
-  // A sandbox lost while the server was away: no watcher's notice, only the watcher's own message (WEB-E2E-240).
-  if (suffix === "/_fixture/watcher-lost" && method === "POST") {
-    conversation.watchers = [];
-    const event = {
-      type: "message.user",
-      text: "Ended: its sandbox is gone.",
-      attachments: [],
-      origin: { kind: "watcher", watcher: "w1" },
-    };
-    emit(conversation, {
-      ...frame(conversation.history.length + 1, event),
-      run_id: null,
-    });
-    response.writeHead(204).end();
-    return;
-  }
   // ADR-0037: the task's stored key uses, newest first, a page at a time.
   if (suffix === "/key-uses" && method === "GET") {
     const limit = Number(url.searchParams.get("limit") ?? 50);
@@ -807,6 +782,12 @@ async function handle(request, response) {
       items,
       next: from + limit < rows.length ? (items.at(-1)?.id ?? null) : null,
     });
+    return;
+  }
+  // ADR-0035: the sites refused to the task's commands, newest first.
+  if (suffix === "/egress-refusals" && method === "GET") {
+    const items = [...(conversation.egressRefusals ?? [])].reverse();
+    json(response, 200, { items, next: null, more: false });
     return;
   }
   // GW-I-129: the task's held, dropped and recently sent messages; cancelling a held one or dismissing a dropped one.

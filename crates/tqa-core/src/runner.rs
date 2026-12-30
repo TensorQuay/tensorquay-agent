@@ -15,7 +15,7 @@ mod tools;
 mod watch;
 
 use crate::{CoreError, DecisionEngine, EventSink, RunOutcome};
-pub use preflight::{PreRunFailure, fail_before_run};
+pub use preflight::{PreRunFailure, begin_run, cancel_before_run, fail_before_run};
 pub use routes::RouteProvider;
 use std::{
     path::PathBuf,
@@ -55,6 +55,9 @@ pub struct UserTurn {
     /// Where a turn no person typed came from (revision 17, ADR-0042): journaled beside the text, which the gateway
     /// framed as data.
     pub origin: Option<Box<tqa_types::TurnOrigin>>,
+    /// What the person has left out of the task (revision 19, ADR-0048), the whole list; `None` changes nothing. It is
+    /// journaled just before the turn when it differs from the last one.
+    pub left_out: Option<Vec<tqa_types::LeftOutPart>>,
 }
 /// Explicit dependencies; none of these services is discovered from the host by the loop.
 pub struct RunnerDeps {
@@ -102,6 +105,14 @@ pub struct RunnerDeps {
     /// The conversation's screenshot store, for a `computer` call's captures (ADR-0039 section 9); `None` uploads
     /// nothing, so no `screen.capture` is journaled and no `tool.result` carries `evidence`.
     pub screen_store: Option<Arc<dyn crate::ScreenStore>>,
+    /// Makes the history file from the stored journal when the memory doesn't hold it, or it is long (CORE-E-051). It outlives
+    /// a run. `None` makes it from memory alone.
+    pub filer: Option<Arc<crate::HistoryFiler>>,
+    /// The protocol revision that the gateway announced, `None` from one before it said so: a code it can't read is given
+    /// as one it can.
+    pub gateway_revision: Option<u16>,
+    /// This process has begun the run itself, before it prepared it ([`begin_run`]): it isn't resumed.
+    pub begun: bool,
 }
 /// Reusable services; every run's semantic state is rebuilt from its journal.
 /// The supervisor serializes invocations for a conversation and always awaits shutdown cleanup.
@@ -128,6 +139,9 @@ pub struct Runner {
     gateway_link: Option<Arc<dyn crate::GatewayLink>>,
     screenshots: Option<crate::Screenshots>,
     screen_store: Option<Arc<dyn crate::ScreenStore>>,
+    filer: Option<Arc<crate::HistoryFiler>>,
+    gateway_revision: Option<u16>,
+    begun: bool,
 }
 impl Runner {
     /// Validates injected settings without accessing the host.
@@ -174,6 +188,9 @@ impl Runner {
             gateway_link: deps.gateway_link,
             screenshots: deps.screenshots,
             screen_store: deps.screen_store,
+            filer: deps.filer,
+            gateway_revision: deps.gateway_revision,
+            begun: deps.begun,
         })
     }
     /// Advances a journal through recovery, model attempts and tools to an idle or terminal outcome.
@@ -243,6 +260,7 @@ fn validate_turn(message: &UserTurn) -> Result<(), CoreError> {
         text: message.text.clone(),
         attachments: message.attachments.clone(),
         host_keys: Vec::new(),
+        left_out: message.left_out.clone(),
     };
     let bytes =
         serde_json::to_vec(&frame).map_err(|_| CoreError::Internal("cannot encode user turn"))?;

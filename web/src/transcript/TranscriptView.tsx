@@ -1,6 +1,8 @@
-import { memo, type ReactNode, Suspense } from "react";
+import { memo, type ReactNode, Suspense, useState } from "react";
 
 import { useT } from "../i18n/I18nProvider";
+import type { Going } from "../left-out/go-back";
+import type { Parts } from "../left-out/parts";
 import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
@@ -24,7 +26,7 @@ export type TranscriptViewProps = {
   /** Puts a follow-up in the message box. */
   onFollowUp?: (text: string) => void;
   /** Shows a file this task wrote in the files panel. */
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, from?: { wide: boolean }) => void;
   /** Who is reading, by user id: a host key's name and "Add a key" show only to the run's sender (ADR-0037 §2). */
   viewer?: string | null;
   /**
@@ -36,6 +38,10 @@ export type TranscriptViewProps = {
   failedNext?: string | null;
   /** The reader is an administrator: a failed turn says the step only they can take (WEB-U-780). */
   admin?: boolean;
+  /** What the person left out of the task (ADR-0048): each part is one line in its place (WEB-U-737). */
+  leftOut?: Parts;
+  /** Going on from an earlier point, and bringing back (WEB-U-755); null for who may not. */
+  going?: Going | null;
 };
 
 /**
@@ -46,19 +52,27 @@ export type TranscriptViewProps = {
 export const TranscriptView = memo(function TranscriptView(
   props: TranscriptViewProps,
 ) {
-  const t = useT();
-  const loaded = loadedTurns();
-  if (loaded) return <loaded.TranscriptTurns {...props} />;
   const empty =
     props.transcript.items.length === 0 && !(props.lines && props.lines.length);
-  if (empty)
+  if (empty && !loadedTurns())
     return <div className="transcript-items" data-testid="transcript" />;
+  return <Turns {...props} />;
+});
+
+/**
+ * The turns, drawn in one way for as long as they stand: with their code when it was here at first, else waiting for it. A
+ * change of way would draw them all anew, losing the focus in them and what a press had begun (WEB-U-823).
+ */
+function Turns(props: TranscriptViewProps) {
+  const t = useT();
+  const [loaded] = useState(loadedTurns);
+  if (loaded) return <loaded.TranscriptTurns {...props} />;
   return (
     <Suspense fallback={<Skeleton label={t("turn.loading")} />}>
       <LazyTurns {...props} />
     </Suspense>
   );
-});
+}
 const LazyTurns = part(() =>
   preloadTurns().then((module) => module.TranscriptTurns),
 );

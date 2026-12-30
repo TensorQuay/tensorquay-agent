@@ -37,15 +37,23 @@ const SUITES: Record<string, string | string[]> = {
   // WEB-E2E-321…327: files attached, seen, heard, refused, downloaded, previewed over a restart, printed.
   attachments: "attachments-stack.spec.ts",
   // WEB-E2E-004.
+  // WEB-E2E-286 and 287: an open page over a sleeping microVM, each situation watched for 65 s.
+  asleep: "asleep-stack.spec.ts",
   basic: "full-stack.spec.ts",
+  // WEB-E2E-392: Docker and microVMs beside each other.
+  "both-engines": "both-engines-stack.spec.ts",
   "catch-up": "catch-up-stack.spec.ts",
   "channel-members": "channel-members-stack.spec.ts",
   channels: "channel-stack.spec.ts",
   connector: "connector-stack.spec.ts",
   // WEB-E2E-330…335: a connector while tasks use it (web_connector_life.py).
   "connector-life": "connector-life-stack.spec.ts",
-  // WEB-E2E-071..077: the Desktop environment on the desktop suite's stack.
-  desktop: "desktop-stack.spec.ts",
+  // WEB-E2E-071..077: the Desktop environment on the desktop suite's stack; WEB-E2E-283 and 284 on the same.
+  desktop: [
+    "desktop-stack.spec.ts",
+    "desktop-save-stack.spec.ts",
+    "desktop-show-stack.spec.ts",
+  ],
   egress: "egress-stack.spec.ts",
   // E2E-ENV-010 and E2E-ENV-012, and E2E-PROFILE-018 on the same scripted model.
   environment: ["environment-stack.spec.ts", "profile-tools-stack.spec.ts"],
@@ -55,8 +63,12 @@ const SUITES: Record<string, string | string[]> = {
   files: [
     "files-stack.spec.ts",
     "files-c15-stack.spec.ts",
+    "shown-files-stack.spec.ts",
     "many-files-stack.spec.ts",
+    "picture-worker-stack.spec.ts",
   ],
+  // WEB-E2E-386…390: going back and Try again, with a provider that refuses for a word in the request, or is away.
+  "going-back": "going-back-stack.spec.ts",
   // WEB-E2E-365…368: a task by touch alone, by keyboard alone, and a page that waits.
   hands: "hands-stack.spec.ts",
   // WEB-E2E-035, run by crates/tqa-sandbox/tests/egress/web_host_keys.py on the host-keys stack.
@@ -73,6 +85,8 @@ const SUITES: Record<string, string | string[]> = {
   people: "people-stack.spec.ts",
   // WEB-E2E-032 and the real sites of 18.0 (WEB-E2E-122) on one stack.
   previews: ["previews-site-stack.spec.ts", "previews-stack.spec.ts"],
+  // WEB-E2E-378, run by crates/tqa-sandbox/tests/egress/web_refused_stays.py.
+  "refused-stays": "refused-stays-stack.spec.ts",
   profile: "profile-stack.spec.ts",
   // WEB-E2E-340…342: a model with bad moments, and one that is changed, over each protocol.
   protocols: "protocols-stack.spec.ts",

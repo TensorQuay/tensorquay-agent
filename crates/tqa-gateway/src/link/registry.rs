@@ -34,6 +34,8 @@ struct Entry {
     /// The protocol revision the runtime announced: host keys go only to one at [`tqa_types::HOST_KEYS_REVISION`].
     revision: u16,
     heartbeat: Option<RuntimeHeartbeat>,
+    /// The watchers that run now, as this link's runtime last said; none from one that says nothing.
+    watchers: Option<Vec<tqa_types::RunningWatcher>>,
     generation: Uuid,
     sender: mpsc::Sender<Delivery>,
     cancel: CancellationToken,
@@ -161,6 +163,7 @@ impl LinkRegistry {
                 sandbox,
                 revision,
                 heartbeat: None,
+                watchers: None,
                 generation,
                 sender,
                 cancel: cancel.clone(),
@@ -319,6 +322,39 @@ impl LinkRegistry {
             });
         }
         Ok(())
+    }
+
+    /// The runtime of link `generation` said which watchers run now (`watchers.now`). Kept as long as that link.
+    pub fn says_watchers(
+        &self,
+        conversation: &ConversationId,
+        generation: Uuid,
+        watchers: Vec<tqa_types::RunningWatcher>,
+    ) -> Result<(), GatewayError> {
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        if let Some(entry) = entries
+            .get_mut(conversation)
+            .filter(|entry| entry.generation == generation)
+        {
+            entry.watchers = Some(watchers);
+        }
+        Ok(())
+    }
+
+    /// The watchers that run now, when the task's runtime is linked and says so.
+    pub fn watchers(
+        &self,
+        conversation: &ConversationId,
+    ) -> Option<Vec<tqa_types::RunningWatcher>> {
+        self.entries.lock().ok().and_then(|entries| {
+            entries
+                .get(conversation)
+                .filter(|entry| !entry.cancel.is_cancelled())
+                .and_then(|entry| entry.watchers.clone())
+        })
     }
 
     /// The conversations whose runtime is linked and sent a run's heartbeat within `within` of `now`: a supervisor

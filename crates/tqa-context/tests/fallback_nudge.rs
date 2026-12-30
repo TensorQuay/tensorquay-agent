@@ -31,6 +31,7 @@ fn history(reason: &str) -> Result<Vec<Event>, Box<dyn Error>> {
             text: "partial".into(),
         },
         Event::ProviderRetry {
+            provider_code: None,
             attempt: 1,
             delay_ms: 0,
             reason: reason.into(),

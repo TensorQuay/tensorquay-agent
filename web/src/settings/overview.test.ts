@@ -54,6 +54,7 @@ describe("WEB-U-077 the overview's reads", () => {
     expect(await gatewayOverview.readiness()).toEqual({
       ready: true,
       checks: { database: true },
+      preparing: false,
     });
     expect(await gatewayOverview.routes()).toEqual([{ name: "local" }]);
     expect(await gatewayOverview.people()).toEqual({ active: 2, invited: 2 });

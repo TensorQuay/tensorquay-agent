@@ -1,9 +1,12 @@
 """Offline boundaries for the opt-in WEB-E2E-004 stack driver."""
 
+import builtins
 import io
 import contextlib
+import dis
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -168,6 +171,30 @@ class DemoTests(unittest.TestCase):
             demo.keep_logs({}, AssertionError("failed"), demo.COMPOSE)
             self.assertFalse(save.call_args[0][1].exists())
 
+    def test_a_stopped_driver_takes_its_stack_down(self):
+        """Found on 29 Dec 2026: a stopped run left its containers behind. The stop comes as the stack is being prepared."""
+        numbers = (demo.signal.SIGTERM, demo.signal.SIGHUP)
+        previous, order = {number: demo.signal.getsignal(number) for number in numbers}, []
+
+        def stopped(*_args, **_options):
+            demo.signal.raise_signal(demo.signal.SIGTERM)
+
+        def cleanup(_directory, _env, temporary, failure, **_options):
+            temporary.cleanup()
+            order.append("cleanup")
+            raise failure
+        try:
+            with patch.dict(demo.os.environ, {"TQA_DOCKER_TESTS": "1"}), patch.object(demo.sys, "argv", ["demo.py"]), \
+                    patch.object(demo.compose, "preflight"), patch.object(demo, "runtime_image", side_effect=stopped), \
+                    patch.object(demo.demo_key_use, "mend_audit"), \
+                    patch.object(demo.compose, "retire", side_effect=lambda _env, failure, **_options: failure), \
+                    patch.object(demo.compose, "cleanup", side_effect=cleanup), self.assertRaises(KeyboardInterrupt):
+                demo.main()
+        finally:
+            for number, handler in previous.items():
+                demo.signal.signal(number, handler)
+        self.assertEqual(order, ["cleanup"])
+
     def test_success_and_ctrl_c_keep_no_logs(self):
         with patch.object(compose, "save_logs") as save:
             self.assertEqual(demo.keep_logs({}, None, demo.COMPOSE), [])
@@ -177,6 +204,47 @@ class DemoTests(unittest.TestCase):
     def test_logs_are_kept_before_the_sandboxes_are_removed(self):
         source = Path(demo.__file__).read_text()
         self.assertLess(source.index("kept = keep_logs("), source.index("compose.retire(env, failure"))
+
+    def test_every_name_the_drivers_use_exists(self):
+        """A name that nothing assigns is met only when its line runs: one in the end of `main`, which only a green run
+        reaches, made every green run red and left its stack up (found on 29 Dec 2026 by a reading)."""
+        def steps(code):
+            yield from dis.get_instructions(code)
+            for inner in code.co_consts:
+                if hasattr(inner, "co_code"):
+                    yield from steps(inner)
+
+        for path in sorted(Path(demo.__file__).parent.glob("*.py")):
+            every = list(steps(compile(path.read_text(), str(path), "exec")))
+            known = {step.argval for step in every if step.opname in ("STORE_NAME", "STORE_GLOBAL")} \
+                | set(dir(builtins)) | {"__file__"}
+            used = {step.argval for step in every if step.opname == "LOAD_GLOBAL"}
+            with self.subTest(path.name):
+                self.assertEqual(sorted(used - known), [])
+
+    def test_the_sleep_cases_have_a_suite_of_their_own_on_microvms_only(self):
+        """WEB-E2E-286 and 287 wait 520 s in all, more than the files suite has left, and skip themselves on Docker,
+        where a run of nothing but skipped cases would pass."""
+        self.assertIn("asleep", demo.MICROVM_SUITES)
+        with patch.object(sys, "argv", ["demo.py", "--suite", "asleep"]), \
+                self.assertRaisesRegex(SystemExit, "--backend firecracker"):
+            demo.main()
+        suites = (Path(demo.__file__).resolve().parents[2] / "web/playwright.stack.config.ts").read_text()
+        files = suites[suites.index("  files: ["):]
+        self.assertNotIn("asleep-stack", files[:files.index("]")])
+        self.assertIn('  asleep: "asleep-stack.spec.ts"', suites)
+
+    def test_a_sleep_run_that_watched_too_little_is_no_pass(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = Path(temporary) / "browser.json"
+            env = {"TQA_STACK_RESULT": str(result)}
+            with contextlib.redirect_stdout(io.StringIO()):
+                result.write_text(json.dumps({"watched": 8, "idle": "put back"}))
+                demo.verify_asleep(env)
+                for short in ({"watched": 6, "idle": "put back"}, {"watched": 8}):
+                    result.write_text(json.dumps(short))
+                    with self.assertRaises(AssertionError):
+                        demo.verify_asleep(env)
 
     def test_a_failed_check_is_named_in_the_log_redacted(self):
         def check(_env):

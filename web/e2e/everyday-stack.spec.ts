@@ -189,35 +189,39 @@ test("WEB-E2E-295 Cancel takes back a message that waits for a free place, also 
   }
 });
 
-test("WEB-E2E-295 no Cancel while the microVM starts, and the message goes", async ({
+test("WEB-E2E-295 Cancel takes the first message back while the microVM starts", async ({
   page,
 }) => {
   test.skip(!MICROVM, "In Docker a start is over before a person can look");
   test.setTimeout(budget(1, 120_000));
   await signedIn(page);
-  // Every look from the press on: the gateway refuses from the moment the place is granted (WEB-U-167).
-  await page.addInitScript(() => {
-    const seen = { starting: false, cancel: false };
-    Object.assign(window, { __seen: seen });
-    const look = () => {
-      if (document.body.innerText.includes("Starting…")) {
-        seen.starting = true;
-        seen.cancel ||= Boolean(
-          document.querySelector('button[aria-label="Cancel this message"]'),
-        );
-      }
-      requestAnimationFrame(look);
-    };
-    addEventListener("DOMContentLoaded", look);
-  });
   await page.goto("/");
   await say(page, BACK);
   await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
-  await done(page);
-  await expect(mine(page)).toHaveCount(1);
-  expect(
-    await page.evaluate(() => (window as unknown as { __seen: object }).__seen),
-  ).toEqual({ starting: true, cancel: false });
+  const id = taskOf(page);
+  await expect(mine(page)).toContainText("Starting…");
+  // Nobody has it before the environment stands (GW-I-595; until 18.7.0 there was no Cancel from here on).
+  await page.getByRole("button", { name: "Cancel this message" }).click();
+  await expect(mine(page)).toHaveCount(0);
+  await expect(box(page)).toHaveValue(BACK);
+  // Its microVM comes up all the same: nothing says "Starting…" for ever, and no answer comes.
+  await expect
+    .poll(
+      async () => {
+        const listed = await page.request.get("/api/v1/admin/sandboxes");
+        const { items } = (await listed.json()) as {
+          items: { conversation_id: string; state: string }[];
+        };
+        return items.find((item) => item.conversation_id === id)?.state;
+      },
+      { timeout: afterStart(30_000) },
+    )
+    .toBe("idle");
+  await page.waitForTimeout(3_000);
+  await expect(page.getByText(/Starting…|Sending…/)).toHaveCount(0);
+  await expect(page.getByText("This answer must never come.")).toHaveCount(0);
+  await expect(box(page)).toHaveValue(BACK);
+  await takenBack(page, id);
 });
 
 const LEFT = "Order 12 oak chairs.";

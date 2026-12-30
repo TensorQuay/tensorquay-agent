@@ -255,7 +255,10 @@ async fn by_the_clock(f: &Fixture, ended: bool, past: Duration) -> Result<Desk> 
             f,
             (&mut desk.runtime, &task),
             2,
-            Event::RunCancelled { run_id },
+            Event::RunCancelled {
+                run_id,
+                cause: None,
+            },
         )
         .await?;
         reset(&mut desk.runtime).await?;

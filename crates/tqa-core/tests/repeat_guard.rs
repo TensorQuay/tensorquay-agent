@@ -404,3 +404,34 @@ async fn core_e_041_a_change_after_the_region_starts_the_count_again() -> TestRe
     );
     Ok(())
 }
+
+/// A screen that can't be saved now, as `save_screen` refuses it.
+fn unsaved() -> FakeToolReply {
+    FakeToolReply {
+        delay: std::time::Duration::ZERO,
+        result: Err(ToolError::screen("password_unsure", "Nothing was saved.")),
+    }
+}
+
+// TEST: CORE-E-066
+/// A screen that couldn't be saved asks to be tried again, and the screen changes without a word to the guard: however
+/// often it is refused, in a row or apart, the run goes on. Another refusal of the same tool still stops it.
+#[tokio::test]
+async fn core_e_066_a_screen_that_cannot_be_saved_never_ends_the_run() -> TestResult {
+    const SAVE: &str = r#"{"path":"save_screen"}"#;
+    let computer = fake("computer", false, (0..7).map(|_| unsaved()).collect())?;
+    let outcome = run(&[("computer", SAVE); 7], std::slice::from_ref(&computer)).await?;
+    assert!(matches!(outcome, RunOutcome::Completed), "{outcome:?}");
+    assert_eq!(computer.calls().len(), 7);
+
+    let mut replies = vec![unsaved(), unsaved()];
+    replies.extend((0..3).map(|_| FakeToolReply {
+        delay: std::time::Duration::ZERO,
+        result: Err(ToolError::screen("display_unavailable", "No display.")),
+    }));
+    let computer = fake("computer", false, replies)?;
+    let outcome = run(&[("computer", SAVE); 6], std::slice::from_ref(&computer)).await?;
+    assert!(stopped(&outcome, THREE), "{outcome:?}");
+    assert_eq!(computer.calls().len(), 5, "only the other refusals counted");
+    Ok(())
+}

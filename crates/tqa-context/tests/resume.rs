@@ -84,14 +84,17 @@ fn core_u_038_ended_runs_close_dangling_calls_before_projection() -> Result<(), 
             run_id: "run".parse()?,
         },
         Event::RunCancelled {
+            cause: None,
             run_id: "run".parse()?,
         },
         Event::RunFailed {
+            provider_code: None,
             run_id: "run".parse()?,
             reason: "failed".into(),
             code: tqa_types::ErrorCode::ProviderError,
             provider_message: None,
             too_long: None,
+            failure: None,
         },
     ] {
         let mut events = vec![

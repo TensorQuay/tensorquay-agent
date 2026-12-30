@@ -14,9 +14,12 @@ first. A round must finish within the shell tool's 30 s deadline; one that doesn
 
 The verdict is that of the middle one of three runs, for each ratio, each run in an installation of its own: a round's
 small writes last 30 to 40 ms, and single runs of one version gave 0.61 to 0.86 in one night (29 Dec 2026). When it is
-red, measure the last release's images in turn with these before naming a cause. After the verdict the same rounds run
-once on a large file (256 MiB, 32,768 random operations), where a guest's small writes are far slower than the host's:
-that figure is recorded, without a target.
+red, measure the last release's images in turn with these before naming a cause. Each run's record keeps that run's own
+verdict; the judged one has a record of its own ("run": "judged"), which names the runs' files. After it the same rounds
+run once on a large file (256 MiB, 32,768 random operations), where a guest's small writes are far slower than the
+host's: that figure is recorded as PERF-012-large, without a target, and a failure there is said and recorded and
+never changes the verdict. A verdict is known only once the installations are gone: --keep-logs keeps each one's logs
+(the gateway's, the VM hosts') beside the results before it goes.
 
 Run from the repository root, one stack at a time on the host (the variables are stack.py's):
     TQA_DOCKER_TESTS=1 TQA_VMM_IMAGE=<tqa-vmm image> TQA_FC_KERNEL_DIR=<kernel dir> python3 deploy/firecracker/perf_io_vm.py
@@ -48,6 +51,8 @@ DEFAULT_RANDOM_OPS = 4096
 # The runs whose middle one is judged, and the large file that is measured after them and only recorded.
 DEFAULT_RUNS = 3
 LARGE_FILE = {"size_mib": 256, "random_ops": 32768}
+# An ID of its own: perf_common.compare refuses it beside a judged record.
+LARGE_ID = "PERF-012-large"
 RUN_SECONDS = 120
 USAGE = {"prompt_tokens": 10, "completion_tokens": 10}
 
@@ -227,7 +232,10 @@ def measure(demo, options, sizes):
     host.mkdir(mode=0o777)
     host.chmod(0o777)
     demo.sign_in()
-    conversation = demo.request("/api/v1/conversations", {"title": "PERF-012", "model_route": "local"})["id"]
+    stack.environments_built(demo)
+    # The runtime image's own environment, by name: the host side runs the same interpreter.
+    conversation = demo.request("/api/v1/conversations", {"title": "PERF-012", "model_route": "local",
+                                                          "template": "minimal"})["id"]
     path, transcript = "/api/v1/conversations/{}/messages".format(conversation), Transcript(demo, conversation)
     demo.request(path, {"text": "Set up the bench", "attachments": []})
     setup_done(transcript.wait_for_runs(1))
@@ -263,17 +271,16 @@ def measure(demo, options, sizes):
     return runtime, host, rounds
 
 
-def check(options, sizes, label, kept, target=RATIO_MIN):
-    """One run's rounds: its record is written, and its summary goes to `kept`; the caller judges."""
+def check(options, sizes, label, kept, identity="PERF-012", target=RATIO_MIN):
+    """One run's rounds: its record is written, and goes to `kept` with its file; the caller judges."""
     def run(demo):
         runtime, host, rounds = measure(demo, options, sizes)
         python = same_interpreter(rounds)
         summary = summarize(rounds)
-        kept.append(summary)
         record = perf_common.environment(demo.env, {"runtime": runtime, "vmm": demo.env["TQA_VMM_IMAGE"]})
         record["filesystem"] = subprocess.run(["findmnt", "-no", "SOURCE,FSTYPE", "-T", str(host)],
                                               capture_output=True, text=True, check=True).stdout.strip()
-        path = perf_common.write("PERF-012", record, {
+        config = {
             "backend": "firecracker", "run": label, "warmups": options.warmups, "rounds": options.rounds,
             "size_mib": sizes["size_mib"], "random_ops": sizes["random_ops"],
             "order": "alternating, host first on even rounds",
@@ -281,12 +288,42 @@ def check(options, sizes, label, kept, target=RATIO_MIN):
                          "the image is fsynced and evicted on the host, the flush charged to the write before it",
             "drive_cache": "Writeback (workspace and state, SBX-F-039)",
             "host": "a bind mount on the filesystem of the stack's storage, in a container",
-            "interpreter": "the runtime image's python {} on both sides".format(python)},
-            rounds, summary, {"every_ratio_at_least": target}, "recorded" if target is None else verdict(summary))
+            "interpreter": "the runtime image's python {} on both sides".format(python)}
+        path = perf_common.write(identity, record, config, rounds, summary, {"every_ratio_at_least": target},
+                                 "recorded" if target is None else verdict(summary))
+        if options.keep_logs:
+            stack.compose.save_logs(demo.env, perf_common.log_directory(identity), configuration=demo.configuration)
+        kept.append({"environment": record, "config": config, "summary": summary, "path": path})
         print("PERF-012 (microVM) {}: {}; small writes a second: guest {}, host {} -> {}".format(
             label, {key: value for key, value in summary.items() if key.endswith("_ratio")},
             summary["guest_rand_write_ops"], summary["host_rand_write_ops"], path), flush=True)
     return run
+
+
+def judge(kept):
+    """The verdict over the runs, in a record of its own that names their files; returns it with the ratios judged."""
+    judged = middle([run["summary"] for run in kept])
+    result, last = verdict(judged), kept[-1]
+    path = perf_common.write(
+        "PERF-012", last["environment"], dict(last["config"], run="judged", runs=[run["path"].name for run in kept]),
+        [run["summary"] for run in kept], judged, {"every_ratio_at_least": RATIO_MIN}, result)
+    print("PERF-012 (microVM) {} {}, the middle of {} runs -> {}".format(result, judged, len(kept), path), flush=True)
+    return result, judged
+
+
+def large_file(play, last):
+    """The large file's figure, which has no target: whatever goes wrong here is said and recorded, and ends here."""
+    label = "large file, recorded only"
+    try:
+        play(LARGE_FILE, label, [], identity=LARGE_ID, target=None)
+    except Exception as error:
+        print("PERF-012 (microVM) large file failed: {}".format(error), flush=True)
+        try:
+            # The error's kind only: its words can hold a command line, and results are kept in the repository.
+            perf_common.write(LARGE_ID, last["environment"], dict(last["config"], run=label, **LARGE_FILE), [], {},
+                              {"every_ratio_at_least": None, "error": type(error).__name__}, "failed")
+        except Exception as unwritten:
+            print("PERF-012 (microVM) large file: no record of that either: {}".format(unwritten), flush=True)
 
 
 def parser():
@@ -298,6 +335,8 @@ def parser():
     options.add_argument("--size-mib", type=int, default=DEFAULT_SIZE_MIB)
     options.add_argument("--random-ops", type=int, default=DEFAULT_RANDOM_OPS)
     options.add_argument("--runs", type=int, choices=range(1, 10), default=DEFAULT_RUNS)
+    options.add_argument("--keep-logs", action="store_true",
+                         help="keep each installation's logs beside the results, before it is removed")
     options.add_argument("--large-file", action=argparse.BooleanOptionalAction, default=True)
     return options
 
@@ -305,20 +344,20 @@ def parser():
 def main(arguments=None):
     options, kept = parser().parse_args(arguments), []
 
-    def play(sizes, label, summaries, **target):
+    def play(sizes, label, runs, **recorded_as):
         script = scenario(options.warmups + options.rounds, sizes, BENCH.read_text())
-        stack.run("perf-012", script, check(options, sizes, label, summaries, **target))
+        stack.run("perf-012", script, check(options, sizes, label, runs, **recorded_as))
 
     for number in range(1, options.runs + 1):
         play({"size_mib": options.size_mib, "random_ops": options.random_ops},
              "run {} of {}".format(number, options.runs), kept)
-    judged = middle(kept)
-    result = verdict(judged)
-    print("PERF-012 (microVM) {} {}, the middle of {} runs".format(result, judged, options.runs), flush=True)
+    result, judged = judge(kept)
     if options.large_file:
-        play(LARGE_FILE, "large file, recorded only", [], target=None)
+        large_file(play, kept[-1])
     if result != "pass":
-        raise SystemExit("PERF-012 (microVM) ratio below {}: {}".format(RATIO_MIN, judged))
+        raise SystemExit("PERF-012 (microVM) ratio below {}: {}{}".format(
+            RATIO_MIN, judged, "" if options.keep_logs else
+            ". The installations are gone, their logs with them: --keep-logs keeps the logs of a next measure"))
 
 
 if __name__ == "__main__":

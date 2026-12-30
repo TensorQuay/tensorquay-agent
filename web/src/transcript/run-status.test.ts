@@ -176,6 +176,10 @@ describe("WEB-U-068 sandbox recovery in the run status", () => {
     for (const [cause, code] of [
       ["memory", "start_memory"],
       ["history", "start_history"],
+      ["engine", "start_engine"],
+      ["setting", "start_setting"],
+      ["no_answer", "start_no_answer"],
+      ["too_old", "start_too_old"],
     ] as const) {
       const told = applyAt(
         emptyTranscript(),

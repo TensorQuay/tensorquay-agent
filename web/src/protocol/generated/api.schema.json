@@ -423,6 +423,13 @@
         "screen_notices": {
           "type": "boolean"
         },
+        "left_out": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LeftOutParts"
+            }
+          ]
+        },
         "cannot_run": {
           "type": "string",
           "enum": [
@@ -489,6 +496,66 @@
       "required": [
         "required"
       ]
+    },
+    "LeftOutPart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "through"
+      ],
+      "properties": {
+        "from": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854776000
+        },
+        "through": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854776000
+        }
+      }
+    },
+    "LeftOutParts": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/definitions/LeftOutPart"
+      }
+    },
+    "WouldLeaveOut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "messages",
+        "files_changed"
+      ],
+      "properties": {
+        "messages": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files_changed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "LeftOut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "left_out"
+      ],
+      "properties": {
+        "left_out": {
+          "$ref": "#/definitions/LeftOutParts"
+        }
+      }
     },
     "Accepted": {
       "type": "object",
@@ -3242,7 +3309,8 @@
             "held",
             "waiting_for_slot",
             "dropped",
-            "sent"
+            "sent",
+            "waiting"
           ]
         },
         "reason": {
@@ -3370,11 +3438,39 @@
         "seq": {
           "type": "integer",
           "minimum": 0
+        },
+        "waiting_lines": {
+          "$ref": "#/definitions/WaitingLines"
+        },
+        "next_try_at": {
+          "type": "string",
+          "format": "date-time"
         }
       },
       "required": [
         "items"
       ]
+    },
+    "WaitingLines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "items"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/definitions/QueuedMessage"
+          }
+        }
+      }
     },
     "HostKey": {
       "type": "object",
@@ -3650,6 +3746,77 @@
         "last_at": {
           "type": "string",
           "format": "date-time"
+        }
+      }
+    },
+    "TaskEgressRefusal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "run_id",
+        "host",
+        "port",
+        "reason",
+        "first_at",
+        "last_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "reason": {
+          "type": "string"
+        },
+        "first_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "TaskEgressRefusals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "next",
+        "more"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TaskEgressRefusal"
+          }
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "more": {
+          "type": "boolean"
         }
       }
     },

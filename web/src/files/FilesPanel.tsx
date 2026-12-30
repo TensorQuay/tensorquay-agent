@@ -35,6 +35,7 @@ import { tabPanelIds } from "../ui/Tabs";
 import type { RunChoice } from "./ChangesView";
 import { FileList } from "./FileList";
 import { FilePath } from "./FilePath";
+import { pressFor } from "./page-asks";
 import { PanelTabs, type PanelTab } from "./PanelTabs";
 import { runChoices } from "./run-choices";
 import {
@@ -78,6 +79,7 @@ export function FilesPanel({
   tab = "files",
   onTab,
   onClose,
+  restored = false,
   target = null,
   desktop = false,
   transcript = null,
@@ -98,6 +100,8 @@ export function FilesPanel({
   tab?: PanelTab;
   onTab?: (tab: PanelTab) => void;
   onClose: () => void;
+  /** Open since the page's load, not by a press on it (use-files-panel). */
+  restored?: boolean;
   /** A file to show, as asked for elsewhere (a finished turn's Open); a new request shows it again. */
   target?: FileTarget | null;
   /** Whether the task's environment declares a desktop: the Screen tab is offered then (ADR-0039 §5). */
@@ -126,25 +130,33 @@ export function FilesPanel({
     givenContext ?? (transcript ? contextState(transcript) : { kind: "none" });
   const runs = givenRuns ?? (transcript ? runChoices(transcript, t) : []);
   const [localTab, setLocalTab] = useState(tab);
-  // The Context tab is there only when the run loaded something; a view it was on falls back to Files.
+  // A view that isn't there any more falls back to Files.
   const available: readonly PanelTab[] = [
     "files",
     "changes",
-    ...(context.kind === "report" ? (["context"] as const) : []),
     ...(desktop ? (["screen"] as const) : []),
   ];
   const chosen = onTab ? tab : localTab;
-  const current = available.includes(chosen) ? chosen : "files";
+  const reading = chosen === "context" && context.kind !== "none";
+  const current = reading || available.includes(chosen) ? chosen : "files";
   // The page has loaded the session already; the panel reads it and never asks again.
   const admin = useSession(false).data?.role === "admin";
-  const setTab = onTab ?? setLocalTab;
+  // Whether the person did something in the panel: what it shows next is theirs to ask for.
+  const [touched, setTouched] = useState(false);
+  const setTab = (next: PanelTab) => {
+    setTouched(true);
+    (onTab ?? setLocalTab)(next);
+  };
   const [folder, setFolder] = useState("");
   const [file, setFile] = useState<string | null>(null);
+  const [mode, setMode] = useState<SplitMode>("panel");
+  const [splitFor, setSplitFor] = useState<string | null>(null);
   // A new target opens its folder and its preview (derived from the prop while rendering, not in an effect).
   const [shown, setShown] = useState(0);
   // A path outside the workspace opens nothing: the list says so instead (WEB-U-083).
   const [outside, setOutside] = useState(false);
-  if (target && target.request !== shown) {
+  const arriving = target !== null && target.request !== shown;
+  if (arriving) {
     setShown(target.request);
     setOutside(Boolean(target.outside));
     setFolder(
@@ -153,6 +165,12 @@ export function FilesPanel({
         : "",
     );
     setFile(target.outside ? null : target.path);
+    // An answer's picture is wide at once (WEB-U-767), and that isn't "another file", which would end the split: from the
+    // Screen tab too, whose split is told apart below.
+    if (target.wide && !target.outside) {
+      setSplitFor(target.path);
+      setMode("split");
+    }
   }
   const cache = useQueryClient();
   const aside = useRef<HTMLElement>(null);
@@ -163,9 +181,13 @@ export function FilesPanel({
     if (moved.current) body.current?.focus();
     moved.current = true;
   }, [folder, file]);
+  // A file pressed in an answer: the focus follows it into the panel, where Escape leads back (WEB-U-767).
+  const request = target?.wide === undefined ? null : target.request;
+  useEffect(() => {
+    if (request !== null) body.current?.focus();
+  }, [request]);
   // The split view (WEB-U-494): a preview opened wide beside the chat, its file's share remembered for this user.
   const user = useSession(false).data?.id ?? "";
-  const [mode, setMode] = useState<SplitMode>("panel");
   const [share, setShare] = useState<number | null>(null);
   const [layoutWidth, setLayoutWidth] = useState(0);
   // A file's preview and the desktop's screen open wide the same way (WEB-U-494, WEB-U-565).
@@ -175,8 +197,7 @@ export function FilesPanel({
     ((current === "files" && file !== null) || current === "screen");
   // Another file, another tab or the panel's own narrowing ends the split.
   const splitOf = current === "screen" ? "\nscreen" : file;
-  const [splitFor, setSplitFor] = useState(splitOf);
-  if (splitFor !== splitOf) {
+  if (!arriving && splitFor !== splitOf) {
     setSplitFor(splitOf);
     setMode("panel");
   }
@@ -241,12 +262,16 @@ export function FilesPanel({
     return () => element?.removeEventListener("keydown", escape);
   }, [onClose, currentMode]);
   const refresh = () =>
-    Promise.all([
-      cache.invalidateQueries({ queryKey: ["files", conversationId] }),
-      cache.invalidateQueries({ queryKey: ["file", conversationId] }),
-      cache.invalidateQueries({ queryKey: ["changes", conversationId] }),
-      cache.invalidateQueries({ queryKey: ["diff", conversationId] }),
-    ]);
+    Promise.all(
+      ["files", "file", "changes", "diff"].map((kind) => {
+        const queryKey = [kind, conversationId];
+        for (const query of cache
+          .getQueryCache()
+          .findAll({ queryKey, type: "active" }))
+          pressFor(query.queryKey);
+        return cache.invalidateQueries({ queryKey });
+      }),
+    );
   useEffect(() => {
     void cache.invalidateQueries({ queryKey: ["files", conversationId] });
     void cache.invalidateQueries({ queryKey: ["file", conversationId] });
@@ -258,10 +283,23 @@ export function FilesPanel({
     void cache.invalidateQueries({ queryKey: ["diff", conversationId] });
   }, [cache, conversationId, version]);
   const open = (path: string) => {
+    setTouched(true);
     setOutside(false);
     setFile(null);
     setFolder(path);
   };
+  // Beside what it reads again, not beside the tabs, whose names need the room (WEB-E2E-384).
+  const again = (
+    <Button
+      variant="ghost"
+      className="icon-button"
+      aria-label={t("files.refresh")}
+      title={t("files.refresh")}
+      onClick={() => void refresh()}
+    >
+      <Icon glyph={RefreshCw} size={16} />
+    </Button>
+  );
   return (
     // Its menus (the Changes tab's run picker) stay inside it, never over the transcript beside it (WEB-U-432).
     <aside
@@ -295,17 +333,6 @@ export function FilesPanel({
             </Button>
           )}
           <PanelTabs current={current} onTab={setTab} shown={available} />
-          {current !== "context" && current !== "screen" && (
-            <Button
-              variant="ghost"
-              className="icon-button"
-              aria-label={t("files.refresh")}
-              title={t("files.refresh")}
-              onClick={() => void refresh()}
-            >
-              <Icon glyph={RefreshCw} size={16} />
-            </Button>
-          )}
           {docks && (
             <Button
               variant="ghost"
@@ -319,8 +346,12 @@ export function FilesPanel({
           )}
         </div>
       )}
+      {reading && <h2 className="files-read">{t("files.read")}</h2>}
       {current === "files" && !splitting && (
-        <FilePath folder={folder} file={file} onOpen={open} />
+        <div className="files-row">
+          <FilePath folder={folder} file={file} onOpen={open} />
+          {again}
+        </div>
       )}
       {current === "files" && running && (
         <p className="type-small muted files-running">{t("files.running")}</p>
@@ -338,7 +369,9 @@ export function FilesPanel({
             current === "screen"
             ? {}
             : { role: "region", "aria-label": file ?? undefined }
-          : { role: "tabpanel", ...tabPanelIds(FILES_PANEL_ID, current) })}
+          : reading
+            ? { role: "region", "aria-label": t("files.read") }
+            : { role: "tabpanel", ...tabPanelIds(FILES_PANEL_ID, current) })}
       >
         {current === "screen" ? (
           <Suspense fallback={<Skeleton label={t("screen.connecting")} />}>
@@ -369,6 +402,7 @@ export function FilesPanel({
               conversationId={conversationId}
               runs={runs}
               running={running}
+              refresh={again}
               onOpenFile={(raw) => {
                 const path = workspacePath(raw);
                 setOutside(path === null);
@@ -392,6 +426,7 @@ export function FilesPanel({
             <FileList
               conversationId={conversationId}
               folder={folder}
+              opened={touched || !restored}
               onFolder={open}
               onFile={(path) => {
                 setOutside(false);
@@ -405,6 +440,7 @@ export function FilesPanel({
               <FilePreview
                 conversationId={conversationId}
                 path={file}
+                sandbox={transcript?.microVm ? transcript.sandbox : null}
                 onBack={() => setFile(null)}
               />
             </SplitContext.Provider>

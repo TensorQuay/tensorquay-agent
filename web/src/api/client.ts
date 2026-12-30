@@ -5,10 +5,7 @@ import type {
   CreateConversation,
   Login,
   Message,
-  ForkWorkspace,
-  NewWorkspace,
   PatchConversation,
-  UpdateWorkspace,
 } from "../protocol/generated/api";
 import { parseApi } from "../protocol/validate";
 import { leaveForSignIn } from "../unsent/boxes";
@@ -21,6 +18,7 @@ import {
   messageAccepted,
   type MessageResult,
 } from "./action";
+import { egressRefusals } from "./egress-refusals";
 import { files } from "./file-pages";
 import { keyUses } from "./key-uses";
 import { models } from "./models";
@@ -37,12 +35,8 @@ import {
   type Environment,
   type RequestOptions,
 } from "./transport";
-import {
-  createWorkspace,
-  forkWorkspace,
-  updateWorkspace,
-  workspace,
-} from "./workspace";
+import { watchers } from "./watchers";
+import { workspace } from "./workspace";
 
 export { ApiError } from "./error";
 
@@ -161,13 +155,9 @@ export class ApiClient {
       () => undefined,
     );
   }
-  /** The watchers running in the task's sandbox, oldest first (ADR-0042). */
+  /** The watchers running in the task's sandbox (ADR-0042); their validators load with the first read. */
   watchers(id: string, signal?: AbortSignal) {
-    return this.transport.request(
-      "watchers",
-      (value) => parseApi(value, "Watchers"),
-      { parameters: { id }, signal },
-    );
+    return watchers(this, id, signal);
   }
   /** Stop watchers (ADR-0042): accepted with no body (202); each watcher's end arrives as its notice. */
   stopWatchers(id: string) {
@@ -269,6 +259,9 @@ export class ApiClient {
     );
   }
   /** One page of the task's stored key uses, newest first (ADR-0037); its validators load with the first read. */
+  egressRefusals(id: string, before: string | null, signal?: AbortSignal) {
+    return egressRefusals(this, id, before, signal);
+  }
   keyUses(id: string, before: string | null, signal?: AbortSignal) {
     return keyUses(this, id, before, signal);
   }
@@ -298,8 +291,14 @@ export class ApiClient {
     );
   }
   /** One folder of the task's workspace; `path` "" is the root. Its validators load with the first read. */
-  files(id: string, path: string, after?: string, signal?: AbortSignal) {
-    return files(this, id, path, after, signal);
+  files(
+    id: string,
+    path: string,
+    after?: string,
+    signal?: AbortSignal,
+    ifAwake = false,
+  ) {
+    return files(this, id, path, after, signal, ifAwake);
   }
   /** Your workspaces and those shared with you. */
   workspaces(signal?: AbortSignal) {
@@ -343,12 +342,6 @@ export class ApiClient {
   workspace(id: string, signal?: AbortSignal) {
     return workspace(this, id, signal);
   }
-  createWorkspace(body: NewWorkspace, signal?: AbortSignal) {
-    return createWorkspace(this, body, signal);
-  }
-  updateWorkspace(id: string, body: UpdateWorkspace, signal?: AbortSignal) {
-    return updateWorkspace(this, id, body, signal);
-  }
   /** `withTasks` also deletes the owner's tasks on it (refused while anyone else has tasks there). */
   deleteWorkspace(id: string, withTasks: boolean, signal?: AbortSignal) {
     return this.transport.request("deleteWorkspace", () => undefined, {
@@ -359,64 +352,18 @@ export class ApiClient {
       signal,
     });
   }
-  /** Starts a copy in the background; the new workspace is `forking` until it is ready. */
-  forkWorkspace(id: string, body: ForkWorkspace, signal?: AbortSignal) {
-    return forkWorkspace(this, id, body, signal);
-  }
   /** The files one run added, modified or deleted; its validators load with the first read (WEB-U-472). */
-  runChanges(id: string, run_id: string, signal?: AbortSignal) {
-    return runChanges(this, id, run_id, signal);
-  }
-  /** A file's bytes, for a preview the browser draws itself (an image); downloads use downloadUrl. */
-  fileBlob(id: string, path: string, signal?: AbortSignal) {
-    return this.transport.request(
-      "fileDownload",
-      (value) => {
-        // Checked by shape: a Blob from another realm (the fetch implementation's) is still the file's bytes.
-        if (
-          typeof value !== "object" ||
-          value === null ||
-          typeof (value as Blob).arrayBuffer !== "function"
-        )
-          // copy-lint: not user copy (internal diagnostic)
-          throw new Error("Expected the file's bytes");
-        return value as Blob;
-      },
-      {
-        parameters: { id },
-        query: new URLSearchParams({ path }),
-        read: "blob",
-        signal,
-      },
-    );
-  }
-  /**
-   * A desktop step's screenshot, as bytes (ADR-0039 §9): screenshots are served no-store, so the replay keeps the one it
-   * fetches ahead in memory itself (WEB-U-268).
-   */
-  screenshotBlob(id: string, screenshot: string, signal?: AbortSignal) {
-    return this.transport.request(
-      "screenshot",
-      (value) => {
-        if (
-          typeof value !== "object" ||
-          value === null ||
-          typeof (value as Blob).arrayBuffer !== "function"
-        )
-          // copy-lint: not user copy (internal diagnostic)
-          throw new Error("Expected the screenshot's bytes");
-        return value as Blob;
-      },
-      { parameters: { id, screenshot }, read: "blob", signal },
-    );
+  runChanges(
+    id: string,
+    run_id: string,
+    signal?: AbortSignal,
+    ifAwake = false,
+  ) {
+    return runChanges(this, id, run_id, signal, ifAwake);
   }
   /** The browser downloads through a plain link, so the session cookie applies and nothing is buffered here. */
   downloadUrl(id: string, path: string): string {
     return pathFor("fileDownload", { id }, new URLSearchParams({ path }));
-  }
-  /** An HTML page for the panel's frame; the gateway sandboxes it by its headers. */
-  viewUrl(id: string, path: string): string {
-    return pathFor("fileView", { id }, new URLSearchParams({ path }));
   }
 }
 

@@ -1,7 +1,7 @@
 # One-box Docker deployment
 
 The stack runs PostgreSQL, the gateway and the web application. Supply a content-pinned runtime image that
-implements the TQA protocol (v1, revision 10 or newer; this version's runtime is revision 18). The gateway image contains only a static binary and runs as UID/GID 1000; its health check
+implements the TQA protocol (v1, revision 10 or newer; this version's runtime is revision 19). The gateway image contains only a static binary and runs as UID/GID 1000; its health check
 uses that binary's `healthcheck` command. The integration suite uses Toybox only to test image presence, not to run
 an agent.
 
@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.6.6 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.7.0 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -415,7 +415,9 @@ with only `TQA_INSTALL_DIR` set as in step 1:
    export TQA_HTTP_PORT="$(sed -n 's/^TQA_HTTP_PORT=//p' "$TQA_INSTALL_DIR/compose.env")"
    ```
 
-   If the `up` fails, the gateway's last log lines say why:
+   An `up` that ends with `is unhealthy` after about 11 minutes may be a migration still working on a very large
+   database: read the release's [upgrade note](#upgrade-notes) before anything else. If the `up` fails, the gateway's
+   last log lines say why:
 
    ```sh
    docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs --tail 20 gateway
@@ -505,6 +507,10 @@ release made it":
    Then step 0's last line shows the images that run: both must be the earlier release's. If the `up` fails,
    `docker compose --env-file "$TQA_INSTALL_DIR/compose.env" -f deploy/compose/docker.yml logs --tail 20 gateway` says
    why; "a newer release made it" there means the database wasn't restored: go back to step 3.
+
+After the restore, load every page again that was open: until then it can still show what came after the backup, which the
+restore took away. A run that was under way when the backup was made may stand as still working; it ends with the next
+message to its task. A message that waited behind it stands as "Not sent", with **Send again**: it isn't sent by itself.
 
 **Without restoring the database,** and so without losing anything, only where the newer release's upgrade notes say so: it
 must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
@@ -681,7 +687,7 @@ docker run --rm --network none --user 0:0 --entrypoint sh \
 ```
 
 Go on only when it says `Restored`. Sign in, open a task you know and write to it. Its environment starts anew, with its
-files. A task in a microVM has to wait until its environment's root filesystem is built again, up to a minute for each one;
+files. A task in a microVM has to wait until its environment's root filesystem is built again, a minute or a few for each;
 Settings › Environments › Where tasks run says when they are ready.
 
 This was tried on one computer, with Docker and microVMs side by side: the installation removed with its folder and its
@@ -939,8 +945,9 @@ three `io_timeout`s (30 seconds by default), for example because another session
 does nothing, ends with "a start-up step timed out" and the step `database migrations`; its line before that, "the
 database migrations made no progress", names the migration in work the same way. A next start goes on where it
 stopped. The image's health check has a 10-minute start
-period for this, so `docker compose up --wait` waits until the gateway serves; a stop (`docker compose stop`) during
-the migrations ends the start at once.
+period for this, so `docker compose up --wait` waits until the gateway serves, for about 11 minutes; migrations that
+take longer go on after it gave up, as the [upgrade notes](#upgrade-notes) say for 18.7.0. A stop (`docker compose stop`)
+during the migrations ends the start at once.
 
 Under host I/O pressure, database commits can take several seconds. A runtime link waits for one frame's journal
 append for up to `io_timeout` per attempt and three of them in all, so the link survives a slow commit. It closes with
@@ -1114,6 +1121,49 @@ Not removed: environments you built yourself (`tqa-env:…`), and two general im
 database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
+
+### Going back to an earlier point of a task (18.7.0)
+Back up the database first, as the general steps do: migrations 0120 to 0124 change it, so **to go back to 18.6 you need
+that backup**. Nothing needs setting.
+
+- **The server is away a little longer than usual:** migration 0123 reads every stored event once. Five million of them (1.8 GB)
+  took 20 seconds on our test computer, half a million a few. With more than a hundred million, or on a slow disk, give
+  `deploy/upgrade.sh` more time: `--start-timeout 3600`. Else it may take the start for failed after 15 minutes, and with
+  `--yes` it then goes back by itself. To see how many you have:
+  `SELECT reltuples::bigint FROM pg_class WHERE relname = 'events'`.
+- **Upgrading such a database by hand,** with the general steps and without `deploy/upgrade.sh`: the gateway's container
+  counts as starting for 10 minutes and is then asked for one minute more. If migration 0123 takes longer,
+  `docker compose up -d --no-build --wait` ends after about 11 minutes with an error that names the gateway's container
+  and says `is unhealthy`, while the migration goes on. Nothing has failed. Look at the gateway's log with step 4's
+  `logs --tail 20 gateway` line: as long as it says "a database migration is still working", with `version` 123, every
+  10 seconds, the migration works. Don't stop the gateway and don't go back: after a stop the migration begins again at
+  the next start, and a restore would undo an upgrade that is going well. Wait until step 4's `readyz` check answers. The
+  container then turns healthy by itself, and the web app is already running, so nothing needs starting again.
+
+- With the backup restored, the tasks are as they were before the upgrade. A part of a task that was left out since is in
+  again: the agent gets it with the next message, also the one a provider had refused.
+- Leaving a part out needs this version's runtime (protocol revision 19). Set `runtime.image` to this version's runtime image
+  and rebuild each custom template from it, on microVM installs with its root filesystem. Until then a task whose
+  person left something out answers that its environment is too old; every other task goes on as before.
+- Leaving a part out in a task whose environment still runs from 18.6 ends that environment: the task gets a new environment
+  with the next message. A watcher in it stops; the task says so, and the agent is told and can start it again.
+- If the computer or Docker was restarted together with the upgrade, a run that was at work in a microVM may have stopped,
+  and its message may stand as not sent: press **Send again**.
+- Reload pages that were open during the upgrade: until then they don't show what is left out, nor a watcher's
+  reports that wait.
+- Watchers: after a run whose content the model's server refused, their reports wait instead of starting the next one. A run of
+  an older environment doesn't say what kind of failure it was: its reports go on as before.
+
+### Files and pictures in an answer, and environments that stay asleep (18.7.0)
+No migration of its own and no new setting; the way back needs the backup because of the part above.
+
+- **On microVMs, load every page again that was open during the upgrade.** From this release on a page that is only left
+  open starts no sleeping environment. One of 18.6 goes on doing so, and keeps it from its rest, until it is loaded again.
+- **The agent can save its screen as a picture, and is told that its answer shows files, from a task's next environment
+  on.** A task that is awake goes on without both until its environment has rested or was started again. An environment you
+  built yourself has them once you rebuild it from this version's image.
+- **An open web page preview on a microVM stops once the environment is asleep** and says so; Reload wakes it. Before, the page's
+  own questions kept starting it.
 
 ### 18.6.6: a task in a microVM is not switched to a Desktop
 No migration, no new setting. If you come from a release before 18.6.5, read the notes below too.
@@ -1485,6 +1535,10 @@ small CSV and attaches it to a message; the scripted model reads it with a shell
 revises the report, shown as modified with its removed and added lines. An upload over the 25 MiB limit is refused with
 `upload_too_large`. The driver then checks the disk: the stored upload, the revised report, and one snapshot per message
 under the gateway's storage, outside the workspace and without `uploads/` or `.tqa/`.
+
+Run `TQA_DOCKER_TESTS=1 python3 deploy/tests/demo.py --suite asleep --backend firecracker` for WEB-E2E-286 and 287: a page
+left open over a microVM whose idle time is 20 s, in eight situations of 65 s each. It needs a KVM host, takes about
+fifteen minutes, and is refused on Docker, where a workspace is read without its sandbox and there is nothing to watch.
 
 Use `--keep` to explore the stack manually instead. The driver prints the private file containing its bootstrap
 token and keeps the stack running until Ctrl-C. That shutdown removes the demo's containers, volumes and files.

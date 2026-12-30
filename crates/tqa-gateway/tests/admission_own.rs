@@ -333,6 +333,7 @@ async fn gw_i_408_a_stopped_tasks_cancel_doesnt_keep_its_slot(pool: PgPool) -> T
                 2,
                 Event::RunCancelled {
                     run_id: "r-1".parse()?,
+                    cause: None,
                 },
             ))
             .await?;

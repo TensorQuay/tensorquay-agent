@@ -18,37 +18,53 @@ export function mintSitePass(
   id: string,
   folder: string,
   signal?: AbortSignal,
+  ifAwake = false,
 ) {
   return client.request(
     "mintSitePass",
     (value) => parseApi(value, "SitePass"),
-    { parameters: { id }, body: JSON.stringify({ folder }), signal },
+    {
+      parameters: { id },
+      body: JSON.stringify(ifAwake ? { folder, if_awake: true } : { folder }),
+      signal,
+    },
   );
 }
 
 /**
- * Whether the server no longer knows a site's address: its pass ended unused, or the server was restarted (WEB-U-860).
- * Only a 404 says so; no answer or another one says nothing about the pass. The page itself isn't sent again.
+ * Whether a site's address still shows its page. "gone": the server no longer knows it, as its pass ended unused or the
+ * server was restarted (WEB-U-860). "resting": the task's sandbox is at rest, and no file of a preview starts it
+ * (GW-I-675). No answer, or any other one, says nothing about the pass. The page itself isn't sent again.
  */
-export async function siteGone(url: string): Promise<boolean> {
+export async function siteState(
+  url: string,
+): Promise<"there" | "gone" | "resting"> {
   try {
-    const answer = await fetch(url, { method: "HEAD", cache: "no-store" });
-    return answer.status === 404;
+    const { status } = await fetch(url, { method: "HEAD", cache: "no-store" });
+    return status === 404 ? "gone" : status === 409 ? "resting" : "there";
   } catch {
-    return false;
+    return "there";
   }
 }
 
+/** `ifAwake`: only while that starts no sandbox (GW-I-598), for a file the page shows by itself. */
 export function fileContent(
   client: ApiClient,
   id: string,
   path: string,
   signal?: AbortSignal,
+  ifAwake = false,
 ) {
   return client.request(
     "fileContent",
     (value) => parseApi(value, "FileContent"),
-    { parameters: { id }, query: new URLSearchParams({ path }), signal },
+    {
+      parameters: { id },
+      query: new URLSearchParams(
+        ifAwake ? { path, if_awake: "true" } : { path },
+      ),
+      signal,
+    },
   );
 }
 
@@ -59,28 +75,36 @@ export function runChangeDiff(
   run_id: string,
   path: string,
   signal?: AbortSignal,
+  ifAwake = false,
 ) {
   return client.request(
     "runChangeDiff",
     (value) => parseApi(value, "FileDiff"),
     {
       parameters: { id, run_id },
-      query: new URLSearchParams({ path }),
+      query: new URLSearchParams(
+        ifAwake ? { path, if_awake: "true" } : { path },
+      ),
       signal,
     },
   );
 }
 
-/** One sheet of a spreadsheet as display text; the first sheet when none is named. */
+/**
+ * One sheet of a spreadsheet as display text; the first sheet when none is named. `ifAwake`: only while that starts no
+ * sandbox (GW-I-660).
+ */
 export function fileSheet(
   client: ApiClient,
   id: string,
   path: string,
   sheet?: string,
   signal?: AbortSignal,
+  ifAwake = false,
 ) {
   const query = new URLSearchParams({ path });
   if (sheet !== undefined) query.set("sheet", sheet);
+  if (ifAwake) query.set("if_awake", "true");
   return client.request(
     "fileSheet",
     (value) => parseApi(value, "SheetPreview"),

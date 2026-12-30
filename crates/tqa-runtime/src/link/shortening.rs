@@ -100,7 +100,7 @@ impl Link {
         let (config, limits) = (self.config.clone(), self.limits);
         let (time, stop) = (self.time.clone(), self.shutdown.clone());
         let question = async move {
-            super::history::Pages::new(&config, limits, &time, &stop)?
+            super::history::Pages::new(&config, limits, &time, &stop, false)?
                 .stored(event)
                 .await
         };

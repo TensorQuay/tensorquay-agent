@@ -1,0 +1,40 @@
+# WEB-E2E-386 to 388: the installation's model refuses a request for a word in it, as a provider's content policy does
+# (deploy/tests/strict_model.py, in the runtime's own image: standard-library Python, the scripts bound in read-only).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/going-back.json"]
+    volumes:
+      - type: bind
+        source: ../tests/fixtures/going-back.json
+        target: /scenarios/going-back.json
+        read_only: true
+        bind: {create_host_path: false}
+  strict:
+    image: ${TQA_RUNTIME_IMAGE:?Set the runtime image under test}
+    entrypoint: ["python3", "-B", "/strict/strict_model.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      fake-model:
+        condition: service_healthy
+    networks: [control]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=1048576,mode=1777"]
+    volumes:
+      - type: bind
+        source: ../tests/strict_model.py
+        target: /strict/strict_model.py
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../tests/faulty_model.py
+        target: /strict/faulty_model.py
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../tests/buffering_proxy.py
+        target: /strict/buffering_proxy.py
+        read_only: true
+        bind: {create_host_path: false}
+    mem_limit: 128m

@@ -26,7 +26,7 @@ pub(crate) struct State {
     /// Every line a page holds open, and whether its person may still look (GW-I-460).
     pub looking: Arc<crate::auth::Looking>,
     /// The tasks something waits for room in (GW-I-691).
-    pub no_room: crate::actions::no_room::Tasks,
+    pub no_room: Arc<crate::actions::no_room::Tasks>,
     /// The line in which copies of workspaces go (GW-I-667).
     pub copies: crate::workspaces::line::Line,
     /// Failed personal-token authentications per address.
@@ -72,7 +72,7 @@ pub(crate) struct State {
     /// Where the engine's environment images are read from (the built-in environments design).
     pub environment_images: crate::environments::Images,
     /// The microVM root filesystems this gateway builds (ADR-0006's amendment of 29 Nov 2026).
-    pub rootfs_builds: crate::environments::RootfsBuilds,
+    pub rootfs_builds: Arc<crate::environments::RootfsBuilds>,
     /// Wakes the background purge of deleted tasks and workspaces (delete means gone).
     pub purge: crate::purge::Purge,
     /// Wakes the agent teams' reconciler when a stop is left to it (the lead's `done`, the budget).

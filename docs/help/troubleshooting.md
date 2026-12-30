@@ -18,7 +18,7 @@ answer comes from the guide section linked with it, which has the details.
 
 | You see | What it means, and what to do |
 |---|---|
-| "Blocked network access to …" | The agent tried to reach a host that is not on the allow-list. An administrator finds it under **Settings › Internet access**, **Recently refused**, and can allow it there ([Recently refused](../admin-guide/settings-internet-access.md#recently-refused)) |
+| "The agent couldn't reach …" | The agent tried to reach a site that it may not reach. The notice says why: most often the site wasn't on the installation's list of allowed sites. It stays with the task, so you also read it when you open the task later. An administrator finds it under **Settings › Internet access**, **Recently refused**, and can allow it there ([Recently refused](../admin-guide/settings-internet-access.md#recently-refused)) |
 | "This workspace went too far over its storage quota" or "The workspace is full. …" | Send a message: ask the agent what can go, and say what it may delete ([Notices in a task](../user-guide/tasks.md#notices-in-a-task)) |
 | "Switched to … (… unavailable)" | The model was unavailable, and the agent went on with a fallback model your administrator set up ([Notices in a task](../user-guide/tasks.md#notices-in-a-task)) |
 | "The server is running, but this page can't reach it any more. Its certificate may have been renewed: reload the page." | The certificate of the web server in front was replaced, and your browser doesn't know the new one. Choose **Reload the page**; the message you were writing stays. If it comes back again and again, tell an administrator ([HTTPS for people's browsers](../admin-guide/README.md#https-for-peoples-browsers)) |

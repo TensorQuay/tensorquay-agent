@@ -142,6 +142,8 @@ impl Agent {
             code: ErrorCode::ReplyCut,
             provider_message: None,
             too_long: None,
+            provider_code: None,
+            failure: None,
         };
         self.event(f, failed).await
     }

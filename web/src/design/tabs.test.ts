@@ -78,7 +78,12 @@ describe("WEB-U-455 one tab style", () => {
   it("makes a tab at least 32 px, 44 px on touch screens, its label centred, tabs 4 px apart", () => {
     const tab = rule(globals, ".tab");
     expect(declared(tab, "min-height")).toBe("var(--tab-height)");
-    expect(declared(tab, "padding")).toBe("0 var(--nav-pad-inline)");
+    // 12 px beside the words where there is room: 2 that stay and 10 that give way (WEB-E2E-384 sees both).
+    expect(declared(tab, "padding")).toBe("0 calc(var(--space-1) / 2)");
+    expect(declared(tab, "display")).toBe("inline-grid");
+    expect(declared(tab, "grid-template-columns")?.replace(/\s+/g, " ")).toBe(
+      "minmax(0, calc(var(--nav-pad-inline) - var(--space-1) / 2)) max-content minmax(0, calc(var(--nav-pad-inline) - var(--space-1) / 2))",
+    );
     expect(declared(tab, "align-items")).toBe("center");
     expect(declared(tab, "justify-content")).toBe("center");
     expect(declared(tokens, "--tab-height")).toBe("var(--min-control-height)");
@@ -93,7 +98,9 @@ describe("WEB-U-455 one tab style", () => {
     expect(declared(list, "min-width")).toBe("0");
     expect(declared(list, "overflow-x")).toBe("auto");
     const tab = rule(globals, ".tab");
-    expect(declared(tab, "flex")).toBe("none");
+    // It gives way to its name's own width, never further: past that the strip scrolls.
+    expect(declared(tab, "flex")).toBe("0 1 auto");
+    expect(declared(tab, "min-width")).toBe("min-content");
     expect(declared(tab, "white-space")).toBe("nowrap");
     // The ring is the app's one ring (WEB-U-089), 2 px at a 2 px offset; the strip keeps that much room around its
     // tabs, which its margin takes back so they stay in place.

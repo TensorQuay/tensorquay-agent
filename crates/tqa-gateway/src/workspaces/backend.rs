@@ -123,7 +123,7 @@ pub(crate) async fn for_new(
     let wanted = chosen(connection).await?.unwrap_or(here.configured);
     let placed = place(wanted, here);
     if placed != wanted {
-        tracing::info!(
+        tracing::warn!(
             wanted = name(wanted),
             placed = name(placed),
             "a new workspace runs where its tasks can start now"
@@ -137,7 +137,8 @@ pub(crate) async fn for_new(
 pub(crate) struct Here {
     pub(crate) configured: SandboxBackend,
     pub(crate) docker_runs: bool,
-    /// Whether microVMs run here and the workspace's environment has a root filesystem built (or it can't be told now).
+    /// Whether microVMs run here and the workspace's environment has a root filesystem built (or it can't be told now),
+    /// or is about to: its tasks wait for that build (GW-I-745), and the workspace stays where it was wanted.
     pub(crate) microvm_ready: bool,
 }
 
@@ -155,8 +156,18 @@ pub(crate) async fn here(state: &crate::app::State, image: &str) -> Here {
     Here {
         configured: state.config.backend,
         docker_runs: manager.backend_ready(SandboxBackend::Docker).is_ok(),
-        microvm_ready: microvm_runs && built.unwrap_or(true),
+        microvm_ready: startable(
+            microvm_runs,
+            built,
+            built == Some(false) && manager.rootfs_awaited(image).await,
+        ),
     }
+}
+
+/// Whether a new workspace's tasks can start in microVMs: these run here, and the environment's root filesystem is
+/// `built` (`None`: can't be told now) or on its way, for which its tasks wait (GW-I-745).
+const fn startable(runs: bool, built: Option<bool>, awaited: bool) -> bool {
+    runs && (awaited || !matches!(built, Some(false)))
 }
 
 /// The wanted backend where its tasks can start now, else the other one where they can: a workspace keeps its backend

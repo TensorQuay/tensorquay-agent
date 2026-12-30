@@ -198,10 +198,14 @@ async fn rt_i_008_a_server_that_cannot_start_is_disabled_and_the_others_keep_wor
         .call(json!({"text":"up"}), &context(workspace.path())?)
         .await?;
     // The server's text comes back marked as untrusted content (SEC-040).
-    assert_eq!(
-        output.text,
-        tqa_tools::untrusted::wrap("mcp", &[("server", "good"), ("tool", "echo")], "up")?
+    let mut lines = output.text.lines();
+    assert!(
+        lines.next().is_some_and(|tag| tag
+            .starts_with("<untrusted-content source=\"mcp\" server=\"good\" tool=\"echo\" id=\"")),
+        "{}",
+        output.text
     );
+    assert_eq!(lines.next(), Some("up"));
     // Disabled servers are reported once, not on every run.
     assert!(
         states(

@@ -4717,6 +4717,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "nix",
  "proptest",
+ "rand 0.9.5",
  "rustix",
  "secrecy",
  "serde",

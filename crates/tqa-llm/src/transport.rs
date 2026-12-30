@@ -190,6 +190,7 @@ impl Transport {
             return Ok(LlmError::RateLimited {
                 retry_after,
                 message: crate::provider_message::sanitise(&excerpt),
+                code: crate::provider_message::code(&excerpt),
             });
         }
         if status == 503 && retry_after.is_some() {

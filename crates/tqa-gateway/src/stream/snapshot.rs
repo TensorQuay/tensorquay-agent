@@ -88,7 +88,7 @@ async fn latest_action_failure(
 ) -> Result<Option<Ended>, GatewayError> {
     let latest = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         Ok(sqlx::query!(
-            "SELECT execution_status,execution_error FROM idempotency WHERE conversation_id=$1 AND NOT (execution_status='failed' AND execution_error IS NULL AND held) ORDER BY ordinal DESC LIMIT 1",
+            "SELECT execution_status,execution_error,execution_cause FROM idempotency WHERE conversation_id=$1 AND NOT (execution_status='failed' AND execution_error IS NULL AND held) ORDER BY ordinal DESC LIMIT 1",
             id
         )
         .fetch_optional(&state.pool)
@@ -99,10 +99,15 @@ async fn latest_action_failure(
         let code = stored(row.execution_error.as_deref());
         (row.execution_status == "failed").then(|| Ended {
             code,
-            cause: start_failures::cause(
-                code,
-                state.manager.start_failure(id).and_then(|kept| kept.cause),
-            ),
+            // What is stored with it, or else what the gateway still knows.
+            cause: row
+                .execution_cause
+                .as_deref()
+                .and_then(StartCause::read)
+                .or_else(|| {
+                    let kept = state.manager.start_failure(id);
+                    start_failures::cause(code, kept.and_then(|kept| kept.cause))
+                }),
         })
     }))
 }
@@ -126,6 +131,7 @@ fn stored(code: Option<&str>) -> ErrorCode {
     match code {
         Some("runtime_start_failed") => ErrorCode::RuntimeStartFailed,
         Some("decision_engine_unavailable") => ErrorCode::DecisionEngineUnavailable,
+        Some(crate::actions::held::RUNTIME_TOO_OLD) => ErrorCode::UnsupportedProtocol,
         _ => ErrorCode::SandboxFailed,
     }
 }
@@ -157,12 +163,16 @@ pub(super) fn failed_action_notice(failed: Failed) -> ServerFrame {
             "the task's history is too long for its environment",
             "Start a new task in the same workspace.",
         ),
-        (None, ErrorCode::RuntimeStartFailed) => ("the runtime exited before it started", again),
-        (None, ErrorCode::DecisionEngineUnavailable) => (
+        (_, ErrorCode::RuntimeStartFailed) => ("the runtime exited before it started", again),
+        (_, ErrorCode::DecisionEngineUnavailable) => (
             "this task's decision engine is no longer available; an administrator must restore or re-enable it",
             again,
         ),
-        (None, _) => ("its sandbox failed", again),
+        (_, ErrorCode::UnsupportedProtocol) => (
+            "this task's environment is too old to leave out what was chosen",
+            "An administrator must rebuild it.",
+        ),
+        (_, _) => ("its sandbox failed", again),
     };
     ServerFrame::Error {
         seq: None,

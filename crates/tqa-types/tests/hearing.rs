@@ -212,8 +212,10 @@ fn proto_u_054_hearing_is_off_and_left_out_unless_set() -> TestResult {
             "{sent:?}"
         );
     }
-    let row = PROTOCOL_REVISIONS.last().ok_or("no revision")?;
-    assert_eq!(row.number, 18);
+    let row = PROTOCOL_REVISIONS
+        .iter()
+        .find(|revision| revision.number == 18)
+        .ok_or("no row for revision 18")?;
     assert_eq!(row.schema, [("RouteSnapshot", "hearing")]);
     Ok(())
 }

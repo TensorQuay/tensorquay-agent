@@ -1,6 +1,6 @@
 // E2E-OPS-001's browser half: one step on the real stack's pages, as a signed-in person, for sandboxes_stack.py's
 // `page` case (the Sandboxes page design note). Its one argument is JSON:
-//   {"origin", "cookies": [{name, value}], "out": folder, "step": "read", "path", "name", "widths": [1280, 390]}
+//   {"origin", "cookies": [{name, value}], "out": folder, "step": "read", "path", "name", "widths": [1280, 390], "unfold": true}  (unfold: opens what the task did first)
 //   {"origin", "cookies", "out", "step": "say", "path", "name", "text", "answer", "seconds", "sees": [words]}  (sends it, waits for the
 //    answer, opens what the task did and looks for the words)
 //   {"origin", "cookies", "out", "step": "stop", "email"}  (Sandboxes: the row's menu, Stop now, Stop sandbox)
@@ -20,6 +20,9 @@ const problems = [];
 const CUT = "net::ERR_NETWORK_CHANGED";
 const cut = [];
 
+/** Whether `url` is a question the page asks by itself, never to start an environment. */
+const ifAwake = (url) => URL.canParse(url) && new URL(url).searchParams.get("if_awake") === "true";
+
 async function open(width, path) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: "light", reducedMotion: "reduce" });
   const { hostname } = new URL(input.origin);
@@ -27,7 +30,17 @@ async function open(width, path) {
   const page = await context.newPage();
   page.on("console", (message) => {
     // Its request is counted below.
-    if (message.type() === "error" && message.text() !== `Failed to load resource: ${CUT}`) problems.push(`console: ${message.text()}`);
+    if (message.type() !== "error" || message.text() === `Failed to load resource: ${CUT}`) return;
+    const { url } = message.location();
+    if (ifAwake(url) && message.text().includes("status of 409")) return;
+    problems.push(`console: ${message.text()} ${url}`);
+  });
+  // What the page asks by itself is answered 409 sandbox_not_ready while the environment is at rest (GW-I-660), and Chromium
+  // writes that to the console. Any other refusal of such a question is a problem.
+  page.on("response", async (response) => {
+    if (response.status() !== 409 || !ifAwake(response.url())) return;
+    const code = await response.json().then((body) => body?.error?.code ?? body?.code, () => "no answer to read");
+    if (code !== "sandbox_not_ready") problems.push(`409 ${code}: ${response.url()}`);
   });
   // A link's prefetch the page drops when it moves on, or when the context closes, is aborted, not failed.
   page.on("requestfailed", (request) => {
@@ -47,6 +60,8 @@ try {
       // The page has read its answer when its loading line is gone.
       await page.getByText(/^Loading/).first().waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
       await page.waitForTimeout(500);
+      // What the task did stands folded under "Worked for …".
+      if (input.unfold) for (const steps of await page.getByRole("button", { name: /Worked for/ }).all()) await steps.click();
       texts[width] = await page.locator("main").innerText();
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (sideways > 1) problems.push(`${input.name} at ${width}: ${sideways} px of sideways scroll`);

@@ -247,12 +247,15 @@ async fn gw_i_130_a_failed_or_stopped_run_drops_what_waited_behind_it(pool: PgPo
                     reason: "boom".into(),
                     provider_message: None,
                     too_long: None,
+                    provider_code: None,
+                    failure: None,
                 },
                 "run_failed",
             ),
             (
                 Event::RunCancelled {
                     run_id: "run-1".parse()?,
+                    cause: None,
                 },
                 "run_cancelled",
             ),
@@ -343,6 +346,7 @@ async fn gw_i_406_send_now_stops_the_run_and_what_waited_goes_out_next(pool: PgP
                 2,
                 Event::RunCancelled {
                     run_id: "run-1".parse()?,
+                    cause: None,
                 },
             ))
             .await?;
@@ -370,6 +374,7 @@ async fn gw_i_406_send_now_stops_the_run_and_what_waited_goes_out_next(pool: PgP
                 4,
                 Event::RunCancelled {
                     run_id: "run-2".parse()?,
+                    cause: None,
                 },
             ))
             .await?;
@@ -669,6 +674,7 @@ async fn gw_i_631_a_run_stops_however_many_messages_wait(pool: PgPool) -> TestRe
                 .send(&lifecycle(
                     2,
                     Event::RunCancelled {
+                        cause: None,
                         run_id: "run-1".parse()?,
                     },
                 ))

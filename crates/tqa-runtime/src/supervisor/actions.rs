@@ -39,6 +39,7 @@ impl Supervisor {
                 text,
                 attachments,
                 host_keys,
+                left_out,
             }) => {
                 let turn = UserTurn {
                     text,
@@ -47,6 +48,7 @@ impl Supervisor {
                     team_wake,
                     channel_wake,
                     origin,
+                    left_out,
                 };
                 // The run's host keys go only to that run's processes and prompt (ADR-0037 §3).
                 if self.bootstrap_idle && self.pending_message.is_none() {
@@ -346,9 +348,14 @@ impl Supervisor {
         if let Some(current) = &mut self.session {
             current.compare_frozen(&session)?;
             self.services.journal.register(watermark).await?;
-            let watchers = session.watchers;
+            let (watchers, revision) = (session.watchers, session.gateway_revision);
+            self.services.sized_history.store(
+                session.sized_history(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let released = current.registered_again(session);
             self.watching.watchers.allow(watchers);
+            self.watching.registered(revision);
             // The sign-in switch turned off while the link was down: the gateway couldn't say it then, so the redial
             // does, and it is acted on as `screen.keep_sign_in` is (RT-I-085). Only the change: a switch off before and
             // after leaves the browser alone, as a sign-in may be under way in a Take over.
@@ -360,20 +367,21 @@ impl Supervisor {
         if session.protocol != 1 {
             return Err(RuntimeError::Frame);
         }
+        self.services.sized_history.store(
+            session.sized_history(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let first_page = self.services.journal.register(watermark).await?;
         let tail = self.load_tail(first_page).await?;
-        let stored = link::history::load(
+        let pages = link::history::Pages::new(
             &self.services.config,
-            watermark,
             self.services.limits,
             &self.services.time,
             shutdown,
-        )
-        .await?;
-        let merged = crate::merge_history(stored, tail, watermark)?;
-        for frame in merged {
-            self.record(frame)?;
-        }
+            session.sized_history(),
+        )?;
+        let stored = link::history::load(&pages, watermark).await?;
+        self.joined(stored, tail, watermark)?;
         self.environment(&session.environment, shutdown).await?;
         // The watchers' notices go to the journal from now on, after the environment's (ADR-0042).
         self.watching.forward();
@@ -400,6 +408,7 @@ impl Supervisor {
         let host_keys = session.run_host_keys.clone();
         // Watchers only when the session says they may wake the task (ADR-0042; review of #270, F4, F10).
         self.watching.watchers.allow(session.watchers);
+        self.watching.registered(session.gateway_revision);
         // A Desktop's watchers get its display (ADR-0042).
         self.watching.desktop.store(
             crate::screen_bridge::wanted(&session.environment),
@@ -412,6 +421,25 @@ impl Supervisor {
         self.start(None, host_keys).await?;
         tracing::info!("runtime session registered");
         Ok(())
+    }
+    /// The history as it was loaded, and behind it what the gateway hasn't stored yet.
+    fn joined(
+        &mut self,
+        mut stored: crate::history::Kept,
+        tail: Vec<(Seq, ServerFrame)>,
+        watermark: Seq,
+    ) -> Result<(), RuntimeError> {
+        let loaded = stored.take();
+        let count = loaded.len();
+        let mut merged = crate::merge_history(loaded, tail, watermark)?;
+        let unsent = merged.split_off(count);
+        self.last = crate::history::before(&merged);
+        for frame in &merged {
+            self.follow(frame)?;
+        }
+        stored.give_back(merged)?;
+        self.history = stored;
+        unsent.into_iter().try_for_each(|frame| self.record(frame))
     }
     async fn load_tail(
         &self,

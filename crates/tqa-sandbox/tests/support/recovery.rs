@@ -150,6 +150,7 @@ impl<'a> Harness<'a> {
                 text: "Implement the task, test it, fix it, and verify the result.".into(),
                 attachments: vec![],
                 host_keys: Vec::new(),
+                left_out: None,
             })
             .await?;
         // The runtime's first frames reach the fake gateway's socket on one connection and its model request another:

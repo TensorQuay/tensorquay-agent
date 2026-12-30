@@ -302,6 +302,10 @@ const ROOTFS_FOREIGN: &str = "the rootfs manifest names a different image";
 const ROOTFS_OTHER_BUILDER: &str =
     "the rootfs was built by another VM host image; rebuild it with images/rootfs/build_rootfs.py";
 
+/// What a build of the image's root filesystem cures.
+pub(crate) const ROOTFS_TO_BUILD: [&str; 3] =
+    [ROOTFS_ABSENT, ROOTFS_OUTDATED, ROOTFS_OTHER_BUILDER];
+
 /// What a registry-digest search reads of a manifest; everything else is checked when the rootfs is verified.
 #[derive(Deserialize)]
 struct Listed {
@@ -443,6 +447,19 @@ pub(crate) fn status(
         Err(SandboxError::Preflight(ROOTFS_FOREIGN)) => RootfsStatus::Foreign,
         Err(_) => RootfsStatus::Mismatch,
     }
+}
+
+/// Whether `located`'s build is there and was made by `builder` (any, when none is given), by its manifest alone: no
+/// file is hashed.
+pub(crate) fn made_by(directory: &Path, located: &ImageRef, builder: Option<&str>) -> bool {
+    let path = directory
+        .join(located.digest().trim_start_matches("sha256:"))
+        .join("manifest.json");
+    parse::<RootfsManifest>(&path, ROOTFS_ABSENT).is_ok_and(|manifest| {
+        manifest.valid()
+            && manifest.source_image.id == located.digest()
+            && builder.is_none_or(|builder| builder == manifest.builder.image_id)
+    })
 }
 
 fn parse<T: serde::de::DeserializeOwned>(

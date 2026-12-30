@@ -609,7 +609,17 @@ async fn gw_i_558_a_stop_being_sent_reaches_the_sandbox_that_resumes_its_run(
             matches!(stop, Some(ClientFrame::RunCancel { .. })),
             "the run its person stopped goes on: {stop:?}"
         );
-        run(f, &mut next, &task.id, 2, Event::RunCancelled { run_id }).await
+        run(
+            f,
+            &mut next,
+            &task.id,
+            2,
+            Event::RunCancelled {
+                run_id,
+                cause: None,
+            },
+        )
+        .await
     })
     .await
 }
@@ -942,10 +952,8 @@ async fn until_delivered(f: &Fixture, id: &ConversationId) -> TestResult {
 async fn taken_at_once(f: &Fixture, id: &ConversationId) -> TestResult {
     let mut next = replacement(f, id, 2).await?;
     let linked = tokio::time::Instant::now();
-    assert_eq!(
-        support::runtime::expected_turn(&mut next).await.as_deref(),
-        Some(TEXT)
-    );
+    let turn = support::runtime::expected_turn(&mut next).await;
+    assert_eq!(turn.as_deref(), Some(TEXT));
     let took = linked.elapsed();
     assert!(took < SHORT_IO * 3, "only after {took:?}");
     Ok(())

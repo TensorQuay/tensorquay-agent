@@ -203,7 +203,7 @@ it from the list only: its image and VM disk image stay on the engine until an o
 uses it, the dialog says what: the default, active tasks, or tool servers that list it.
 
 ### Where tasks run
-<!-- Tests: WEB-U-555, WEB-E2E-153, GW-I-403, GW-I-404. -->
+<!-- Tests: WEB-U-555, WEB-U-912, WEB-E2E-153, GW-I-403, GW-I-404, GW-I-745, GW-I-748. -->
 Below the list, **Where tasks run** chooses what new workspaces run their tasks in: **Docker containers** or
 **microVMs (Firecracker)**, side by side in one installation. Each workspace keeps where it was made, so a change
 applies to new workspaces only, and existing ones run as before. A fork or a helper's copy runs where its source does.
@@ -217,8 +217,10 @@ The section says:
   made by `deploy/install.sh`, `deploy/microvms.sh` does all of them but the root one;
 - each environment that can't start in a microVM yet because its file system isn't built, and **Build them now**. The
   gateway builds them itself after a restart, and so after an upgrade, where new workspaces run in microVMs or at least
-  one workspace still does; each takes up to a minute. Until then a task there says that its environment couldn't be
-  started, and its message can be sent again;
+  one workspace still does; each takes a minute or a few. Until then a task there waits, says that its environment is
+  being prepared, and goes on by itself. When a build fails, the wait ends and the task says that it couldn't start;
+- that new workspaces run in Docker for now, where microVMs are chosen but can't start here, or an environment's build
+  failed. Such a workspace stays in Docker. **Status** says it too;
 - how many workspaces run in Docker containers and how many in microVMs.
 
 **Save** appears for a change to a choice that is ready, and asks first ("Run new workspaces in microVMs

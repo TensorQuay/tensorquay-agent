@@ -15,6 +15,7 @@ type Fault = fn(Option<Duration>, Option<String>) -> LlmError;
 
 fn limited(retry_after: Option<Duration>, message: Option<String>) -> LlmError {
     LlmError::RateLimited {
+        code: None,
         retry_after,
         message,
     }

@@ -56,6 +56,29 @@ pub(crate) fn without_key(words: &str, key: &str) -> Option<String> {
     sanitise(&text)
 }
 
+/// The provider's own error code in an HTTP error body: the error object's `code`, else its `type`; without one, the
+/// body's own `code`, never its `type`, which names the envelope. `None` for none in a plain form (LLM-U-065).
+pub(crate) fn code(body: &str) -> Option<String> {
+    let parsed: serde_json::Value = serde_json::from_str(body).ok()?;
+    let value = parsed.get(0).unwrap_or(&parsed);
+    let error = &value["error"];
+    let fields = if error.is_object() {
+        vec![&error["code"], &error["type"]]
+    } else {
+        vec![&value["code"]]
+    };
+    fields.into_iter().find_map(|field| match field {
+        serde_json::Value::String(text) => plain(text),
+        serde_json::Value::Number(number) => plain(&number.to_string()),
+        _ => None,
+    })
+}
+
+/// `text` as a code that may go on: in a plain form, and nothing that `redact` would take for a credential.
+pub(crate) fn plain(text: &str) -> Option<String> {
+    (tqa_types::valid_provider_code(text) && crate::redact(text) == text).then(|| text.to_owned())
+}
+
 /// The provider's message field: `error.message`, then `message`, `error` or `detail` as a string, in an object or a
 /// one-element list.
 fn message_field(body: &str) -> Option<String> {

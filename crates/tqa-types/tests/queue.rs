@@ -141,6 +141,7 @@ fn proto_u_003_queue_reason_says_what_the_run_waits_for_and_tolerates_future_rea
         (QueueReason::OwnSandbox, "own_sandbox"),
         (QueueReason::DesktopSessions, "desktop_sessions"),
         (QueueReason::OwnLimit, "own_limit"),
+        (QueueReason::EnvironmentBuild, "environment_build"),
     ] {
         let queue = QueuePosition::new(0)?.with_reason(reason);
         assert_eq!(

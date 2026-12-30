@@ -87,8 +87,8 @@ describe("GW-U-022 browser API contract", () => {
     // A task's running watchers and Stop watchers (WEB-U-570) added two.
     // Reset links (ADR-0043) added the reset page's lookup and accept here, and People's make and revoke and the
     // account page's Dismiss to the settings table; the account page's Change password (GW-I-124) one more there; who
-    // uses a model (GW-I-617) one more.
-    expect(Object.keys(operations)).toHaveLength(55);
+    // uses a model (GW-I-617) one more. The sites refused to a task (WEB-U-880) added one here.
+    expect(Object.keys(operations)).toHaveLength(56);
     expect(Object.keys(settingsOperations)).toHaveLength(95);
     expect(
       Object.keys(operations).filter((name) => name in settingsOperations),

@@ -14,10 +14,10 @@ use std::{
 use async_trait::async_trait;
 
 use super::{
-    a11y::{A11y, elements},
+    a11y::{A11y, Window, elements},
     driver::{
-        DriverError, ElementAct, FileInput, PointerAct, RawSnapshot, ScreenDriver, ScreenState,
-        Source,
+        DriverError, ElementAct, FileInput, Passwords, PointerAct, RawSnapshot, ScreenDriver,
+        ScreenState, Source, Unsure,
     },
     framebuffer::Framebuffer,
     raster::{Raster, Rect},
@@ -218,6 +218,109 @@ impl Desktop {
     }
 }
 
+impl Desktop {
+    /// The password fields of an application's window, from its tree.
+    async fn application_passwords(&self, active: ActiveWindow, pid: u32) -> Passwords {
+        let mut found = Passwords {
+            window: active.id,
+            ..Passwords::default()
+        };
+        // Without a bus no window can say its fields, now or later (TOOL-U-192): saved with the warning, as ADR-0039 has
+        // it. One whose window doesn't answer in time stays unsure.
+        let reachable = within(WINDOW_BOUND, async { Ok(self.tree.reachable().await) }).await;
+        if !matches!(reachable, Ok(true)) {
+            found.silent = true;
+            return found;
+        }
+        match within(WINDOW_BOUND, self.tree.window(pid)).await {
+            Ok(Some(window)) => {
+                let frame = self.x.geometry(&found.window).await;
+                // The browser's own second window: its tree calls a password field a text field.
+                let own = self
+                    .browser
+                    .as_ref()
+                    .is_some_and(|browser| browser.pid == pid);
+                found.silent = window.partial || own;
+                match placed_passwords(&window, frame) {
+                    Some(fields) => found.fields = fields,
+                    None => found.unsure = Some(Unsure::NoPlace),
+                }
+            }
+            Ok(None) => found.silent = true,
+            Err(error) => {
+                tracing::warn!(%error, "desktop: the application's password fields aren't known");
+                found.unsure = Some(Unsure::Unanswered);
+            }
+        }
+        found
+    }
+
+    /// Adds the password fields of the browser's page, which may be in sight behind the window in front. A cover over
+    /// a field that isn't in sight hides a password from nobody, and one left out could show it.
+    async fn add_page_behind(&self, found: &mut Passwords) {
+        let Some(browser) = &self.browser else {
+            return;
+        };
+        match browser.driver.password_fields().await {
+            Ok(page) => {
+                found.fields.extend(page.fields);
+                found.unsure = found.unsure.or(page.unsure);
+            }
+            Err(_) if ended(browser.pid) => {}
+            Err(error) => {
+                tracing::warn!(%error, "desktop: the browser's password fields aren't known");
+                found.unsure = found.unsure.or(Some(Unsure::Unanswered));
+            }
+        }
+    }
+}
+
+/// Whether a process has ended; one that did and wasn't waited for yet (`Z`) has no window either.
+fn ended(pid: u32) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        // The state follows the name, which stands in brackets and may hold any character.
+        Ok(stat) => stat
+            .rsplit_once(')')
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with(['Z', 'X'])),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+/// The places of a window's password fields, or `None` when there is one whose place isn't sure (TOOL-U-179): it has
+/// no box, or one not wholly in the window; the window's own place isn't known; or its tree tells places from the
+/// window's corner instead of the screen's (GTK4), which shows in the window's own box or in another element outside.
+fn placed_passwords(window: &Window, frame: Option<(i32, i32, u32, u32)>) -> Option<Vec<Rect>> {
+    let elements = elements(&window.nodes);
+    let (secret, others): (Vec<_>, Vec<_>) = elements
+        .into_iter()
+        .partition(|element| element.states.iter().any(|state| state == "password"));
+    if secret.is_empty() {
+        return Some(Vec::new());
+    }
+    let frame = frame?;
+    let (left, top, ..) = window.place?;
+    let from_its_corner = (left, top) == (0, 0) && (frame.0, frame.1) != (0, 0);
+    let strays = others
+        .iter()
+        .any(|element| element.rect.is_some_and(|rect| !inside(rect, frame)));
+    if from_its_corner || strays {
+        return None;
+    }
+    secret
+        .iter()
+        .map(|element| element.rect.filter(|rect| within_frame(*rect, frame)))
+        .collect()
+}
+
+/// Whether the whole of a box lies inside a window's frame.
+fn within_frame(rect: Rect, (x, y, width, height): (i32, i32, u32, u32)) -> bool {
+    let end = |start: i32, length: u32| i64::from(start) + i64::from(length);
+    rect.x >= x
+        && rect.y >= y
+        && end(rect.x, rect.width) <= end(x, width)
+        && end(rect.y, rect.height) <= end(y, height)
+}
+
 /// Whether a box's centre lies inside a window's frame (x, y, width, height).
 fn inside(rect: Rect, (x, y, width, height): (i32, i32, u32, u32)) -> bool {
     let (cx, cy) = rect.centre();
@@ -252,6 +355,31 @@ impl ScreenDriver for Desktop {
 
     async fn marked_snapshot(&self) -> Result<RawSnapshot, DriverError> {
         self.snapshot_of(true).await
+    }
+
+    async fn password_fields(&self) -> Result<Passwords, DriverError> {
+        let mut found = match self.focus().await? {
+            // A page's own words for a password field; its accessibility tree doesn't tell one from another text field.
+            Focus::Browser(active) => {
+                let page = self.browser()?.password_fields().await?;
+                return Ok(Passwords {
+                    window: format!("{}/{}", active.id, page.window),
+                    ..page
+                });
+            }
+            Focus::Application(active, pid) => self.application_passwords(active, pid).await,
+            Focus::Unknown(active) => Passwords {
+                window: active.id,
+                silent: true,
+                ..Passwords::default()
+            },
+            Focus::Nothing => Passwords {
+                window: NO_WINDOW.into(),
+                ..Passwords::default()
+            },
+        };
+        self.add_page_behind(&mut found).await;
+        Ok(found)
     }
 
     async fn pointer(&self, at: (i32, i32), act: PointerAct) -> Result<(), DriverError> {

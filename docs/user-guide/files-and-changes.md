@@ -1,6 +1,6 @@
 # Files, changes and context
 
-<!-- Tests: WEB-U-020, WEB-U-022, WEB-U-024, WEB-U-028, WEB-U-046, WEB-E2E-021. -->
+<!-- Tests: WEB-U-020, WEB-U-022, WEB-U-024, WEB-U-028, WEB-U-046, WEB-U-826, WEB-U-827, WEB-E2E-021. -->
 Every task works on the files in its workspace. You can add files for the agent to use, browse what is there, and
 review exactly what each run changed.
 
@@ -30,6 +30,23 @@ If an upload is refused, the chip says why:
 | The workspace upload space is full | Ask the agent to delete files you no longer need from the workspace |
 | Files are not available in this environment | Switch to another environment (see [Tasks](tasks.md)) |
 | Upload failed | Remove the file and attach it again |
+
+## Files in an answer
+
+When the agent names a file of this task's workspace in its answer, the answer shows it.
+
+- A picture (PNG, JPEG, GIF, WebP or SVG) shows as itself. Choose it to open it large in the Files panel; closing the
+  panel brings you back to it. Four files show at once; a button shows the others.
+- Any other file on a line of its own, such as a PDF or a spreadsheet, shows as a card with its kind and size. Inside a
+  sentence it is a link. Both open the file in the Files panel.
+- An old answer never shows a newer picture beside its old words. If the file was changed after that answer, a card says
+  **Changed since this answer** and opens the file as it is now. **Not in the workspace now** means that the file was
+  deleted, or that it never was there. A link to a missing file whose ending isn't a common file's, such as
+  `example.com`, stays plain words.
+- **Press to open** stands where the task's sandbox sleeps (on microVM installations). Only your press wakes it.
+- A picture from the internet is never loaded: the answer shows its words and its address.
+
+Everyone who shares the workspace can open these files, as any other file in it.
 
 ## Browse the workspace
 Where there is room (a window 1024 px wide or more with the sidebar collapsed, about 1210 px with it open) the files
@@ -65,7 +82,7 @@ beginning, with a note saying how much is shown. A symbolic link is listed as **
 While the agent works, the panel notes that files may change. Choose **Refresh files** to load the current list.
 
 ### A web page with its folder
-<!-- Tests: WEB-U-470, WEB-E2E-122, GW-I-321. -->
+<!-- Tests: WEB-U-470, WEB-U-836, WEB-E2E-122, GW-I-321, GW-I-675. -->
 Most pages the agent writes are not one file: an `index.html` has its style sheets, scripts, pictures, fonts and
 other pages beside it, and a built app has its bundles and its own routes. The preview shows a page from its folder,
 served as a small site, so all of that loads as the page expects:
@@ -90,6 +107,8 @@ served as a small site, so all of that loads as the page expects:
   address works on its own until the pass expires: don't share it. It lasts 15 minutes from its last use, and a
   restart of the gateway forgets them all. The preview then takes a new one by itself and shows the page you chose
   again. A task has at most 8 live passes at a time.
+- On a microVM installation, an open preview doesn't keep the task's sandbox awake or wake it. If you follow a link in the
+  preview while the task sleeps, the server's error stands in its place; press **Reload** to wake the task.
 
 ### Previewing a web app
 <!-- Tests: GW-U-223, GW-U-224, GW-I-321, WEB-U-500, WEB-E2E-140. -->
@@ -140,12 +159,14 @@ Some files are left out on purpose:
 - Caches, such as `__pycache__`, are not listed.
 - In a very large workspace, some files may not be compared; the tab says so.
 
-The summary at the end of each run also says how many files it changed.
+The summary at the end of each run also says how many files it changed. On a microVM installation, the last run of a
+task that sleeps offers **Press to see which files changed** instead: the files are read through the task's sandbox, and
+only your press wakes it. For the same reason a Files panel that you had left open offers **Show the files**.
 
 ## See what the agent loaded
 <!-- Tests: WEB-U-046. -->
-Once a run has loaded instruction files or skills, a **Context** tab appears next to **Files** and **Changes**. It shows
-what the latest run loaded into the agent's context, and the time that run started:
+Once a run has loaded instruction files or skills, the task's ⋯ menu has **What the agent read**. It opens beside the task and
+shows what the latest run gave the agent to start with, and the time that run started:
 
 | Section | What it lists |
 |---|---|
@@ -154,7 +175,7 @@ what the latest run loaded into the agent's context, and the time that run start
 | **Not loaded** | Skill folders that were left out. An administrator also sees each one's reason, for example "No SKILL.md in the folder." |
 
 You can't add a skill on a page yet: ask whoever looks after the server. A skill for you alone with the same name as an
-installed one is used instead of it. Before the first run, and after a
-run that loaded nothing, there is no **Context** tab.
+installed one is used instead of it. As long as no run has loaded
+anything, the menu doesn't have the entry.
 
 The file and skill names come from the workspace and are shown as plain text.

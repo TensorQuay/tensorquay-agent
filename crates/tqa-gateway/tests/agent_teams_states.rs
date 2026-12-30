@@ -108,6 +108,7 @@ async fn gw_i_212_a_helpers_runs_make_it_working_done_or_waiting(pool: PgPool) -
         assert_eq!(member_state(f, &t.reviewer.0).await?, "working");
         let cancelled = Event::RunCancelled {
             run_id: "r-7".parse()?,
+            cause: None,
         };
         event(f, &t.reviewer.0, (4, "r-7"), cancelled).await?;
         assert_eq!(member_state(f, &t.reviewer.0).await?, "waiting");
@@ -190,6 +191,8 @@ fn failed(run: &str) -> Result<Event> {
         code: ErrorCode::ProviderError,
         provider_message: None,
         too_long: None,
+        provider_code: None,
+        failure: None,
     })
 }
 
@@ -539,6 +542,7 @@ async fn gw_i_306_helpers_going_quiet_dont_remind_a_lead_the_person_cancelled(
             (2, "r-1"),
             Event::RunCancelled {
                 run_id: "r-1".parse()?,
+                cause: None,
             },
         )
         .await?;
@@ -773,6 +777,7 @@ async fn gw_i_306_no_reminder_for_a_cancel_unread_messages_or_a_stopping_team(
             (2, "r-1"),
             Event::RunCancelled {
                 run_id: "r-1".parse()?,
+                cause: None,
             },
         )
         .await?;

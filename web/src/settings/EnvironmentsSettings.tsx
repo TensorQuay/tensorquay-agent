@@ -15,7 +15,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { TableScroll } from "../ui/TableScroll";
 
 import {
-  checking,
+  awaitsCheck,
   ENVIRONMENTS_KEY,
   NOTICE_KEY,
   offered,
@@ -97,7 +97,7 @@ function Environments({ api }: { api: TemplatesApi }) {
     queryFn: ({ signal }) => api.environments(signal),
     retry: false,
     refetchInterval: (query) => {
-      if (!query.state.data?.items.some(checking)) {
+      if (!query.state.data?.items.some(awaitsCheck)) {
         pendingSince.current = null;
         return false;
       }

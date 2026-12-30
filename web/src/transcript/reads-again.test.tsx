@@ -1,6 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { emptyTranscript } from "./reducer";
 import { useHeldMessages } from "./use-held";
@@ -71,6 +79,11 @@ let then: Answer;
 /** When each read was asked for, in seconds after the page opened. */
 let asked: number[];
 
+// How an answer is checked loads with the first read (WEB-U-472): here before the clock is held.
+beforeAll(async () => {
+  await import("../protocol/generated/validators.watchers");
+  await import("../protocol/generated/validators.queued-messages");
+});
 beforeEach(() => {
   vi.useFakeTimers();
   const opened = Date.now();

@@ -40,7 +40,6 @@ impl Link {
         };
         let frame = ServerFrame::Error {
             target: None,
-            cause: None,
             seq: None,
             code: ErrorCode::UnsupportedProtocol,
             message: format!(
@@ -48,6 +47,7 @@ impl Link {
                 tqa_types::PROTOCOL_REVISION
             ),
             retryable: false,
+            cause: None,
         };
         let Ok(text) = serde_json::to_string(&frame) else {
             tracing::debug!("configuration error could not be encoded");

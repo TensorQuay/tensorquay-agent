@@ -1,0 +1,71 @@
+/* A part of the task that its person left out (ADR-0048, WEB-U-737): one quiet line in its place among the turns. Opened,
+   its turns stand back from the ones the agent still has. */
+.left-out {
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+.left-out-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.left-out-line > .activity-toggle {
+  flex: 1 1 auto;
+  width: auto;
+}
+.left-out-line > .activity-toggle[aria-expanded="false"] > svg {
+  transform: rotate(-90deg);
+}
+.left-out-kept {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4);
+  border-top: var(--border-width) solid var(--line);
+  color: var(--muted);
+}
+.left-out-kept[hidden] {
+  display: none;
+}
+/* The footer aligns its words on their line; an arrow alone has none and is taller, so with one the row is centred. */
+.turn-footer:has(.turn-ended):has(> .icon-action) {
+  align-items: center;
+}
+/* A finger needs more than the row's height (UI-GUIDELINES §5c). */
+@media (pointer: coarse) {
+  .left-out-line > .activity-toggle,
+  .left-out-line > button {
+    min-height: var(--row-height-touch);
+  }
+  .turn-footer .icon-action .icon-button {
+    width: var(--row-height-touch);
+    height: var(--row-height-touch);
+  }
+}
+.left-out-problem {
+  flex-basis: 100%;
+  margin: 0;
+}
+/* The question before it: what stays as it is, one line for each. */
+.left-out-stays {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding-inline-start: var(--space-4);
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+/* The turn that a part begins with takes the focus once it is back. Nothing there can be pressed, so only who goes by
+   keyboard sees where they are. */
+.conversation-turn:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* What going back says to a screen reader, in the page's body: out of the flow at its end it made the page scroll. */
+.going-back-said {
+  top: 0;
+}

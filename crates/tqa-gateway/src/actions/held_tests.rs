@@ -34,6 +34,7 @@ fn gw_u_078_held_messages_join_in_order_with_a_blank_line_and_each_attachment_on
             text: "also check the tests\n\nand update the changelog".into(),
             attachments: vec!["uploads/a.png".into(), "uploads/b.log".into()],
             host_keys: Vec::new(),
+            left_out: None,
         }
     );
     // One message is sent as it was written.
@@ -49,6 +50,7 @@ fn gw_u_078_held_messages_join_in_order_with_a_blank_line_and_each_attachment_on
             text: "only this".into(),
             attachments: vec![],
             host_keys: Vec::new(),
+            left_out: None,
         }
     );
 }
@@ -109,6 +111,7 @@ fn gw_u_145_a_wake_is_a_turn_of_its_own_with_its_marker() {
             text: "New messages from your lead since message 4.".into(),
             attachments: Vec::new(),
             host_keys: Vec::new(),
+            left_out: None,
         }
     );
     // A person's message ahead of it goes without it; the wake waits for its own turn.
@@ -155,6 +158,7 @@ fn gw_u_078_a_members_first_turn_is_a_turn_of_its_own_with_its_brief() {
             text: "the frame".into(),
             attachments: Vec::new(),
             host_keys: Vec::new(),
+            left_out: None,
         }
     );
     // A person's message ahead of it goes without it; the brief waits for its own turn.
@@ -210,6 +214,7 @@ fn gw_u_250_a_watcher_s_waiting_wakes_go_as_one_turn() -> Result<(), Box<dyn std
                 .into(),
             attachments: Vec::new(),
             host_keys: Vec::new(),
+            left_out: None,
         }
     );
     // Each block stays whole, and only the gateway's own words stand between two (GW-I-684).

@@ -6,6 +6,8 @@ export type Failure = {
   next: MessageKey;
   /** What an administrator can do about it, where that is more than `next` (WEB-U-780). */
   admin?: MessageKey;
+  /** What happened, as an administrator is told it, where that differs from `reason` (WEB-U-822). */
+  adminReason?: MessageKey;
 };
 
 /** The gateway's own code, when the gateway refused the call itself ("gateway.<code> <status>"). */

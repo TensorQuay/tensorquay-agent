@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH few AS (SELECT seq, run_id, step, frame, blob_key, CASE WHEN seq <> $4 AND frame->'event'->>'type' IN ('text.delta', 'reasoning.delta') AND octet_length(frame->'event'->>'text') <= $5 THEN frame->'event'->>'type' END AS kind FROM events WHERE conversation_id = $1 AND seq > $2 AND seq <= $3 ORDER BY seq LIMIT $6), placed AS (SELECT *, seq - row_number() OVER (PARTITION BY kind, run_id, step ORDER BY seq) AS island FROM few), divided AS (SELECT *, CASE WHEN kind IS NULL THEN seq ELSE sum(octet_length(frame->'event'->>'text')) OVER (PARTITION BY kind, run_id, step, island ORDER BY seq) / $7::bigint END AS piece FROM placed), pieces AS (SELECT max(seq) AS seq, count(*) AS joined, (array_agg(frame ORDER BY seq))[1] AS frame, (array_agg(blob_key ORDER BY seq))[1] AS blob_key, CASE WHEN count(*) > 1 THEN string_agg(frame->'event'->>'text', '' ORDER BY seq) END AS text FROM divided GROUP BY kind, run_id, step, island, piece), measured AS (SELECT *, row_number() OVER (ORDER BY seq) AS place, sum(COALESCE(pg_column_size(frame), 0) + COALESCE(octet_length(text), 0)) OVER (ORDER BY seq) AS size FROM pieces) SELECT seq AS \"seq!\", joined AS \"joined!\", frame, blob_key, text FROM measured WHERE place = 1 OR size <= $8 ORDER BY seq",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "joined!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "frame",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "blob_key",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "text",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int4",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6b673bbadd2d96de52d62a5b195b50134d09b061a8925a27a42d7db4476d9211"
+}

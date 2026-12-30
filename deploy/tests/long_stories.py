@@ -65,6 +65,8 @@ class Story:
     select: str = "arrival"
     # Findings that the story itself plants.
     planted: tuple = ()
+    # The checker knows no going back and no copied journal: the story judges the requests itself.
+    own_judge: bool = False
 
     def scenario(self, text=False, summed=False):
         if summed:

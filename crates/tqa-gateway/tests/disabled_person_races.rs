@@ -157,7 +157,7 @@ async fn ended_in_order(f: &Fixture, id: &ConversationId) -> Result<Vec<String>>
     let frames = f.gateway.events().read(id, 6.into(), 100).await?;
     let ended = matches!(
         frames.as_slice(),
-        [ServerFrame::Event { seq, run_id, event: Event::RunCancelled { run_id: ended }, .. }]
+        [ServerFrame::Event { seq, run_id, event: Event::RunCancelled { run_id: ended, .. }, .. }]
             if *seq == 7.into() && ended.as_str() == "run-1" && run_id.as_ref().is_none_or(|run| run == ended)
     );
     Ok((!ended)

@@ -49,6 +49,7 @@ const treatments: Record<Event["type"], Treatment> = {
   decision: "Hidden",
   "screen.capture": "Hidden",
   "watcher.woke": "Hidden",
+  "history.left_out": "Hidden",
   // WEB-U-093: said once per run, as a notice.
   "decision.fallback": "Status",
   // WEB-U-721: a connector the agent can't use, once per run.
@@ -507,8 +508,7 @@ describe("WEB-U-016 a call to the dropped suggestion tool is an ordinary step", 
 });
 
 describe("SEC-001 one sentence per refusal", () => {
-  const blocked =
-    "Blocked network access to example.invalid:443: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.";
+  const blocked = "The agent couldn't reach example.invalid:443.";
   const refusal = {
     type: "error",
     code: "egress_denied",

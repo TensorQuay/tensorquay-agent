@@ -112,6 +112,30 @@ pub enum Direction {
     Right,
 }
 
+/// Where the screen shows password fields, to be covered in a picture that is kept (TOOL-U-178).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Passwords {
+    /// The window in front, as in [`RawSnapshot::window`].
+    pub window: String,
+    /// The fields' boxes on the screen.
+    pub fields: Vec<Rect>,
+    /// Why `fields` may miss one that is there or name a wrong place: no picture is kept then (TOOL-U-179).
+    pub unsure: Option<Unsure>,
+    /// The window in front can't say what all its fields are: a picture is kept, and says so.
+    pub silent: bool,
+}
+
+/// Why a password field can't be covered for sure.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Unsure {
+    /// A password field was found and its place on the screen isn't known for sure.
+    NoPlace,
+    /// The browser's page has a dialog open, which pauses it: it can't be asked.
+    Dialog,
+    /// The window's application, or the browser, didn't answer.
+    Unanswered,
+}
+
 /// Why the driver couldn't do something.
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum DriverError {
@@ -134,6 +158,10 @@ pub trait ScreenDriver: Send + Sync {
     /// The same, with each element's box on the screen where the driver can measure it, for a marked screenshot.
     async fn marked_snapshot(&self) -> Result<RawSnapshot, DriverError> {
         self.snapshot().await
+    }
+    /// Where the screen shows password fields: the focused window's, and those of the browser's page behind it.
+    async fn password_fields(&self) -> Result<Passwords, DriverError> {
+        super::save::password_fields(self).await
     }
     /// The screen's state now.
     async fn state(&self) -> Result<ScreenState, DriverError>;

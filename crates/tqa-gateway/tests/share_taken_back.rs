@@ -624,3 +624,40 @@ async fn gw_i_461_a_turn_an_earlier_release_left_waiting_starts_nothing(
     }))
     .await
 }
+
+// TEST: GW-I-637
+/// The end that the gateway writes into the history says why, for good: the share was taken back in the middle of a run, or
+/// before the run of a stored message had begun.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_637_a_run_ended_with_the_share_says_so_in_the_history(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let w = world(f).await?;
+        let mut runtime = f.runtime_for(&w.lees).await?;
+        start_run(f, (&w.lees, &mut runtime), (1, "run-1")).await?;
+        w.take_back(f, Change::Removed).await?;
+        let started = Instant::now();
+        let end = loop {
+            let end: Option<serde_json::Value> = sqlx::query_scalar(
+                "SELECT frame->'event' FROM events WHERE conversation_id = $1::uuid \
+                 AND lifecycle = 'run.cancelled' ORDER BY seq DESC LIMIT 1",
+            )
+            .bind(w.lees.as_str())
+            .fetch_optional(&f.pool)
+            .await?;
+            if let Some(end) = end {
+                break end;
+            }
+            if started.elapsed() > liveness() {
+                return Err("the run's end was never written".into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        assert_eq!(
+            end,
+            json!({"type": "run.cancelled", "run_id": "run-1", "cause": "workspace_access"})
+        );
+        Ok(())
+    }))
+    .await
+}

@@ -342,7 +342,8 @@ def gives_place(stack):
     print("SBX-F-053: the waiting helper gave its place, and the other task ran", flush=True)
     team = ended(stack, leading, 1)
     assert team["stop_reason"] == "done", team
-    until_runs(stack, leading, 1, seconds=120)
+    # Its first run ended when it had asked; the second is the one the report woke.
+    until_runs(stack, leading, 2, seconds=120)
     again = [result["content"] for result in tool_results(until_runs(stack, helper, 2, seconds=120))
              if "place.md: mine" in result["content"]]
     boots = [text_.rsplit("boot ", 1)[1].strip() for text_ in [first] + again[:1]]
@@ -568,7 +569,7 @@ BLOCKED = {"model": "fixture", "select": "prompt", "responses": [
     reply(REACHES, call("shell", {"command": "git ls-remote https://{}/it.git 2>&1".format(BY_COMMAND)})),
     reply(REACHES, call("fetch_url", {"url": "https://{}/".format(BY_TOOL)})), reply(REACHES, text("Neither could be read.")),
     reply(REACHES, call("shell", {"command": "git ls-remote https://{}/it.git 2>&1".format(BY_COMMAND)})), reply(REACHES, text("Tried again."))]}
-SEEN = "Blocked network access to {}:443: the network allow-list doesn't allow it."
+SEEN = "The agent couldn't reach {}:443: it wasn't on the list of allowed sites."
 
 
 def blocked(stack):
@@ -597,9 +598,13 @@ def blocked(stack):
     again = tool_results(until_runs(stack, task, 2))[-1]["content"].strip()
     print("E2E-VM-016: once allowed: {}".format(again[-400:]), flush=True)
     assert not page["missing"] and "403" not in again and "allow" not in again and SEEN.format(BY_COMMAND) not in page["texts"].split("Try the first again.")[1], again
+    # Whoever comes back later reads both, once each: they stay with the task.
+    for width, words in browse(person, out, "read", path="/c/" + task, name="3-later", unfold=True)["texts"].items():
+        said = [words.count(SEEN.format(site)) for site in (BY_COMMAND, BY_TOOL)]
+        assert said == [1, 1], "at {}, opened again, the page says the two sites {} times: {}".format(width, said, words[-1500:])
     listed = {item["host"]: item["allowed"] for item in stack.request("/api/v1/admin/egress/refusals")["items"]}
     assert listed == {BY_COMMAND: True, BY_TOOL: False}, "the list marks the allowed one: {}".format(listed)
-    print("E2E-VM-016: the page named both sites as they were refused, the settings listed them, and the allowed one is refused no more",
+    print("E2E-VM-016: the page named both sites as they were refused and when it was opened again, the settings listed them, and the allowed one is refused no more",
           flush=True)
 
 

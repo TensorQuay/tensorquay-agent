@@ -26,6 +26,10 @@ export const operations = {
     path: "/api/v1/conversations/{id}/screen/sign-out",
   },
   keyUses: { method: "GET", path: "/api/v1/conversations/{id}/key-uses" },
+  egressRefusals: {
+    method: "GET",
+    path: "/api/v1/conversations/{id}/egress-refusals",
+  },
   watchers: { method: "GET", path: "/api/v1/conversations/{id}/watchers" },
   stopWatchers: {
     method: "POST",

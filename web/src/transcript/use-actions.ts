@@ -12,12 +12,14 @@ import { keptUnstarted } from "./not-started";
 import type { Transcript } from "./types";
 import {
   answered,
+  arrived,
   deliver,
   givenUp,
   messageKey,
   unanswered,
   type Unanswered,
 } from "./unanswered";
+import { turnPast } from "./untaken";
 import { usePrompt, type FirstMessage } from "./use-prompt";
 
 const late = () => import("./left-behind");
@@ -37,6 +39,7 @@ export function useActions(
   unlisted = false,
   /** The gateway's list of the task's messages, and how to ask for it again. */
   held: { list?: QueuedMessages | null; refresh?: () => Promise<void> } = {},
+  admin = false,
 ) {
   const message = useRequest();
   const cancel = useRequest();
@@ -55,18 +58,47 @@ export function useActions(
   const prompt = usePrompt(transcript, message, initialMessage, unlisted, {
     opening,
     ...(held.list !== undefined && { list: held.list }),
+    admin,
   });
+  // The last press of Try again while nothing says that its message arrived. Its turn in the journal does, also when the
+  // answer to the press never came: the same words are another message from then on (WEB-U-914). Of any other message the
+  // words still stand in the box, or its record over it: pressed once more they are the same message (WEB-U-919).
+  const sent = useRef<{
+    key: string;
+    one: Unanswered;
+    after: number | null;
+    text: string;
+  } | null>(null);
+  useEffect(() => {
+    const press = sent.current;
+    if (!press || press.after === null) return;
+    // From the end back to the press: what came since, never the whole task.
+    for (let place = transcript.items.length - 1; place >= 0; place -= 1) {
+      const item = transcript.items[place]!;
+      if (item.kind !== "user") continue;
+      if (Number(item.id.slice("user-".length)) <= press.after) return;
+      if (turnPast(item, press.after) && item.text === press.text) {
+        arrived(press.key, press.one);
+        sent.current = null;
+        return;
+      }
+    }
+  }, [transcript.items]);
   const t = useT();
   // What says that a Stop failed loads while the line is there (left-behind.ts).
   const runs = transcript.run.status === "running";
   useEffect(() => {
     if (runs) late().catch(() => undefined);
   }, [runs]);
-  /** A retry of the same text and files reuses the action's key; anything else is a new intent. */
+  /**
+   * A retry of the same text and files reuses the action's key; anything else is a new intent. `anew`: the button always
+   * sends these words, so they are another message once the first ones stand in the task.
+   */
   async function send(
     text: string,
     attachments: readonly string[] = [],
     again = false,
+    anew = false,
   ): Promise<boolean> {
     const key = messageKey(id, text, attachments);
     // After a failed run the same words are another message, but not at a second press while the first is on its way.
@@ -77,6 +109,7 @@ export function useActions(
     unanswered.delete(key);
     unanswered.set(key, one);
     const next = prompt.begin(text, again);
+    if (anew) sent.current = { key, one, after: next.after, text };
     late().catch(() => undefined);
     setLatest({ press: "message", banner: transcript.banner });
     const earlier = one.action;

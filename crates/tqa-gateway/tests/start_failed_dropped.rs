@@ -111,3 +111,181 @@ async fn gw_i_322_a_message_whose_environment_could_not_start_is_listed_as_dropp
     })
     .await
 }
+
+/// The word for the last failed start as a stream that opens now is told; none when it isn't told of a failure.
+async fn told_later(
+    f: &Fixture,
+    cookie: &str,
+    id: &ConversationId,
+) -> Result<Option<Value>, Box<dyn std::error::Error>> {
+    let mut stream = f.stream(id, cookie, 0).await?;
+    if stream.initial != SandboxState::Failed {
+        return Ok(None);
+    }
+    let (_, frame) = stream.next().await?;
+    let frame = serde_json::to_value(&frame)?;
+    assert_eq!(frame["type"], "error", "{frame}");
+    Ok(Some(frame["cause"].clone()))
+}
+
+// TEST: GW-I-636
+/// Why a start failed is one word, and the same everywhere: on the open page, on one that opens later, in the list a reload
+/// reads, and after the gateway started again. The next failure has its own; a start that goes well leaves none.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_636_a_failed_start_says_why_everywhere_and_after_a_restart(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let conversation = f.conversation(owner.id).await?;
+        let id = &conversation.id;
+        let path = format!("/api/v1/conversations/{id}/messages");
+        for (key, exit, code, word) in [
+            ("image", None, "sandbox_failed", json!("image")),
+            (
+                "settings",
+                Some(2),
+                "runtime_start_failed",
+                json!("agent_settings"),
+            ),
+            (
+                "answer",
+                Some(3),
+                "runtime_start_failed",
+                json!("no_answer"),
+            ),
+            (
+                "own-start",
+                Some(126),
+                "sandbox_failed",
+                json!("environment"),
+            ),
+            ("other", Some(1), "runtime_start_failed", Value::Null),
+        ] {
+            f.backend
+                .fail_create
+                .store(exit.is_none(), Ordering::SeqCst);
+            *f.backend.runtime_exit.lock().map_err(|_| "lock")? = exit;
+            let mut open = f.stream(id, &cookie, 0).await?;
+            let sent = f
+                .action(&path, &cookie, Some(key), &json!({"text": key}))
+                .await?;
+            assert_eq!(sent.status(), 202);
+            let heard = loop {
+                let (_, frame) = open.next().await?;
+                let frame = serde_json::to_value(&frame)?;
+                // The stream itself opens with the failure before this one.
+                if frame["type"] == "message.queue" {
+                    return Err(format!("{key}: the queue came before the failure").into());
+                }
+                if frame["type"] == "error" && frame["code"] == code && frame["cause"] == word {
+                    break frame;
+                }
+            };
+            assert_eq!(heard["retryable"], true);
+            for restarted in [false, true] {
+                if restarted {
+                    f.restart().await?;
+                }
+                assert_eq!(
+                    told_later(f, &cookie, id).await?,
+                    Some(word.clone()),
+                    "{key}, restarted: {restarted}"
+                );
+                let items = listed(f, &cookie, id).await?;
+                let item = items.last().ok_or("the dropped message")?;
+                assert_eq!(
+                    (&item["text"], &item["state"]),
+                    (&json!(key), &json!("dropped"))
+                );
+                assert_eq!(
+                    (&item["reason"], &item["cause"]),
+                    (&json!(code), &word),
+                    "{key}"
+                );
+            }
+        }
+        f.backend.fail_create.store(false, Ordering::SeqCst);
+        *f.backend.runtime_exit.lock().map_err(|_| "lock")? = None;
+        let sent = f
+            .action(&path, &cookie, Some("well"), &json!({"text": "well"}))
+            .await?;
+        assert_eq!(sent.status(), 202);
+        let _runtime = f.runtime(&conversation).await?;
+        assert_eq!(told_later(f, &cookie, id).await?, None);
+        Ok(())
+    })
+    .await
+}
+
+/// The newest message as the list has it: its text, state, reason and cause.
+async fn newest(
+    f: &Fixture,
+    cookie: &str,
+    id: &ConversationId,
+) -> Result<[Value; 4], Box<dyn std::error::Error>> {
+    let items = listed(f, cookie, id).await?;
+    let item = items.last().ok_or("no message is listed")?;
+    Ok(["text", "state", "reason", "cause"].map(|field| item[field].clone()))
+}
+
+// TEST: GW-I-654
+/// A message whose environment didn't start ends whatever the database thinks of the reason: one that refuses the cause gets
+/// the failure without it, one that refuses the code too gets the oldest code. And words that this version doesn't know, stored
+/// by a later one, are taken and read as a failure without a cause.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_654_a_failure_whose_cause_cannot_be_stored_still_ends_the_message(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let conversation = f.conversation(owner.id).await?;
+        let id = &conversation.id;
+        let path = format!("/api/v1/conversations/{id}/messages");
+        *f.backend.runtime_exit.lock().map_err(|_| "lock")? = Some(3);
+        for (key, narrow, code) in [
+            ("no-cause", "execution_cause IS NULL", "runtime_start_failed"),
+            ("no-code", "execution_error = 'sandbox_failed'", "sandbox_failed"),
+        ] {
+            // NOT VALID: it holds for what is written from now on.
+            let narrow = format!("ALTER TABLE idempotency ADD CONSTRAINT narrow CHECK ({narrow}) NOT VALID");
+            sqlx::query(sqlx::AssertSqlSafe(narrow)).execute(&f.pool).await?;
+            let sent = f
+                .action(&path, &cookie, Some(key), &json!({"text": key}))
+                .await?;
+            assert_eq!(sent.status(), 202);
+            let deadline = tokio::time::Instant::now() + support::liveness();
+            loop {
+                let now = newest(f, &cookie, id).await?;
+                if now[1] == "dropped" {
+                    assert_eq!((&now[0], &now[2]), (&json!(key), &json!(code)));
+                    break;
+                }
+                assert!(tokio::time::Instant::now() < deadline, "{key} still waits: {now:?}");
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            // Nothing in memory helps after a restart: the page says today's words.
+            f.restart().await?;
+            assert_eq!(
+                newest(f, &cookie, id).await?,
+                [json!(key), json!("dropped"), json!(code), Value::Null]
+            );
+            assert_eq!(told_later(f, &cookie, id).await?, Some(Value::Null), "{key}");
+            sqlx::query("ALTER TABLE idempotency DROP CONSTRAINT narrow")
+                .execute(&f.pool)
+                .await?;
+        }
+        sqlx::query("UPDATE idempotency SET execution_error='a_later_code', execution_cause='a_later_word' WHERE key='no-code'")
+            .execute(&f.pool)
+            .await?;
+        assert_eq!(
+            newest(f, &cookie, id).await?,
+            [json!("no-code"), json!("dropped"), json!("sandbox_failed"), Value::Null]
+        );
+        assert_eq!(told_later(f, &cookie, id).await?, Some(Value::Null));
+        Ok(())
+    })
+    .await
+}

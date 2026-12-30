@@ -202,7 +202,7 @@ pub(in crate::runner) async fn count(
 /// The newest call is never read lower than it is, and an older image-free call never lowers it.
 fn recorded(frames: &[ServerFrame], route: &str) -> Option<Density> {
     let mut newest: Option<Density> = None;
-    for frame in frames.iter().rev() {
+    for frame in tqa_context::newest_first(frames) {
         let ServerFrame::Event {
             event:
                 Event::Usage {

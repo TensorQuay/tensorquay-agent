@@ -157,6 +157,7 @@ pub(crate) async fn send(state: &State, member: Uuid) -> Result<(), GatewayError
         team_wake: None,
         channel_wake: None,
         origin: None,
+        left_out: None,
     };
     if !sent(
         state,

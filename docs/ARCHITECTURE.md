@@ -369,7 +369,8 @@ current instance of it.
   and an action on one is refused as unavailable (TOOL-U-138). A tree box whose centre lies outside the focused
   window's frame (GTK4 reports boxes relative to the window) gets no mark; the element stays listed for its own actions
   (TOOL-U-139). Typed text sends a line break or a tab as the Return or Tab key, never as a character (TOOL-U-140).
-  One `computer` tool exposes `screenshot`, `click`, `double_click`, `drag`, `scroll`, `type`, `key` and `wait`; a
+  One `computer` tool exposes `screenshot`, `click`, `double_click`, `drag`, `scroll`, `type`, `key` and `wait`, and
+  `save_screen`, which puts the screen into the workspace as a picture to show the person (ADR-0039 §2); a
   route whose protocol has its own computer-use tool gets it through the transparent relay (ADR-0019); the route must
   declare `vision`. The web UI shows a **Screen** panel: a VNC server in the sandbox serves the display on the internal
   network only; the gateway relays it as an authenticated WebSocket (`/api/v1/conversations/{id}/screen`, same origin,
@@ -468,7 +469,7 @@ pub trait DecisionEngine: Send + Sync {
   page never credits the provider with it, and no `provider_message` is quoted. It's retried by its status like any
   other HTTP error; the relay's own throttle keeps its wait-it-out handling. A connector call's refusal by the MCP
   proxy takes its `<code>` from the same header, and is `mcp_error` without it.
-- A repeated identical tool failure ends the run with `repeated_failure`: the same tool with the same arguments failing 3 times with no change between, or 6 times in the run whatever changed. A successful call of a tool that can change the workspace (`ToolSpec.changes_workspace`: `shell`, `write_file`, `edit_file`, and the team lead's `take_files`) starts the count of 3 again, so fix-and-rerun goes on while the model edits. Any successful `shell` call counts as such a change, even one that only reads or rewrites the same bytes: a loop of a failing call and such a shell call is bounded by the ceiling of 6. The page shows both reasons in one wording; the journal's `run.failed` reason says which limit it was.
+- A repeated identical tool failure ends the run with `repeated_failure`: the same tool with the same arguments failing 3 times with no change between, or 6 times in the run whatever changed. A successful call of a tool that can change the workspace (`ToolSpec.changes_workspace`: `shell`, `write_file`, `edit_file`, and the team lead's `take_files`) starts the count of 3 again, so fix-and-rerun goes on while the model edits. Any successful `shell` call counts as such a change, even one that only reads or rewrites the same bytes: a loop of a failing call and such a shell call is bounded by the ceiling of 6. One refusal counts for neither: `password_unsure`, a screen that `save_screen` can't save now (CORE-E-066). The page shows both reasons in one wording; the journal's `run.failed` reason says which limit it was.
 - Progress detection: a step makes progress when one of its tool results has content not seen earlier in the run
   (write and edit results carry a diff summary, so real changes count). After N steps (default 6) without progress
   the loop emits `budget.warning(no_progress)`, which the projection turns into a fixed nudge; after 2N it ends the
@@ -822,9 +823,11 @@ Rules:
   conversation. The proxy resolves the host itself and checks every resolved address: loopback, private, link-local,
   metadata and the gateway's own addresses are refused unless a rule names that literal address; it connects to the
   address it checked (no second resolution, so DNS rebinding cannot bypass it). A denial answers `403`, logs one line
-  (conversation, host, port, decision) and sends one unsequenced `error { code: egress_denied, target: {host, port} }`
-  on the conversation's client stream, at most once per host and port per minute; the web writes its own copy from the
-  code and target.
+  (conversation, host, port, decision), keeps one row for the task (`egress_refusals`: run, host, port, reason; the first 50
+  of a run) and sends one unsequenced `error { code: egress_denied, target: {host, port} }` on the conversation's client
+  stream, both at most once a minute for the same run, host, port and reason. The web writes its own copy from the rows
+  (`GET /api/v1/conversations/{id}/egress-refusals`), and from the code and target until it has read them. The rows go with
+  the task's history.
 - **Reaper and reconciliation:** a periodic task applies the rules in §4.4; on start-up it lists backend sandboxes,
   reconciles with the table, and destroys orphans. The gateway starts however many it finds: a sandbox that runs keeps
   its place even above `max_live`, and an open run without one waits in the admission queue with the messages, by the
@@ -1182,3 +1185,4 @@ are in release 17.0 (PRD §6).
 | ADR-0042 | A task wakes itself, and tasks message each other (accepted 12 Dec 2026; for 18.5.0, protocol revision 17): `tqa-watch` starts a watcher the runtime keeps running; each line it prints wakes its own task as a turn marked as the watcher's, framed as data, bounded per hour by the gateway; a running watcher keeps its sandbox; the person sees "Watching: N" and stops them; prompt version 17 says so. Task messages by id with attachments follow |
 | ADR-0043 | A forgotten password is reset with a one-time link (proposed 14 Dec 2026, the Product Owner's direction the same day; for 18.6.0): an administrator makes the link in Settings › People, as an invitation is made; an administrator who forgot their own runs `deploy/install.sh --reset-password <email>` on the host; 32 random bytes, only the hash stored, single use, 24 hours, revoked by a newer link; no email |
 | [ADR-0046](adr/ADR-0046-one-command-upgrade.md) | Accepted. Upgrade a single installation from a release checkout, verify its backup and keep the current database when going back. |
+| [ADR-0048](adr/ADR-0048-continue-from-here.md) | Go on from an earlier point of a task (proposed 24 Dec 2026; for 18.7.0, protocol revision 19; three questions open for the Product Owner): what came after the point is left out of what the model gets and stays readable in the history; the gateway keeps the choice, the next turn carries it, the runtime journals it; it can be brought back. A failed run says what kind of failure it was, so a refused watcher's lines wait for a person |

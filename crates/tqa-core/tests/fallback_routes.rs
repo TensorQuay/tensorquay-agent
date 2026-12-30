@@ -50,6 +50,7 @@ fn rate_limited(seconds: u64) -> ProviderReply {
         result: Err(LlmError::RateLimited {
             retry_after: Some(Duration::from_secs(seconds)),
             message: None,
+            code: None,
         }),
     }
 }
@@ -117,6 +118,7 @@ async fn core_u_041_exhausted_retries_switch_once_and_the_run_stays_there() -> T
     // The next run starts on the conversation's own route again.
     let history = sink.frames();
     let second = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -361,6 +363,7 @@ async fn core_u_043_a_fallback_without_vision_sends_the_image_notice() -> TestRe
     )?;
     let backup = with_backup(&mut h, backup_route(), vec![answer()])?;
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

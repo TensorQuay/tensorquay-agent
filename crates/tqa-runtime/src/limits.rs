@@ -9,12 +9,18 @@ pub struct RuntimeLimits {
     pub queue_capacity: usize,
     /// Requested gateway history page length.
     pub history_page: usize,
+    /// The same of a gateway that also ends a page by its size, and that size in bytes (revision 19).
+    pub history_page_sized: usize,
+    /// See [`Self::history_page_sized`].
+    pub history_page_size: usize,
     /// Maximum encoded HTTP history page bytes.
     pub history_page_bytes: usize,
     /// Maximum encoded frames retained in the supervisor's history.
     pub history_bytes: usize,
     /// Maximum frames retained in the supervisor's history.
     pub history_frames: usize,
+    /// From so many events on, the task's history file is made beside a run (CORE-E-051).
+    pub filed_beside_from: u64,
     /// Bound for a link, configuration, history or WAL acknowledgement operation.
     pub io_timeout: Duration,
     /// Initial registration deadline, including token binding retries.
@@ -54,9 +60,12 @@ impl RuntimeLimits {
     pub const RECOMMENDED: Self = Self {
         queue_capacity: 64,
         history_page: 100,
+        history_page_sized: 1000,
+        history_page_size: 1024 * 1024,
         history_page_bytes: 32 * 1024 * 1024,
         history_bytes: 256 * 1024 * 1024,
         history_frames: 1_000_000,
+        filed_beside_from: tqa_core::FILED_BESIDE_FROM,
         io_timeout: Duration::from_secs(5),
         start_timeout: Duration::from_mins(1),
         heartbeat_interval: Duration::from_secs(30),
@@ -78,6 +87,8 @@ impl RuntimeLimits {
         if [
             self.queue_capacity,
             self.history_page,
+            self.history_page_sized,
+            self.history_page_size,
             self.history_page_bytes,
             self.history_bytes,
             self.history_frames,

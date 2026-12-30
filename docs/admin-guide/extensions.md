@@ -80,8 +80,8 @@ person's tasks only. Both are filled by someone with access to the server: no pa
 their own. Setting up the installation's folder is in the deployment README (`deploy/README.md`, "Skills"); the folder
 of a person is in [Skills](../developers/skills.md#where-skills-come-from).
 
-A task in a microVM gets no skills yet, neither the installation's nor the person's; the **Context** tab of its files
-panel says so. If its agent must follow a skill's rules, run the task on Docker, or put the rules into its agent profile's instructions
+A task in a microVM gets no skills yet, neither the installation's nor the person's; **What the agent read**, in the
+task's ⋯ menu, says so. If its agent must follow a skill's rules, run the task on Docker, or put the rules into its agent profile's instructions
 or into the workspace's `AGENTS.md`.
 
 A profile can narrow which skills are offered: **All skills**, **No skills** or **Only these skills**.

@@ -257,6 +257,7 @@ async fn finish(run: &Run<'_>, runtime: &mut support::runtime::Runtime) -> Resul
             3,
             Event::RunCancelled {
                 run_id: "r-1".parse()?,
+                cause: None,
             },
         ))
         .await?;

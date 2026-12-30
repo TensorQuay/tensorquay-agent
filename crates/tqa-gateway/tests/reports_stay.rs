@@ -52,7 +52,7 @@ fn event(seq: u64, event: Event) -> ServerFrame {
     let run_id = match &event {
         Event::RunStarted { run_id }
         | Event::RunCompleted { run_id }
-        | Event::RunCancelled { run_id }
+        | Event::RunCancelled { run_id, .. }
         | Event::RunFailed { run_id, .. } => Some(run_id.clone()),
         _ => None,
     };
@@ -132,6 +132,8 @@ async fn ends(
             reason: "boom".into(),
             provider_message: None,
             too_long: None,
+            failure: None,
+            provider_code: None,
         },
         End::TimeLimit => Event::RunFailed {
             run_id,
@@ -139,6 +141,8 @@ async fn ends(
             reason: "budget.wall_clock".into(),
             provider_message: None,
             too_long: None,
+            failure: None,
+            provider_code: None,
         },
         End::Stopped => {
             let path = format!("/api/v1/conversations/{id}/runs/r-1/cancel");
@@ -147,7 +151,10 @@ async fn ends(
             let ClientFrame::RunCancel { .. } = runtime.action().await? else {
                 return Err("expected the run's cancel".into());
             };
-            Event::RunCancelled { run_id }
+            Event::RunCancelled {
+                run_id,
+                cause: None,
+            }
         }
     };
     runtime.send(&event(seq, ended)).await?;
@@ -375,7 +382,13 @@ async fn gw_i_678_a_report_from_before_a_take_over_goes_at_the_hand_back(
             return Err("expected the run's cancel".into());
         };
         runtime
-            .send(&event(3, Event::RunCancelled { run_id }))
+            .send(&event(
+                3,
+                Event::RunCancelled {
+                    run_id,
+                    cause: None,
+                },
+            ))
             .await?;
         f.until_sequence(&task.id, 3).await?;
         runtime
@@ -514,7 +527,13 @@ async fn words_first(pool: PgPool, again: bool) -> TestResult {
         }
         let run_id = "r-1".parse()?;
         runtime
-            .send(&event(3, Event::RunCancelled { run_id }))
+            .send(&event(
+                3,
+                Event::RunCancelled {
+                    run_id,
+                    cause: None,
+                },
+            ))
             .await?;
         f.until_sequence(&task.id, 3).await?;
 
@@ -633,6 +652,8 @@ async fn fails(
         reason: "connect".into(),
         provider_message: None,
         too_long: None,
+        failure: None,
+        provider_code: None,
     };
     runtime.send(&event(seq + 1, failed)).await?;
     f.until_sequence(id, seq + 1).await

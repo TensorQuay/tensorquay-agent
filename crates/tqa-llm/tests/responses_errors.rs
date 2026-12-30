@@ -218,6 +218,7 @@ fn llm_e_019_in_stream_errors_map_by_code_and_never_log_the_message() -> TestRes
             LlmError::RateLimited {
                 retry_after: None,
                 message: None,
+                code: None,
             },
         ),
         (

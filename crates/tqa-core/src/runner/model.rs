@@ -243,6 +243,7 @@ impl Execution<'_> {
             delay_ms: 0,
             reason: fallback::retry_reason(failure),
             provider_message: None,
+            provider_code: None,
             fallback_problem: problem,
         })
         .await?;
@@ -264,6 +265,7 @@ impl Execution<'_> {
             delay_ms: millis(delay),
             reason,
             provider_message: error.provider_message(),
+            provider_code: error.provider_code(),
             fallback_problem: None,
         })
         .await?;
@@ -299,6 +301,7 @@ impl Execution<'_> {
             delay_ms: millis(waited),
             reason: GATEWAY_LINK.into(),
             provider_message: None,
+            provider_code: None,
             fallback_problem: None,
         })
         .await?;
@@ -364,6 +367,7 @@ impl Execution<'_> {
                 delay_ms: millis(delay),
                 reason,
                 provider_message: None,
+                provider_code: None,
                 fallback_problem: None,
             })
             .await?;
@@ -404,7 +408,13 @@ impl Execution<'_> {
     }
     fn provider_failure(&mut self, error: &LlmError, reason: String) -> Stop {
         self.provider_message = error.provider_message();
-        Stop::Failed(failure_code(error), reason)
+        self.provider_code = error.provider_code();
+        let code = failure_code(error);
+        // A spent budget is the run's own end, whoever counted it.
+        if code == ErrorCode::ProviderError {
+            self.failure = Some(error.failure());
+        }
+        Stop::Failed(code, reason)
     }
     fn retry_delay(
         &self,

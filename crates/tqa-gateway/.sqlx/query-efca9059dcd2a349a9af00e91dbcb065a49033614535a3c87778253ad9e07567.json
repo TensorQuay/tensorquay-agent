@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT execution_status,execution_error,execution_cause FROM idempotency WHERE conversation_id=$1 AND NOT (execution_status='failed' AND execution_error IS NULL AND held) ORDER BY ordinal DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "execution_status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "execution_status"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "execution_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "execution_error"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "execution_cause",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "execution_cause"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "efca9059dcd2a349a9af00e91dbcb065a49033614535a3c87778253ad9e07567"
+}

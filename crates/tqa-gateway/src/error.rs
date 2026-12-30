@@ -646,7 +646,7 @@ impl GatewayError {
             message: self.to_string(),
             retryable: self.retryable(),
             target: None,
-            cause: None,
+            cause: crate::manager::start_cause(self),
         }
     }
 }

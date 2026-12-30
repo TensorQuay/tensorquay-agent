@@ -32,11 +32,15 @@ export const runReason = (run: {
   "run.stoppedUnknown";
 
 /** The notice's words in the reader's language. */
-export function noticeText(copy: Copy, t: Translate = english): string {
+export function noticeText(
+  copy: Copy,
+  t: Translate = english,
+  admin = false,
+): string {
   if ("raw" in copy) return copy.raw;
-  if ("failure" in copy) return failureSentence(copy.failure, t);
+  if ("failure" in copy) return failureSentence(copy.failure, t, admin);
   if ("failureOf" in copy)
-    return failureSentence(actionFailure(copy.failureOf), t);
+    return failureSentence(actionFailure(copy.failureOf), t, admin);
   if ("run" in copy) return t(runReason(copy.run));
   if ("connector" in copy) return copy.connector;
   return t(copy.key, copy.values);

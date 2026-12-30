@@ -70,6 +70,12 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetch);
   // The task's stored key uses, read at load (WEB-U-193): not a read of the task these tests count.
   vi.spyOn(api, "keyUses").mockResolvedValue({ items: [], next: null });
+  // The task's refused sites, read at load (WEB-U-880): not the read these tests look for.
+  vi.spyOn(api, "egressRefusals").mockResolvedValue({
+    items: [],
+    next: null,
+    more: false,
+  });
 });
 afterEach(() => {
   vi.restoreAllMocks();

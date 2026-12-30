@@ -287,6 +287,7 @@ fn ctx_u_003_a_boundary_cannot_split_a_step_closed_after_the_next_message() -> T
             finish_reason: FinishReason::ToolCalls,
         },
         Event::RunCancelled {
+            cause: None,
             run_id: "r1".parse()?,
         },
         user("second"),

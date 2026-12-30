@@ -281,6 +281,7 @@ async fn gw_i_592_a_replacement_never_finds_a_stopped_run_open(pool: PgPool) -> 
             ts: "2026-12-23T12:05:00Z".into(),
             event: Event::RunCancelled {
                 run_id: "run-1".parse()?,
+                cause: None,
             },
         };
         // Its link may be closed by now, which is as good.
@@ -445,6 +446,7 @@ async fn gw_i_592_what_is_written_after_a_stop_is_the_next_turn(pool: PgPool) ->
                 ts: "2026-12-23T12:00:05Z".into(),
                 event: Event::RunCancelled {
                     run_id: "run-1".parse()?,
+                    cause: None,
                 },
             })
             .await?;
@@ -485,6 +487,7 @@ async fn gw_i_592_an_old_runs_stop_is_never_sent_for_a_new_run(pool: PgPool) -> 
         for (seq, event) in [
             Event::RunCancelled {
                 run_id: old.parse()?,
+                cause: None,
             },
             Event::RunStarted {
                 run_id: new.parse()?,
@@ -637,6 +640,26 @@ async fn gw_i_592_a_stopped_runs_end_that_fails_on_a_full_disk_is_written_before
             1,
             "{ends:?}"
         );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-637
+/// A run its own person stopped has no cause, also when the gateway writes its end: it reads "Stopped." and nothing more.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_637_a_persons_own_stop_names_no_cause(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, &config(), async |f| {
+        let (_, id, silent, _) = unheard(f).await?;
+        let _silent = lost_with_its_stop(f, &id, silent).await?;
+        let end: serde_json::Value = sqlx::query_scalar(
+            "SELECT frame->'event' FROM events WHERE conversation_id = $1 AND lifecycle = 'run.cancelled'",
+        )
+        .bind(Uuid::parse_str(id.as_str())?)
+        .fetch_one(&f.pool)
+        .await?;
+        assert_eq!(end, json!({"type": "run.cancelled", "run_id": "run-1"}));
         Ok(())
     })
     .await

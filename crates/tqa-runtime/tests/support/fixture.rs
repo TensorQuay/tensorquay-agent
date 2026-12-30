@@ -280,5 +280,6 @@ pub fn user() -> ClientFrame {
         text: "question".into(),
         attachments: vec![],
         host_keys: Vec::new(),
+        left_out: None,
     }
 }

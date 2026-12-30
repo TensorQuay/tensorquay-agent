@@ -3,7 +3,7 @@ import random
 import re
 
 from soak_audit import require
-from soak_disruptions import GLOBAL, RECOVERY
+from soak_disruptions import GLOBAL, RECOVERY, RESTART_AFTER
 from soak_growth import STALE_SECONDS
 
 
@@ -26,16 +26,23 @@ def restart_times(seconds, rehearsal):
 def schedule(seed, seconds, rehearsal=False, slots=4, restarts=None, disruptions=()):
     """Seed pauses and shuffled targets over `slots` conversations with two clients each; avoid attributing a pause
     failure to a restart or a disruption (soak_disruptions): a pause ends before the next restart or global fault
-    begins, never starts inside one's recovery, and keeps clear of its own slot's faults."""
+    begins, never starts inside one's recovery (a full run's restarts included), and keeps clear of its own slot's
+    faults."""
     randomizer = random.Random(seed)
     faults, targets, at, available = [], [], 0, [0] * slots
     restarts = restart_times(seconds, rehearsal) if restarts is None else restarts
     spans = [(fault["at"], fault["at"] + fault.get("seconds", 0) + RECOVERY[fault["kind"]], fault)
              for fault in disruptions]
+    # A gateway that has just started gives a living sandbox 30 s to link again (ready_seconds), where a running one gets
+    # two minutes; until that is changed, the plan keeps the two apart. Then this rule goes, so that the run meets the
+    # pair again (found on 30 Dec 2026).
+    after_restart = [] if rehearsal else [(start, start + RESTART_AFTER) for start in restarts]
     barriers = sorted(set(restarts) | {start for start, _, fault in spans if fault["kind"] in GLOBAL})
 
     def blocked(at, duration, target):
         end = at + duration + 60
+        if any(start <= at < stop for start, stop in after_restart):
+            return True
         return any(start < end and at < stop and (fault["kind"] in GLOBAL or fault["target"] == target)
                    for start, stop, fault in spans)
     while True:

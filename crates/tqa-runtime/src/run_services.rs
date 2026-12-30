@@ -9,9 +9,12 @@ use tqa_core::{PromptInputs, Runner, RunnerDeps, UserTurn};
 use tqa_llm::Jitter;
 use tqa_tools::{ToolLimits, ToolRegistry, WorkspaceRoot, builtin};
 use tqa_types::{
-    Capability, ContextLoaded, Environment, LoadedInstruction, LoadedSkill, ProfileSnapshot,
+    Capability, ContextLoaded, Environment, Event, LoadedInstruction, LoadedSkill, ProfileSnapshot,
     ServerFrame, SkillTier, SkillsFilter, SkippedSkill, WorkspaceSnapshot,
 };
+
+/// How long a run loads the earlier part of its task before its person is told, and again.
+const SAY_IT_LOADS: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[derive(Clone)]
 pub(crate) struct Services {
@@ -34,17 +37,32 @@ pub(crate) struct Services {
     pub gateway_link: Arc<dyn tqa_core::GatewayLink>,
     /// The conversation's screenshot store over the link, for a `computer` call's captures (ADR-0039 section 9).
     pub screen_store: Arc<crate::screen_store::LinkScreenStore>,
+    /// Makes the task's history file from the gateway's journal; it outlives a run (CORE-E-051).
+    /// Whether the gateway of the last registration gives pages by their size ([`Session::sized_history`]).
+    pub sized_history: Arc<std::sync::atomic::AtomicBool>,
+    /// To the open pages, past the journal.
+    pub controls: tokio::sync::mpsc::Sender<crate::link::Control>,
+    pub filer: Arc<tqa_core::HistoryFiler>,
     /// The task's watchers, for what a lead reads of a helper that waits for its files.
     pub watchers: crate::watchers::Watchers,
 }
 pub(crate) struct Invocation {
     pub session: Session,
     pub history: Vec<ServerFrame>,
+    /// The history lacks something that the choice of what is left out needs: it is loaded again before the run.
+    pub load_again: bool,
+    /// The run has begun already, before the loading.
+    pub begun: bool,
     pub message: Option<UserTurn>,
     /// The run's host keys, from the message that started it; none for a resumed run (ADR-0037 §3).
     pub host_keys: Vec<tqa_types::HostKeyGrant>,
     pub cancel: CancellationToken,
     pub shutdown: CancellationToken,
+}
+/// A run's history at its end, as it was given (RT-I-117), and what keeps it when it was loaded again for the run.
+pub(crate) struct Given {
+    pub frames: Vec<ServerFrame>,
+    pub loaded: Option<crate::history::Kept>,
 }
 impl Services {
     /// Writes what the sandbox's programs read to trust the install CA, and gives the bundle's path ([`crate::install_ca`]).
@@ -58,48 +76,153 @@ impl Services {
         crate::install_ca::written(&self.time, (self.limits.io_timeout, stop), state, host_ca).await
     }
 
-    /// Runs the invocation to its end, and gives its history back as it was given (RT-I-117).
-    pub async fn invoke(&self, input: Invocation) -> Result<Vec<ServerFrame>, RuntimeError> {
+    /// Runs the invocation to its end, and gives its history back.
+    pub async fn invoke(&self, input: Invocation) -> Result<Given, RuntimeError> {
         let result = self.execute(input).await;
         let cleanup = self.cleanup.reap().await;
         cleanup?;
         result
     }
-    async fn execute(&self, mut input: Invocation) -> Result<Vec<ServerFrame>, RuntimeError> {
+    async fn execute(&self, mut input: Invocation) -> Result<Given, RuntimeError> {
+        let nothing_to_run = input.message.is_none() && is_idle(&input.history);
+        let mut loaded = None;
+        if input.load_again && !nothing_to_run {
+            let memory = input.history.len();
+            let Some(mut kept) = self.loaded_again(&mut input).await? else {
+                // The memory is as it was, and what was journaled comes from the journal. The next message asks again.
+                input.history.truncate(memory);
+                return Ok(Given {
+                    frames: input.history,
+                    loaded: None,
+                });
+            };
+            input.history = kept.take();
+            loaded = Some(kept);
+        }
         let given = input.history.len();
         let mut history = self.run(&mut input).await?;
         // What the run's preparation journaled stands behind it; the supervisor has those events from the journal.
         history.truncate(given);
-        Ok(history)
+        Ok(Given {
+            frames: history,
+            loaded,
+        })
+    }
+    /// Loads the history again for the run, which begins before that: the page shows the message, and Stop ends the loading at
+    /// once. `None` when the run has ended without it: stopped, or the journal couldn't be read, or the runtime ends.
+    async fn loaded_again(
+        &self,
+        input: &mut Invocation,
+    ) -> Result<Option<crate::history::Kept>, RuntimeError> {
+        if let Some(message) = input.message.take() {
+            let begun = tqa_core::begin_run(
+                self.journal.as_ref(),
+                &input.history,
+                message,
+                &input.shutdown,
+            );
+            let begun = begun
+                .await
+                .map_err(|error| core_error(&error, &self.journal))?;
+            let Some(begun) = begun else {
+                return Ok(None);
+            };
+            input.history.extend(begun);
+            input.begun = true;
+        }
+        // One that goes on in its middle, after a restart, is stopped by its runner, which closes its calls.
+        let asked_nothing = matches!(
+            tqa_context::resume_point(&input.history),
+            Ok(tqa_context::ResumePoint::StartRun { .. }
+                | tqa_context::ResumePoint::NextStep { step: 1, .. })
+        );
+        let pages = crate::link::history::Pages::new(
+            &self.config,
+            self.limits,
+            &self.time,
+            &input.shutdown,
+            input.session.sized_history(),
+        )?;
+        let loaded = tokio::select! { biased;
+            () = self.says_it_loads(&input.history, input.session.sized_history()) => return Err(RuntimeError::Worker),
+            () = input.shutdown.cancelled() => return Ok(None),
+            () = input.cancel.cancelled(), if asked_nothing => {
+                tqa_core::cancel_before_run(self.journal.as_ref(), &input.history, &input.shutdown)
+                    .await
+                    .map_err(|error| core_error(&error, &self.journal))?;
+                return Ok(None);
+            }
+            loaded = crate::link::history::load_again(&pages, &input.history) => loaded,
+        };
+        match loaded {
+            Err(error) if asked_nothing => {
+                tracing::warn!(%error, "the history could not be loaded again for a choice of what is left out");
+                let failure = crate::workspace::WorkspaceFailure {
+                    code: tqa_types::ErrorCode::StoreUnavailable,
+                    reason: "the part of this task that your choice needs could not be loaded; nothing was sent. Send a message to try again",
+                };
+                self.failed_before(input, failure).await?;
+                Ok(None)
+            }
+            loaded => loaded.map(Some),
+        }
+    }
+    /// Tells the task's open pages that the run of `history` still loads, once that takes long, and goes on with it; it never ends.
+    /// A gateway that isn't `known` to have the word would end the link over it.
+    async fn says_it_loads(&self, history: &[ServerFrame], known: bool) {
+        let run = history.iter().rev().find_map(|frame| match frame {
+            ServerFrame::Event {
+                event: Event::RunStarted { run_id },
+                ..
+            } => Some(run_id.clone()),
+            _ => None,
+        });
+        let Some(run_id) = run.filter(|_| known) else {
+            return std::future::pending().await;
+        };
+        loop {
+            self.time.sleeper.sleep(SAY_IT_LOADS).await;
+            let frame = ServerFrame::RunLoading {
+                run_id: run_id.clone(),
+            };
+            // A full queue is no reason to wait: the next one says the same.
+            let _ = self
+                .controls
+                .try_send(crate::link::Control { frame, sent: None });
+        }
+    }
+    /// Journals the message and its run's end, before anything was asked.
+    async fn failed_before(
+        &self,
+        input: &mut Invocation,
+        failure: crate::workspace::WorkspaceFailure,
+    ) -> Result<(), RuntimeError> {
+        tqa_core::fail_before_run(
+            self.journal.as_ref(),
+            tqa_core::PreRunFailure {
+                history: &input.history,
+                message: input.message.take(),
+                code: failure.code,
+                reason: failure.reason,
+            },
+            &input.shutdown,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|error| core_error(&error, &self.journal))
     }
     /// The run itself; the history leaves `input` and comes back from it.
     async fn run(&self, input: &mut Invocation) -> Result<Vec<ServerFrame>, RuntimeError> {
         #[cfg(feature = "testing")]
         self.testing.before_run.checkpoint(&input.shutdown).await;
         if let Some(failure) = self.initialize_workspace(input).await? {
-            tqa_core::fail_before_run(
-                self.journal.as_ref(),
-                tqa_core::PreRunFailure {
-                    history: &input.history,
-                    message: input.message.take(),
-                    code: failure.code,
-                    reason: failure.reason,
-                },
-                &input.shutdown,
-            )
-            .await
-            .map_err(|error| core_error(&error, &self.journal))?;
+            self.failed_before(input, failure).await?;
             return Ok(std::mem::take(&mut input.history));
         }
         // Nothing to run (no message, no unfinished run, no tool call left open): the start-up pass after
         // registration. It returns before the tools are prepared, so a message waiting behind it doesn't pay for their
         // network calls and MCP servers twice (a hanging role call made its first run wait twice its bound).
-        if input.message.is_none()
-            && matches!(
-                tqa_context::resume_point(&input.history),
-                Ok(tqa_context::ResumePoint::Idle { ref dangling }) if dangling.is_empty()
-            )
-        {
+        if input.message.is_none() && is_idle(&input.history) {
             return Ok(std::mem::take(&mut input.history));
         }
         let (workspace, mut prompt, mut tools) = self.prepare(input).await?;
@@ -144,6 +267,9 @@ impl Services {
                 &self.config.state_dir.join("screenshots"),
             )),
             screen_store: Some(self.screen_store.clone()),
+            filer: Some(self.filer.clone()),
+            gateway_revision: input.session.gateway_revision,
+            begun: input.begun,
         })
         .map_err(|_| RuntimeError::Configuration("core services"))?;
         let (outcome, history) = runner
@@ -386,6 +512,10 @@ impl Services {
             Some((
                 crate::desktop::driver(&self.desktop, &spared, launch).await,
                 view,
+                Arc::new(crate::today::Minutes::new(
+                    self.wall_clock.clone(),
+                    config.time_zone.clone(),
+                )) as Arc<dyn builtin::computer::LocalClock>,
             ))
         } else {
             None
@@ -471,11 +601,12 @@ const MEMBERSHIP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1
 /// agent teams are off), so a longer wait is a sick gateway, not a slow answer (ADR-0034 slice 3).
 const ROLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// The session's desktop driver and what the route lets the tool offer, for an environment that declares `desktop`,
-/// else none (ADR-0039).
+/// The session's desktop driver, what the route lets the tool offer and the clock its saved screens are named by, for an
+/// environment that declares `desktop`, else none (ADR-0039).
 type Desktop = Option<(
     Arc<dyn tqa_tools::builtin::computer::driver::ScreenDriver>,
     tqa_tools::builtin::computer::View,
+    Arc<dyn tqa_tools::builtin::computer::LocalClock>,
 )>;
 
 /// The run's workspace, prompt and tools; a profile narrows the built-in tools and skills and adds its instructions
@@ -561,8 +692,8 @@ fn prepare(
     }
     // The computer tool joins only an environment that declares `desktop` (capabilities are declared, never detected;
     // ADR-0039), and a profile's allow-list may still leave it out.
-    if let Some((desktop, view)) = desktop {
-        tools.register(Arc::new(builtin::Computer::with_view(desktop, view)))?;
+    if let Some((screen, view, clock)) = desktop {
+        tools.register(Arc::new(builtin::Computer::with_files(screen, view, clock)))?;
     }
     // The skill tool joins the catalog only when there is a skill to load (ADR-0029).
     if !skills.skills.is_empty() {
@@ -673,4 +804,12 @@ fn allows(filter: &SkillsFilter, name: &str) -> bool {
         // None, and any filter this runtime doesn't know, shows nothing.
         _ => false,
     }
+}
+
+/// Whether no run is open and no tool call waits for its result.
+fn is_idle(history: &[ServerFrame]) -> bool {
+    matches!(
+        tqa_context::resume_point(history),
+        Ok(tqa_context::ResumePoint::Idle { ref dangling }) if dangling.is_empty()
+    )
 }

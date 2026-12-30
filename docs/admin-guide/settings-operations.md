@@ -1,9 +1,13 @@
 # Settings: operations
 
 ## Status
-<!-- Tests: WEB-U-033, WEB-E2E-022, WEB-U-265, WEB-U-292, WEB-U-297, GW-I-229, GW-U-341, WEB-U-843, WEB-E2E-310, WEB-E2E-311, WEB-E2E-312, WEB-E2E-313. -->
+<!-- Tests: WEB-U-033, WEB-E2E-022, WEB-U-265, WEB-U-292, WEB-U-297, GW-I-229, GW-U-341, WEB-U-843, WEB-E2E-310, WEB-E2E-311, WEB-E2E-312, WEB-E2E-313, WEB-U-915. -->
 Status answers one question first: "New tasks can start." or "New tasks can't start: … problems below.", with the
 time of the last check. **Check again** repeats the checks.
+
+On an installation with microVMs only, it can also say "New tasks wait while their environment is being prepared." The
+gateway is then building the default environment's file system, after an upgrade for example. There is nothing to do:
+the tasks start by themselves.
 
 Only a failing check is explained, with what to do:
 

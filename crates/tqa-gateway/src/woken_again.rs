@@ -3,7 +3,9 @@
 //! agent have messages the gateway wakes them for until they are read; a run that fails before reading leaves them
 //! unread, so without a pause each look woke it into the next failure. A message that came after the last failed run
 //! STARTED wakes it at once, since it wasn't in that run, which may have hung for minutes before it failed: one more
-//! run, never a loop. So does another model or a repaired one: the failures before that change no longer count.
+//! run, never a loop. So does another model or a repaired one: the failures before that change no longer count. Nor do
+//! failed runs that the person left out as they went back (GW-I-753); a run that ended otherwise ends the row of failures,
+//! left out or not.
 //!
 //! The failures are read from the stored runs, so a restart of the gateway changes nothing. Only the mark of a changed
 //! model is kept in memory; without it a task waits its pause out, at most fifteen minutes.
@@ -13,6 +15,7 @@ use std::{
     collections::HashMap,
     sync::{LazyLock, Mutex, PoisonError},
 };
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 /// The pause after the first failure in a row, the second, the third, and every one after it, in seconds. After the
@@ -37,12 +40,16 @@ pub(crate) enum Unread {
     Channel { channel: Uuid, after: i64 },
 }
 
+/// The pause after `in_a_row` failures, in seconds.
+fn pause(in_a_row: usize) -> f64 {
+    in_a_row
+        .checked_sub(1)
+        .map_or(0.0, |failure| *PAUSES.get(failure).unwrap_or(&900.0))
+}
+
 /// Whether the pause after `in_a_row` failures is over, `age` seconds after the last one.
 fn over(in_a_row: usize, age: f64) -> bool {
-    let pause = in_a_row
-        .checked_sub(1)
-        .map_or(0.0, |failure| *PAUSES.get(failure).unwrap_or(&900.0));
-    age >= pause
+    age >= pause(in_a_row)
 }
 
 /// Whether `task`'s next wake waits: its last runs failed, the pause after them isn't over, and no message came since
@@ -55,10 +62,22 @@ pub(crate) async fn waits(
     task: Uuid,
     unread: Unread,
 ) -> Result<bool, GatewayError> {
+    Ok(until(connection, task, unread).await?.is_some())
+}
+
+/// Until when `task`'s next wake waits, as [`waits`]; none when it goes at the next look.
+async fn until(
+    connection: &mut PgConnection,
+    task: Uuid,
+    unread: Unread,
+) -> Result<Option<OffsetDateTime>, GatewayError> {
     let ends = sqlx::query!(
         "SELECT seq, run_id, lifecycle AS \"lifecycle!\", created_at, \
-         EXTRACT(EPOCH FROM clock_timestamp() - created_at)::double precision AS \"age!\" FROM events \
+         EXTRACT(EPOCH FROM clock_timestamp() - created_at)::double precision AS \"age!\" FROM events e \
          WHERE conversation_id = $1 AND lifecycle IN ('run.completed', 'run.failed', 'run.cancelled') \
+         AND NOT (lifecycle = 'run.failed' AND EXISTS (SELECT 1 FROM conversations c, \
+            jsonb_array_elements(COALESCE(c.left_out, '[]'::jsonb)) AS part \
+            WHERE c.id = $1 AND e.seq BETWEEN (part->>'from')::bigint AND (part->>'through')::bigint)) \
          ORDER BY seq DESC LIMIT 4",
         task
     )
@@ -76,10 +95,10 @@ pub(crate) async fn waits(
         .take_while(|end| end.lifecycle == "run.failed" && end.seq > from)
         .collect();
     let Some(last) = failed.first() else {
-        return Ok(false);
+        return Ok(None);
     };
     if over(failed.len(), last.age) {
-        return Ok(false);
+        return Ok(None);
     }
     // A run that failed before its start was stored counts from its end.
     let since = sqlx::query_scalar!(
@@ -123,7 +142,47 @@ pub(crate) async fn waits(
             .await?
         }
     };
-    Ok(!newer)
+    Ok((!newer).then(|| last.created_at + Duration::seconds_f64(pause(failed.len()))))
+}
+
+/// When the gateway wakes `task` again by itself, for its page (GW-I-635): the same rule as each wake's. None when its
+/// last run didn't fail, when a turn waits for it already, when nobody wakes it, and when it goes at the next look.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn next_try(
+    state: &State,
+    task: Uuid,
+) -> Result<Option<OffsetDateTime>, GatewayError> {
+    let rests = sqlx::query_scalar!(
+        "SELECT COALESCE((SELECT lifecycle IN ('run.completed', 'run.failed', 'run.cancelled') FROM events \
+                          WHERE conversation_id = $1 AND lifecycle IS NOT NULL ORDER BY seq DESC LIMIT 1), false) \
+         AND COALESCE((SELECT lifecycle = 'run.failed' FROM events e WHERE conversation_id = $1 \
+                          AND lifecycle IN ('run.completed', 'run.failed', 'run.cancelled') \
+                          AND NOT (lifecycle = 'run.failed' AND EXISTS (SELECT 1 FROM conversations c, \
+                             jsonb_array_elements(COALESCE(c.left_out, '[]'::jsonb)) AS part WHERE c.id = $1 \
+                             AND e.seq BETWEEN (part->>'from')::bigint AND (part->>'through')::bigint)) \
+                          ORDER BY seq DESC LIMIT 1), false) \
+         AND NOT EXISTS (SELECT 1 FROM idempotency WHERE conversation_id = $1 AND execution_status = 'queued') \
+         AS \"rests!\"",
+        task
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    if !rests {
+        return Ok(None);
+    }
+    let mut unread = crate::teams::wake::unread(state, task).await?;
+    unread.extend(crate::channels::wake::next::unread(state, task).await?);
+    let mut next: Option<OffsetDateTime> = None;
+    let mut connection = state.pool.acquire().await?;
+    for one in unread {
+        let Some(at) = until(&mut connection, task, one).await? else {
+            return Ok(None);
+        };
+        next = Some(next.map_or(at, |earlier| earlier.min(at)));
+    }
+    Ok(next)
 }
 
 /// The model of `task` was changed: what waits for it wakes it at once.

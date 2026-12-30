@@ -18,6 +18,7 @@ import "./settings.css";
 import "./workspaces.css";
 import "./channels.css";
 import "./teams.css";
+import "./left-out.css";
 
 export const metadata: Metadata = {
   icons: { icon: "/brand/logo.svg", apple: "/brand/logo.svg" },

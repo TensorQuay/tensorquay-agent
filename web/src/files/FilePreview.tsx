@@ -9,13 +9,16 @@ import { fileContent } from "../api/previews";
 import { useSession } from "../auth/use-session";
 import { useT } from "../i18n/I18nProvider";
 import { formatSize } from "../i18n/message";
+import type { SandboxState } from "../protocol/generated/protocol";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 
-import { filesFailure, filesRetry, waitingForSlot } from "./file-errors";
+import { filesRetry, waitingForSlot } from "./file-errors";
+import { filesFailure } from "./file-failure";
 import { isOldSpreadsheet, previewKind } from "./file-kind";
 import { MAX_IMAGE_BYTES } from "./image-bytes";
+import { isResting, pressFor, readFor } from "./page-asks";
 import { PagePreview } from "./PagePreview";
 import { PdfPreview } from "./PdfPreview";
 import {
@@ -28,6 +31,7 @@ import { SheetPreview } from "./SheetPreview";
 import { SlotWait } from "./SlotWait";
 import { isSound } from "./sound";
 import { useSplit, type SplitMode } from "./split-context";
+import { useOpened } from "./use-opened";
 import "./changes-catalogue";
 
 /** The gateway's preview bound; the note names it when a preview stops early. */
@@ -47,10 +51,13 @@ const PREVIEW_LIMITS = {
 export function FilePreview({
   conversationId,
   path,
+  sandbox = null,
   onBack,
 }: {
   conversationId: string;
   path: string;
+  /** The state of the task's sandbox where its files are read through it (a microVM), else null. */
+  sandbox?: SandboxState | null;
   onBack: () => void;
 }) {
   const t = useT();
@@ -80,9 +87,14 @@ export function FilePreview({
           : "",
     );
   }, [split.mode, t]);
+  const queryKey = ["file", conversationId, path];
+  useOpened(queryKey);
   const content = useQuery({
-    queryKey: ["file", conversationId, path],
-    queryFn: ({ signal }) => fileContent(api, conversationId, path, signal),
+    queryKey,
+    queryFn: ({ signal }) =>
+      readFor(queryKey, signal, (ifAwake) =>
+        fileContent(api, conversationId, path, signal, ifAwake),
+      ),
     ...filesRetry,
   });
   // The page loaded the session before the panel; the preview only reads it.
@@ -94,14 +106,20 @@ export function FilePreview({
     ) : (
       <Skeleton label={t("files.opening")} />
     );
-  if (content.isError) {
+  if (!content.data || (content.isError && !isResting(content.error))) {
     const failure = filesFailure(content.error, "files.goneFile");
     return (
       <div className="files-state stack">
         <p className="type-small muted">{t(failure.key)}</p>
         {(failure.key === "files.busy" ||
           failure.key === "files.needsEditor") && (
-          <Button variant="secondary" onClick={() => void content.refetch()}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              pressFor(queryKey);
+              void content.refetch();
+            }}
+          >
             {t("common.tryAgain")}
           </Button>
         )}
@@ -149,6 +167,7 @@ export function FilePreview({
         etag={file.etag}
         limit={limits.preview_html_bytes}
         text={file.truncated || file.binary ? null : file.text}
+        sandbox={sandbox}
       />
     ) : kind === "pdf" ? (
       // A new version of the file is drawn afresh.

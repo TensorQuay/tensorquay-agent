@@ -1,8 +1,13 @@
 import Link from "next/link";
-import { Fragment, lazy, Suspense, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type { SentAttachments as SentList } from "../files/SentAttachments";
 import { useT } from "../i18n/I18nProvider";
+import { GoBackButton } from "../left-out/GoBackButton";
+import { GoingBack, useGoBack, type Layer } from "../left-out/going-back";
+import { NO_PARTS } from "../left-out/parts";
+import { ToldLeftOut } from "../left-out/ToldLeftOut";
+import { isSince, partsOf, TurnList } from "../left-out/TurnList";
 import { Button } from "../ui/Button";
 import { PanelBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
@@ -10,6 +15,7 @@ import { Skeleton } from "../ui/Skeleton";
 
 import { ActivityGroup } from "./ActivityGroup";
 import { KeyUseLine } from "./ActivityLine";
+import { AnswerFiles } from "./answer-files";
 import { connectorRefused } from "./connector-call";
 import { DeferredMarkdown, warmMarkdown } from "./DeferredMarkdown";
 import { noticeText } from "./notice-copy";
@@ -59,6 +65,18 @@ const SwitchedModel = lazy(() =>
   ),
 );
 
+// What a refused message's turn advises, and bringing back what can't be read any more (ADR-0048): only such a turn loads
+// them.
+const RefusedNext = part(() =>
+  import("../left-out/RefusedNext").then(({ RefusedNext }) => RefusedNext),
+);
+const TryAgain = part(() =>
+  import("../left-out/TryAgain").then(({ TryAgain }) => TryAgain),
+);
+const BringBack = part(() =>
+  import("../left-out/BringBack").then(({ BringBack }) => BringBack),
+);
+
 /** Whether a turn's outcome is a plain "Stopped.", which its end line says too, with the time (WEB-U-652). */
 const onlyStopped = (turn: TurnView, stopped: string) =>
   turn.status === "cancelled" &&
@@ -69,12 +87,17 @@ const onlyStopped = (turn: TurnView, stopped: string) =>
   !turn.outcome.engine &&
   !turn.outcome.code;
 
-/** Try again for a run whose changes couldn't be read, busy while they are read (WEB-U-824). */
+/**
+ * A run's changes, read on a press and busy meanwhile: Try again where they couldn't be read (WEB-U-824), or the first
+ * read where the page may not ask by itself (WEB-U-826).
+ */
 function ReadAgain({
   run,
+  resting,
   onRead,
 }: {
   run: string;
+  resting: boolean;
   onRead: (run: string) => Promise<void>;
 }) {
   const t = useT();
@@ -88,10 +111,16 @@ function ReadAgain({
         void onRead(run).finally(() => setReading(false));
       }}
     >
-      {t("common.tryAgain")}
+      {t(resting ? "summary.filesResting" : "common.tryAgain")}
     </Button>
   );
 }
+
+/** The code of a run whose task has a choice that can't be read (WEB-U-756). */
+const UNREADABLE = "left_out_unreadable";
+/** Whether going back, or bringing back, is what helps after this turn: said with its own words under the newest. */
+const helps = ({ code, failure }: TurnView) =>
+  failure === "refused" || code === UNREADABLE;
 
 /** One empty list for every transcript without lines, so the memo holds. */
 const NO_LINES: readonly Line[] = [];
@@ -114,23 +143,52 @@ export function TranscriptTurns({
   lines = NO_LINES,
   failedNext = null,
   admin = false,
+  leftOut = NO_PARTS,
+  going = null,
 }: TranscriptViewProps) {
   const t = useT();
   // A message stands here: its answer will need the parser.
   useEffect(warmMarkdown, []);
   const turns = present(transcript, t, changedFiles);
+  // What the person left out of the task folds; the newest turn is then the last one that is in (ADR-0048).
+  const out = partsOf(turns, leftOut);
+  const newest = out.lastIndexOf(null);
+  // From here on no run ended well: a report or another task's message that failed has no answer yet (WEB-U-812).
+  const answered = turns.findLastIndex(
+    (turn, index) => turn.status === "completed" && !out[index],
+  );
+  /** What a failed turn is that no person sent and nothing has answered since. */
+  const unanswered = (turn: TurnView, index: number) =>
+    turn.status === "failed" && index > answered && !out[index]
+      ? turn.prompt?.origin?.kind
+      : undefined;
+  const layer = useRef<Layer>(null);
+  const goBack = useGoBack(going, layer);
   const now = useToday();
   const { before, rest } = placeLines(
     turns.map((turn) => turn.startedAt),
     lines,
   );
   return (
-    <div className="transcript-items" data-testid="transcript">
+    <TurnList
+      turns={turns}
+      out={out}
+      goBack={goBack}
+      since={(turn, part) => (
+        <Notices
+          notices={turn.notices.filter((notice) => isSince(notice, part))}
+          templateNames={templateNames}
+        />
+      )}
+    >
       {turns.map((turn, index) => (
         <Fragment key={turn.id}>
           <LineRun lines={before[index]} />
           <article
             className="conversation-turn stack"
+            // A part that is brought back gives its first turn the focus (WEB-U-740).
+            data-turn={turn.id}
+            tabIndex={-1}
             aria-label={t("turn.label")}
           >
             {turn.prompt?.brief && (
@@ -175,6 +233,7 @@ export function TranscriptTurns({
                     ended: t("prompt.watcherEnded"),
                     stderr: t("prompt.watcherStderr"),
                     limited: (limit) => t("prompt.watchersLimited", { limit }),
+                    older: (count) => t("prompt.watcherOlder", { count }),
                   })}
                 </p>
                 {turn.prompt.attachments.length > 0 && (
@@ -228,14 +287,22 @@ export function TranscriptTurns({
               turn.retries.length > 0 ||
               turn.runKeys.length > 0 ||
               turn.status === "running") && (
-              <ActivityGroup
-                turn={turn}
-                viewer={viewer}
-                wordsWait={wordsWait}
-              />
+              <AnswerFiles
+                conversationId={conversationId}
+                onOpenFile={onOpenFile}
+                endedAt={turn.endedAt}
+              >
+                <ActivityGroup
+                  turn={turn}
+                  viewer={viewer}
+                  wordsWait={wordsWait}
+                />
+              </AnswerFiles>
             )}
             <Notices
-              notices={turn.notices.filter(({ late }) => !late)}
+              notices={turn.notices.filter(
+                (notice) => !notice.late && !isSince(notice, out[index]),
+              )}
               templateNames={templateNames}
             />
             {turn.answer.map((answer) => (
@@ -243,7 +310,16 @@ export function TranscriptTurns({
                 key={answer.id}
                 className="markdown-answer markdown-body assistant-text"
               >
-                <DeferredMarkdown text={answer.text} caret={answer.streaming} />
+                <AnswerFiles
+                  conversationId={conversationId}
+                  onOpenFile={onOpenFile}
+                  endedAt={turn.endedAt}
+                >
+                  <DeferredMarkdown
+                    text={answer.text}
+                    caret={answer.streaming}
+                  />
+                </AnswerFiles>
               </div>
             ))}
             {turn.outcome && !onlyStopped(turn, t("summary.cancelled")) && (
@@ -271,10 +347,35 @@ export function TranscriptTurns({
                     />{" "}
                   </>
                 )}
-                {(index === turns.length - 1 &&
-                  turn.status === "failed" &&
-                  failedNext) ||
-                  (admin ? turn.outcome.admin : turn.outcome.next)}
+                {unanswered(turn, index) &&
+                  `${t(
+                    unanswered(turn, index) === "watcher"
+                      ? "prompt.reportOpen"
+                      : "prompt.messageOpen",
+                  )} `}
+                {(index === newest && turn.status === "failed" && failedNext) ||
+                  (turn.failure === "refused" && !out[index] ? (
+                    <PanelBoundary
+                      fallback={() =>
+                        admin ? turn.outcome?.admin : turn.outcome?.next
+                      }
+                    >
+                      <Suspense
+                        fallback={
+                          admin ? turn.outcome.admin : turn.outcome.next
+                        }
+                      >
+                        <RefusedNext {...{ turns, index, out, admin }} />
+                      </Suspense>
+                    </PanelBoundary>
+                  ) : unanswered(turn, index) && turn.failure === "passing" ? (
+                    // No person can send it again: it stands in the history, and the next message brings it along.
+                    t("prompt.openNext")
+                  ) : admin ? (
+                    turn.outcome.admin
+                  ) : (
+                    turn.outcome.next
+                  ))}
                 {turn.outcome.code && (
                   <>
                     {" "}
@@ -284,6 +385,40 @@ export function TranscriptTurns({
                   </>
                 )}
               </p>
+            )}
+            {going &&
+              index === newest &&
+              // Refused for what it says, or for a choice that can't be read, the same fails again: going back or bringing
+              // back helps there, and stands below. A lead goes on by itself.
+              !helps(turn) &&
+              (turn.failure === "passing" ||
+                turn.failure === "action_needed") &&
+              !failedNext &&
+              going.task.team?.role !== "member" && (
+                <PanelBoundary>
+                  <Suspense fallback={null}>
+                    <TryAgain going={going} />
+                  </Suspense>
+                </PanelBoundary>
+              )}
+            {goBack && index === newest && helps(turn) && (
+              <div className="row">
+                {turn.code === UNREADABLE ? (
+                  <PanelBoundary>
+                    <Suspense fallback={null}>
+                      <BringBack part={null} goBack={goBack} />
+                    </Suspense>
+                  </PanelBoundary>
+                ) : (
+                  <GoBackButton
+                    turns={turns}
+                    index={index}
+                    out={out}
+                    goBack={goBack}
+                    whole
+                  />
+                )}
+              </div>
             )}
             {(turn.summary || turn.endedAt) && (
               <div className="turn-footer">
@@ -308,10 +443,16 @@ export function TranscriptTurns({
                   // The tooltip's details, for screen readers: a title alone reaches few of them (WEB-U-461).
                   <p className="sr-only">{turn.summaryDetails}</p>
                 )}
-                {turn.unreadRun && onReadChanges && (
-                  <ReadAgain run={turn.unreadRun} onRead={onReadChanges} />
-                )}
-                {turn.wrote && onOpenFile ? (
+                {!out[index] &&
+                  (turn.unreadRun ?? turn.restingRun) &&
+                  onReadChanges && (
+                    <ReadAgain
+                      run={turn.unreadRun ?? turn.restingRun ?? ""}
+                      resting={turn.unreadRun === null}
+                      onRead={onReadChanges}
+                    />
+                  )}
+                {out[index] ? null : turn.wrote && onOpenFile ? (
                   <Button
                     variant="ghost"
                     // Named for its file, so a transcript has no row of identical "Open" buttons.
@@ -330,9 +471,17 @@ export function TranscriptTurns({
                     </Button>
                   )
                 )}
+                {goBack && !(index === newest && helps(turn)) && (
+                  <GoBackButton
+                    turns={turns}
+                    index={index}
+                    out={out}
+                    goBack={goBack}
+                  />
+                )}
               </div>
             )}
-            {index === turns.length - 1 &&
+            {index === newest &&
               turn.followUps.length > 0 &&
               onFollowUp &&
               onOpenFile && (
@@ -366,14 +515,16 @@ export function TranscriptTurns({
                 </div>
               )}
             <Notices
-              notices={turn.notices.filter(({ late }) => late)}
+              notices={turn.notices.filter(
+                (notice) => notice.late && !isSince(notice, out[index]),
+              )}
               templateNames={templateNames}
             />
           </article>
         </Fragment>
       ))}
       <LineRun lines={rest} />
-      {transcript.taskKeys && transcript.taskKeys.length > 0 && (
+      {(transcript.taskKeys ?? transcript.taskRefused) && (
         // Refusals made while no run was going, e.g. a process left behind calling after its run (ADR-0037).
         <section
           className="transcript-notice"
@@ -381,13 +532,30 @@ export function TranscriptTurns({
         >
           <p className="type-small muted">{t("activity.outsideRuns")}</p>
           <ul className="activity-lines">
-            {transcript.taskKeys.map((use, index) => (
+            {transcript.taskKeys?.map((use, index) => (
               <KeyUseLine use={use} viewer={viewer} key={index} />
+            ))}
+            {transcript.taskRefused?.map((copy, index) => (
+              <li className="type-small muted" key={`refused-${index}`}>
+                {noticeText(copy, t)}
+              </li>
             ))}
           </ul>
         </section>
       )}
-    </div>
+      {transcript.leftOut && conversationId && (
+        <ToldLeftOut id={conversationId} told={transcript.leftOut} />
+      )}
+      {going && goBack && (
+        <GoingBack
+          ref={layer}
+          going={going}
+          goBack={goBack}
+          transcript={transcript}
+          leftOut={leftOut}
+        />
+      )}
+    </TurnList>
   );
 }
 

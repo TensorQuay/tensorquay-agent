@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM idempotency WHERE key=$1 AND user_id=$2 AND execution_status NOT IN ('queued','waiting') AND created_at<=CURRENT_TIMESTAMP-make_interval(secs=>$3::double precision)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6665f55225feab867a09e89e11a02cacb71c75b71b0956a046815e346cc9b671"
+}

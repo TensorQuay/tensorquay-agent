@@ -76,6 +76,15 @@ pub enum SandboxError {
     Capacity,
 }
 
+impl SandboxError {
+    /// A microVM start that lacks its image's root filesystem, or has one of an earlier version: a build cures it, and
+    /// the host is sound.
+    #[must_use]
+    pub fn lacks_rootfs(&self) -> bool {
+        matches!(self, Self::Preflight(reason) if crate::firecracker::manifest::ROOTFS_TO_BUILD.contains(reason))
+    }
+}
+
 impl fmt::Debug for SandboxError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, formatter)

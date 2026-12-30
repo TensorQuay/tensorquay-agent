@@ -313,6 +313,13 @@ async fn purge_task(
         events: task_events(state, connection, task).await?,
     };
     counts.rows += task_rows(state, connection, task).await?;
+    counts.rows += batches!(
+        state,
+        connection,
+        "refused sites",
+        "DELETE FROM egress_refusals WHERE ctid = ANY(ARRAY(SELECT ctid FROM egress_refusals WHERE conversation_id=$1 LIMIT $2))",
+        task
+    );
     counts.rows += team_log(state, connection, task).await?;
     detach_kept(state, connection, task, owner).await?;
     // The row last, under the same guard: channel memberships and the stored answers about it cascade, usage detaches.

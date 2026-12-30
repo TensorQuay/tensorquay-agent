@@ -16,6 +16,9 @@ import { Skeleton } from "../ui/Skeleton";
 
 import "./changes-catalogue";
 import { filesRetry } from "./file-errors";
+import { isResting, pressFor, readFor } from "./page-asks";
+import { RestingFiles } from "./RestingFiles";
+import { useOpened } from "./use-opened";
 
 /** From this many sheets the picker is a list, not a row of buttons (§7 List tools). */
 const PICKER_LIST = 8;
@@ -89,24 +92,35 @@ export function SheetPreview({
   const t = useT();
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const small = size <= limit;
+  const queryKey = ["file-sheet", conversationId, path, etag, chosen ?? null];
+  // Opened, or a sheet chosen in it: a person's. A version that came since is read by the page itself (GW-I-660).
+  const [opened] = useState(etag);
+  useOpened(queryKey, opened === etag);
   const sheet = useQuery({
-    queryKey: ["file-sheet", conversationId, path, etag, chosen ?? null],
-    queryFn: async ({ signal }) => {
-      try {
-        return await fileSheet(api, conversationId, path, chosen, signal);
-      } catch (error) {
-        // A chosen sheet that's gone (the file changed): the first sheet instead.
-        if (
-          chosen === undefined ||
-          !(error instanceof ApiError) ||
-          error.code !== "not_found"
-        )
-          throw error;
-        return fileSheet(api, conversationId, path, undefined, signal);
-      }
-    },
+    queryKey,
+    queryFn: ({ signal }) =>
+      readFor(queryKey, signal, async (ifAwake) => {
+        const read = (name?: string) =>
+          fileSheet(api, conversationId, path, name, signal, ifAwake);
+        try {
+          return await read(chosen);
+        } catch (error) {
+          // A chosen sheet that's gone (the file changed): the first sheet instead.
+          if (
+            chosen === undefined ||
+            !(error instanceof ApiError) ||
+            error.code !== "not_found"
+          )
+            throw error;
+          return read();
+        }
+      }),
     enabled: small,
     ...filesRetry,
+    // A version's sheets never change.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     // Switching sheets keeps the picker and the last table until the next one arrives.
     placeholderData: keepPreviousData,
   });
@@ -121,6 +135,15 @@ export function SheetPreview({
     </p>
   );
   if (!small) return tooLarge(size);
+  if (isResting(sheet.error))
+    return (
+      <RestingFiles
+        onShow={() => {
+          pressFor(queryKey);
+          void sheet.refetch();
+        }}
+      />
+    );
   if (sheet.isError) {
     if (code === "body_too_large") return tooLarge(size);
     return (
@@ -134,7 +157,10 @@ export function SheetPreview({
         <SheetPicker
           sheets={sheet.data.sheets}
           current={sheet.data.sheet}
-          onChoose={setChosen}
+          onChoose={(next) => {
+            pressFor(["file-sheet", conversationId, path, etag, next]);
+            setChosen(next);
+          }}
         />
       )}
       <SheetTable name={name} sheet={sheet.data} />

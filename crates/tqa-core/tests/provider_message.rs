@@ -281,6 +281,7 @@ async fn core_u_052_the_journal_and_a_later_run_hold_the_same_text() -> TestResu
         assert_eq!(&ServerFrame::parse(&bytes)?, frame);
     }
     let again = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

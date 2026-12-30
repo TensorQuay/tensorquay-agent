@@ -496,6 +496,29 @@ async fn gw_i_139_a_runtime_that_sends_task_titled_is_refused(pool: PgPool) -> T
 }
 
 // TEST: GW-I-139
+/// What is left out of a task is its person's to say, never its runtime's (ADR-0048).
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_139_a_runtime_that_sends_a_change_of_what_is_left_out_is_refused(
+    pool: PgPool,
+) -> TestResult {
+    support::run(pool, async |f| {
+        let (owner, _) = f.admin().await?;
+        let conversation = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&conversation).await?;
+        runtime
+            .send(&ServerFrame::HistoryLeftOutChanged {
+                left_out: Vec::new(),
+            })
+            .await?;
+        runtime.error().await?;
+        runtime.closed().await?;
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-139
 /// team.changed is the gateway's own notice to clients (PROTO-U-034, ADR-0034's S6 contract); a runtime that sends one
 /// is refused, as for task.titled, and nothing is stored.
 #[sqlx::test]

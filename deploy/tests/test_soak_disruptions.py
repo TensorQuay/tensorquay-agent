@@ -2,7 +2,9 @@
 import unittest
 
 from soak_chaos import restart_times, schedule
-from soak_disruptions import GLOBAL, KINDS, RECOVERY, backend_kinds, disruptions, link_slots, slot_backend, vm_slots
+from soak_disruptions import (GLOBAL, KINDS, RECOVERY, RESTART_AFTER, SLOT, backend_kinds, disruptions, link_slots,
+                              slot_backend, vm_slots)
+from soak_vm_cuts import IDLE_SECONDS
 
 DAY, HOUR = 86400, 3600
 
@@ -129,6 +131,35 @@ class WithPauses(unittest.TestCase):
         kinds = {fault["kind"] for fault in faults}
         self.assertTrue(set(KINDS) <= kinds, "the disruptions are part of the schedule")
         self.assertGreater(sum(fault["kind"] == "runtime_link" for fault in faults), 8 * 6)
+
+    def test_a_pause_never_begins_inside_a_restart_s_recovery(self):
+        """A gateway that has just started gives a living sandbox 30 s to link again (ready_seconds), where a running
+        one gets two minutes; until that is changed, the plan keeps the two apart (found on 30 Dec 2026)."""
+        for seconds, kinds, vm in ((DAY, KINDS, None), (DAY, backend_kinds("beside"), vm_slots("beside", 8))):
+            restarts = restart_times(seconds, False)
+            for seed in (731, *range(20)):
+                plan = disruptions(seed, seconds, False, 8, restarts, kinds=kinds, vm_cut_slots=vm)
+                for fault in schedule(seed, seconds, slots=8, restarts=restarts, disruptions=plan):
+                    if fault["kind"] == "runtime_link":
+                        self.assertFalse(any(at <= fault["at"] < at + RESTART_AFTER for at in restarts),
+                                         (seed, fault))
+
+    def test_a_link_and_a_fault_of_the_whole_stack_are_apart_in_both_orders(self):
+        """The full plan beside Docker: every link goes 180 s or more after a fault of the whole stack is over, and is
+        back 60 s or more before the next one begins."""
+        restarts, links = restart_times(DAY, False), ("runtime_link", *SLOT)
+        for seed in (731, *range(20)):
+            plan = disruptions(seed, DAY, False, 8, restarts, kinds=backend_kinds("beside"),
+                               cut_slots=link_slots("beside", 8), vm_cut_slots=vm_slots("beside", 8))
+            faults = schedule(seed, DAY, slots=8, restarts=restarts, disruptions=plan)
+            whole = [(fault["at"], fault["at"] + fault.get("seconds", 0)) for fault in faults
+                     if fault["kind"] in (*GLOBAL, "gateway_restart")]
+            for fault in faults:
+                if fault["kind"] in links:
+                    back = fault["at"] + fault.get("pause_seconds", fault.get("seconds", 0))
+                    back += IDLE_SECONDS if fault["kind"] == "vm_link_cut" else 0
+                    self.assertTrue(all(fault["at"] >= over + 180 or back + 60 <= begins for begins, over in whole),
+                                    (seed, fault))
 
     def test_without_disruptions_the_plan_is_the_old_one(self):
         self.assertEqual(schedule(731, 7200), schedule(731, 7200, disruptions=[]))

@@ -1,6 +1,9 @@
 import type {
+  ErrorTarget,
   Event,
+  LeftOutPart,
   QueuePosition,
+  RunFailure,
   SandboxState,
   CapturePhase,
   ScreenEvidence,
@@ -25,6 +28,8 @@ export type ToolView = {
   exitCode: number | null;
   /** Why the call failed, as data from its tool.end; absent for a call that didn't fail or an older runtime. */
   failure?: ToolFailure | undefined;
+  /** Why its site was refused, from the task's stored refusals (WEB-U-880): its failure names the site alone. */
+  refused?: Copy;
   /** A desktop action's element, as the snapshot showed it (revision 14, ADR-0039): screen text, shown as text only. */
   target?: ScreenTarget | undefined;
   /** Whether a desktop action's before and after pictures were kept (revision 14); absent on every other call. */
@@ -117,6 +122,8 @@ export type Item =
       id: string;
       copy: Copy;
       template?: string;
+      /** A site refused just now: which, and the task's latest run then, to find the stored refusal (WEB-U-880). */
+      refused?: { target: ErrorTarget; runId: string | null };
       /** It came once its turn's run had ended, so it stands below the answer (WEB-U-630). */
       late?: boolean;
       /** The provider's own words on a retry, as the runtime sanitised them (WEB-U-055); never translated. */
@@ -132,6 +139,8 @@ export type RunRecord = {
   reason: string | null;
   /** The failure code of a failed run, which may select plain copy (failure-copy.ts). */
   code: string | null;
+  /** What kind of failure it was (ADR-0048), for what helps; null from an older runtime. */
+  failure?: RunFailure | null;
   /** The provider's own words on a failed run, as the runtime sanitised them (WEB-U-055); never translated. */
   providerMessage: string | null;
   promptTokens: number;
@@ -146,10 +155,11 @@ export type ContextReport = Pick<
 >;
 /**
  * The files each run changed, by run, from its recorded changes. "unread": they couldn't be read; "unknown": they are
- * being read for the first time, or aren't there to be read. Nobody knows then how many there are (WEB-U-824).
+ * being read for the first time, or aren't there to be read; "resting": only a person's press may read them, as that
+ * starts the task's sandbox (GW-I-660). Nobody knows then how many there are (WEB-U-824).
  */
 export type ChangedFiles = Readonly<
-  Record<string, readonly string[] | "unread" | "unknown">
+  Record<string, readonly string[] | "unread" | "unknown" | "resting">
 >;
 export type Transcript = {
   lastSeq: number;
@@ -191,14 +201,24 @@ export type Transcript = {
   /** The task's short name, when the gateway named it on this stream (task.titled, WEB-U-081); live only. */
   title: string | null;
   /**
+   * What is left out of the task, as the stream last said it (history.left_out.changed, ADR-0048); live only, null before
+   * the first. The task's record is what the page shows, and takes this.
+   */
+  leftOut: readonly LeftOutPart[] | null;
+  /**
    * The latest team.changed on this stream (ADR-0034 S6, WEB-U-229): the team's version and last message seq, each the
    * highest seen, so the page reads the team or its messages only when one rose; live only, null before the first.
    */
   team: { id: string; version: number; lastSeq: number } | null;
   /** A desktop task's screen notices as they arrive live (ADR-0039 §6, PROTO-U-038); the stored ones are read. */
   screenNotices: ScreenNoticeView[];
-  /** How many watcher starts and ends this page has seen (ADR-0042): the running watchers are read again on each. */
+  /**
+   * How many watcher starts and ends this page has heard of (ADR-0042), as events or at once (watchers.now): the running
+   * watchers are read again on each.
+   */
   watcherEvents: number;
+  /** The run whose runtime still loads the earlier part of the task (run.loading); null as soon as anything else is heard. */
+  loading: string | null;
   /** The latest failed action, by stable code; the view words it in the reader's language. */
   actionFailure: { generation: number; code: string } | null;
   /** When each blocked destination's line was last shown (live only, pruned after a minute). */
@@ -218,6 +238,8 @@ export type Transcript = {
   fellBack: readonly string[];
   /** Stored key uses refused while no run was going, each once (ADR-0037; absent when none). */
   taskKeys?: KeyUseView[];
+  /** Sites refused while no run was going, in the stored refusals' words (absent when none). */
+  taskRefused?: readonly Copy[];
 };
 
 /** A helper's brief from its lead, as the transcript shows it (WEB-U-223). */

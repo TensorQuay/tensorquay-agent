@@ -1,6 +1,12 @@
 {
   "language": "English",
   "messages": {
+    "composer.cancelReports": "{count, plural, one {Cancel} other {Cancel all #}}",
+    "composer.linesWait": "{count, plural, one {# report from this task’s watchers waits, because the last run failed.} other {# reports from this task’s watchers wait, because the last run failed.}}",
+    "composer.linesNobody": "No watcher runs now.",
+    "composer.linesSend": "Send them now",
+    "composer.nextTry": "The agent tries again by itself at {time}.",
+    "composer.nextTrySoon": "The agent tries again by itself in a moment.",
     "composer.heldList": "Messages waiting for the agent",
     "composer.waitingTitle": "Waiting to send",
     "composer.waitingGoes": "{count, plural, one {goes to the agent as one message when it finishes} other {goes to the agent as # messages when it finishes}}",

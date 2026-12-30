@@ -10,8 +10,10 @@ import type { ReadyDetail, User } from "../protocol/generated/api";
 import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
 
-import type { TemplatesApi } from "./admin/templates";
+import type { SandboxBackendApi, TemplatesApi } from "./admin/templates";
+import { BackendForNow } from "./BackendForNow";
 import { unavailableKey } from "./environment-copy";
+import { readinessNow } from "./readiness";
 import { settingsApi } from "./requests";
 import { reasonWords } from "./sandbox-reason";
 
@@ -47,22 +49,35 @@ export const STATUS_REFRESH_MS = 30_000;
 export function StatusSettings({
   me,
   environments,
+  backend,
 }: {
   me: User;
   /** The environments list, for the default's display name (readiness names it by its slug only). */
   environments?: TemplatesApi;
+  /** Where new workspaces run, to say when that isn't where they were meant to. */
+  backend?: SandboxBackendApi;
 }) {
   const t = useT();
   if (me.role !== "admin")
     return <p className="muted">{t("health.adminsOnly")}</p>;
-  return <Status environments={environments} />;
+  return <Status environments={environments} backend={backend} />;
 }
 
-function Status({ environments }: { environments?: TemplatesApi | undefined }) {
+function Status({
+  environments,
+  backend,
+}: {
+  environments?: TemplatesApi | undefined;
+  backend?: SandboxBackendApi | undefined;
+}) {
   const t = useT();
   const status = useQuery({
     queryKey: ["readiness"],
-    queryFn: ({ signal }) => settingsApi.readiness(signal),
+    queryFn: ({ signal }) =>
+      readinessNow(
+        () => settingsApi.readiness(signal),
+        backend && (() => backend.sandboxBackend(signal)),
+      ),
     retry: false,
     // Read again while the page is open and visible, so "Checked at" and the tasks working on a step stay current
     // while an administrator waits for a gap to restart in (WEB-U-292); a hidden tab doesn't poll.
@@ -80,12 +95,13 @@ function Status({ environments }: { environments?: TemplatesApi | undefined }) {
         </Button>
       </div>
     );
-  const { checks, sandbox, templates } = status.data;
+  const { checks, sandbox, templates, preparing } = status.data;
   const microVm = sandbox.backend === "firecracker";
   // A check that couldn't be asked is no problem of its own (WEB-U-843): what kept it from being asked is.
   const notAsked = CHECKS.filter(({ key }) => checks[`${key}_asked`] === false);
   const failed = CHECKS.filter(
-    (check) => checks[check.key] !== true && !notAsked.includes(check),
+    (check) =>
+      !preparing && checks[check.key] !== true && !notAsked.includes(check),
   );
   const passed = CHECKS.filter(({ key }) => checks[key] === true);
   // A check this page doesn't name still counts: "can start" only when the gateway says ready, and never from a read
@@ -97,7 +113,8 @@ function Status({ environments }: { environments?: TemplatesApi | undefined }) {
   }).format(new Date(status.dataUpdatedAt));
   return (
     <div className="stack">
-      <p className="type-small muted">{t("health.intro")}</p>
+      {/* It says that new tasks fail, which they don't while they wait for a build. */}
+      {!preparing && <p className="type-small muted">{t("health.intro")}</p>}
       {/* The one line first: can new tasks start right now. Then one list, its lines in one body size and its sections
           named as labels (the 17.2 review's finding 13, decided on 18 Nov 2026). */}
       <div className="stack status-verdict">
@@ -106,13 +123,17 @@ function Status({ environments }: { environments?: TemplatesApi | undefined }) {
         <p
           role="status"
           className="type-body status-verdict-line"
-          data-tone={unread ? "warn" : ready ? "ok" : "danger"}
+          data-tone={unread || preparing ? "warn" : ready ? "ok" : "danger"}
         >
           {unread
             ? t("health.unread")
             : ready
               ? t("health.canStart")
-              : t("health.cannotStart", { count: Math.max(failed.length, 1) })}
+              : preparing
+                ? t("health.preparing")
+                : t("health.cannotStart", {
+                    count: Math.max(failed.length, 1),
+                  })}
         </p>
         <p className="muted">{t("health.checkedAt", { time: checkedAt })}</p>
         {/* Always there and live, empty while reads succeed, so a failed read is heard when it happens. */}
@@ -155,6 +176,7 @@ function Status({ environments }: { environments?: TemplatesApi | undefined }) {
       <p className="muted">
         {t(microVm ? "health.runsMicroVm" : "health.runsDocker")}
       </p>
+      {backend && <BackendForNow api={backend} />}
       {templates.default !== null && (
         <DefaultEnvironment
           {...templates}

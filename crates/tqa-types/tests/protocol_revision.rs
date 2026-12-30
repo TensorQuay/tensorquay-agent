@@ -21,8 +21,11 @@ fn proto_u_008_the_floor_stays_10_under_revision_18() {
     // brings watchers and task messages; a runtime below it gets neither a turn's origin nor watchers.stop (its text
     // still says where the turn came from), and the floor stays 10 (ADR-0042). Revision 18 tells a runtime that its
     // model hears; an older one is never told and plays nothing, and the floor stays 10 (decided on 25 Dec 2026).
+    // Revision 19 lets a person leave a part of their task out; a runtime below it gets no message that carries a
+    // choice, its sandbox is replaced, and the floor stays 10 (ADR-0048).
     assert_eq!(MIN_RUNTIME_REVISION, 10);
-    assert_eq!(PROTOCOL_REVISION, 18);
+    assert_eq!(PROTOCOL_REVISION, 19);
+    assert_eq!(tqa_types::LEFT_OUT_REVISION, 19);
     assert_eq!(tqa_types::HEARING_REVISION, 18);
     assert_eq!(tqa_types::WATCHERS_REVISION, 17);
     assert_eq!(tqa_types::CHANNEL_WAKE_REVISION, 16);
@@ -271,12 +274,46 @@ const EXPECTED_SCHEMA_NAMES: &[&[(&str, &str)]] = &[
         ("ClientFrame", "watchers"),
     ],
     &[("RouteSnapshot", "hearing")],
+    &[
+        ("LeftOutPart", "from"),
+        ("LeftOutPart", "through"),
+        ("Event", "history.left_out"),
+        ("Event", "parts"),
+        ("ClientFrame", "left_out"),
+        ("Event", "failure"),
+        ("Event", "provider_code"),
+        ("RunFailure", "refused"),
+        ("RunFailure", "action_needed"),
+        ("RunFailure", "passing"),
+        ("ErrorCode", "left_out_unreadable"),
+        ("ServerFrame", "watchers.now"),
+        ("ServerFrame", "run.loading"),
+        ("ServerFrame", "watchers"),
+        ("RunningWatcher", "id"),
+        ("RunningWatcher", "command"),
+        ("RunningWatcher", "started_at"),
+        ("ServerFrame", "cause"),
+        ("Event", "cause"),
+        ("StartCause", "engine"),
+        ("StartCause", "host"),
+        ("StartCause", "image"),
+        ("StartCause", "setting"),
+        ("StartCause", "slow"),
+        ("StartCause", "environment"),
+        ("StartCause", "network"),
+        ("StartCause", "agent_settings"),
+        ("StartCause", "no_answer"),
+        ("StartCause", "too_old"),
+        ("EndCause", "account_off"),
+        ("EndCause", "workspace_access"),
+    ],
 ];
 
 /// Words that only browsers read and that an older page shows neutrally: they need no revision (ADR-0026, note of
 /// 25 Dec 2026). A word goes here on purpose, or its revision's row names it.
-const BROWSER_WORDS: [(&str, &str); 4] = [
+const BROWSER_WORDS: [(&str, &str); 5] = [
     ("QueueReason", "own_limit"),
+    ("QueueReason", "environment_build"),
     ("StartCause", "memory"),
     ("StartCause", "killed"),
     ("StartCause", "history"),

@@ -262,6 +262,7 @@ async fn ctx_u_013_retryable_failures_are_retried_twice_then_fall_back_with_thei
         failing(LlmError::RateLimited {
             retry_after: Some(std::time::Duration::from_secs(3)),
             message: None,
+            code: None,
         })
     };
     for (replies, code) in [
@@ -293,6 +294,7 @@ async fn ctx_u_013_a_rate_limited_summary_call_succeeds_on_retry() -> TestResult
     let limited = failing(LlmError::RateLimited {
         retry_after: Some(std::time::Duration::from_secs(3)),
         message: None,
+        code: None,
     });
     let (source, log, calls, _) =
         compact_with(vec![limited, text(&serde_json::to_string(&summary)?)]).await?;

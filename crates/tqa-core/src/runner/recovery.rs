@@ -36,6 +36,9 @@ impl Execution<'_> {
                     return Ok(RunOutcome::Idle);
                 };
                 self.context = EventContext::default();
+                if let Some(choice) = super::brief::choice_event(&self.frames, &message) {
+                    self.append(choice).await?;
+                }
                 let seq = self.append(super::brief::message_event(message)?).await?;
                 let run_id = super::run_id_for_message(seq)?;
                 self.context.run_id = Some(run_id);
@@ -86,6 +89,7 @@ impl Execution<'_> {
                 (step, self.current_attempt()?.number, true)
             }
         };
+        self.follow_choice().await?;
         self.catch_up_history().await?;
         self.advance_steps(step, attempt, tools).await
     }
@@ -131,7 +135,11 @@ impl Execution<'_> {
             tool_phase = false;
         }
     }
+    /// The run goes on in this process, unless this one began it just now, before it prepared it.
     async fn resumed(&mut self, from_step: u32) -> Result<(), Stop> {
+        if self.runner.begun && from_step == 1 {
+            return self.context_loaded().await;
+        }
         self.append(Event::RunResumed {
             run_id: self.run_id()?,
             from_step,

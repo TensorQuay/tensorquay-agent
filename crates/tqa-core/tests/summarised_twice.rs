@@ -129,6 +129,7 @@ async fn run(
     }
     let (sink, provider) = (h.sink.clone(), h.provider.clone());
     let turn = message.map(|text| UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -314,6 +315,34 @@ async fn core_e_046_the_next_run_brings_it_without_a_summary() -> TestResult {
             );
         }
     }
+    Ok(())
+}
+
+// TEST: CORE-E-072
+/// The file keeps its place among the summary's paths. Named anew at their end, each run began with a summary other than the
+/// run before had ended with, and what the provider had cached behind it was paid for again (found by a review on 30 Dec 2026).
+#[tokio::test]
+async fn core_e_072_the_file_keeps_its_place_among_the_paths() -> TestResult {
+    let (_, second) = twice([false, false]).await?;
+    let mut events = second.events;
+    let paths = events
+        .iter_mut()
+        .rev()
+        .find_map(|event| match event {
+            Event::Compaction { summary, .. } => Some(&mut summary.key_paths),
+            _ => None,
+        })
+        .ok_or("no summary")?;
+    assert_eq!(paths.last().map(String::as_str), Some(HISTORY), "control");
+    paths.push("notes/last.md".into());
+    let next = run(events, Some("go on"), Some(&second.filed), false).await?;
+    assert_eq!(next.filed, second.filed, "control: the file is complete");
+    let (file, last) = (next.given.find(HISTORY), next.given.find("notes/last.md"));
+    assert!(last.is_some(), "control: {}", next.given);
+    assert!(
+        file.is_some() && file < last,
+        "named anew behind the other path"
+    );
     Ok(())
 }
 

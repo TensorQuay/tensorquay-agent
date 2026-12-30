@@ -322,6 +322,7 @@ async fn gw_i_230_control_waits_for_the_cancelled_run_s_end_reset(pool: PgPool) 
                 ts: "2026-10-05T12:00:01Z".into(),
                 event: Event::RunCancelled {
                     run_id: "r-1".parse()?,
+                    cause: None,
                 },
             })
             .await?;
@@ -379,6 +380,7 @@ async fn gw_i_230_with_no_reset_control_comes_10_s_after_the_press_marked_not_re
                 ts: "2026-10-05T12:00:11Z".into(),
                 event: Event::RunCancelled {
                     run_id: "r-1".parse()?,
+                    cause: None,
                 },
             })
             .await?;
@@ -416,6 +418,7 @@ async fn gw_i_230_a_reset_that_couldn_t_empty_the_profile_is_said_on_control(
                 ts: "2026-10-05T12:00:01Z".into(),
                 event: Event::RunCancelled {
                     run_id: "r-1".parse()?,
+                    cause: None,
                 },
             })
             .await?;
@@ -452,6 +455,7 @@ async fn gw_u_156_a_new_sandbox_starts_without_the_unclean_warning(pool: PgPool)
                 ts: "2026-10-05T12:00:01Z".into(),
                 event: Event::RunCancelled {
                     run_id: "r-1".parse()?,
+                    cause: None,
                 },
             })
             .await?;
@@ -518,6 +522,7 @@ async fn gw_u_156_a_deleted_task_keeps_no_unclean_mark(pool: PgPool) -> TestResu
                 ts: "2026-10-05T12:00:01Z".into(),
                 event: Event::RunCancelled {
                     run_id: "r-1".parse()?,
+                    cause: None,
                 },
             })
             .await?;
@@ -575,6 +580,7 @@ async fn gw_i_313_a_reset_without_a_ready_browser_grants_control_marked_not_read
                 ts: "2026-10-05T12:00:01Z".into(),
                 event: Event::RunCancelled {
                     run_id: "r-1".parse()?,
+                    cause: None,
                 },
             })
             .await?;

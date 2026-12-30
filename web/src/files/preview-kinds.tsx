@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useT } from "../i18n/I18nProvider";
 import { formatSize } from "../i18n/message";
@@ -9,8 +9,9 @@ import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
 
 import { parseTable } from "./csv";
-import { extension, IMAGE_TYPES } from "./file-kind";
+import { extension } from "./file-kind";
 import { MAX_IMAGE_BYTES, useImageBytes } from "./image-bytes";
+import { WorkspacePicture } from "./workspace-picture";
 import "./changes-catalogue";
 
 /** The rows a table shows; the count says how many there are. */
@@ -40,23 +41,7 @@ export function TextView({ name, text }: { name: string; text: string }) {
   );
 }
 
-/** The bytes as base64, in chunks so a large file never overflows the call stack. */
-function base64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let start = 0; start < bytes.length; start += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
-  return btoa(binary);
-}
-
-/**
- * An image drawn from its bytes, typed by its extension: the download is octet-stream and never rendered. The
- * query keeps the bytes; each mount makes and revokes its own object URL, so a remount never meets a revoked one. An
- * SVG shows from a data: URL instead: a blob: URL has the page's origin, and an SVG opened
- * from one in a new tab would run its script there, with the session. A data: document has an opaque origin, so even
- * if a browser opens it, its script can't reach this origin or the session: keep SVG off blob: URLs. A large image
- * isn't fetched.
- */
+/** An image, drawn from its bytes (WorkspacePicture); a large one isn't fetched. */
 export function ImagePreview({
   conversationId,
   path,
@@ -71,22 +56,8 @@ export function ImagePreview({
   etag: string;
 }) {
   const t = useT();
-  const type = IMAGE_TYPES[extension(name)] ?? "application/octet-stream";
-  const svg = type === "image/svg+xml";
   const small = size <= MAX_IMAGE_BYTES;
   const bytes = useImageBytes(conversationId, path, { size, etag });
-  const image = useRef<HTMLImageElement>(null);
-  const data = bytes.data;
-  const svgSource = useMemo(
-    () => (svg && data ? `data:${type};base64,${base64(data)}` : undefined),
-    [svg, data, type],
-  );
-  useEffect(() => {
-    if (svg || !data || !image.current) return;
-    const url = URL.createObjectURL(new Blob([data], { type }));
-    image.current.src = url;
-    return () => URL.revokeObjectURL(url);
-  }, [svg, data, type]);
   if (!small)
     return (
       <p className="type-small muted files-state">
@@ -97,10 +68,14 @@ export function ImagePreview({
     return (
       <p className="type-small muted files-state">{t("files.imageFailed")}</p>
     );
-  if (!data) return <Skeleton label={t("files.opening")} />;
+  if (!bytes.data) return <Skeleton label={t("files.opening")} />;
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- the workspace's own bytes (blob: or data:); next/image can't serve them
-    <img ref={image} className="file-image" src={svgSource} alt={name} />
+    <WorkspacePicture
+      className="file-image"
+      data={bytes.data}
+      path={name}
+      alt={name}
+    />
   );
 }
 

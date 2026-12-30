@@ -78,13 +78,6 @@ export function ActivityGroup({
     };
   }, [running, named]);
   const stepSaid = step && named ? named(step, t) : null;
-  // The live words while the run works, the model not writing its answer (17.3): the running call's step, else
-  // thinking, or waiting for the model's first word. The open group ends with them; a folded one is headed by them.
-  const liveWords =
-    running && !turn.writing && (!step || stepSaid)
-      ? (stepSaid ??
-        t(waiting ? "activity.waitingFirst" : "activity.thinkingLive"))
-      : null;
   const liveElapsed = elapsed === null ? null : secondsLabel(elapsed, t);
   // The thinking shows itself while the model thinks (17.3); folding it is the person's choice, kept for the turn.
   const [thinkingOpen, setThinkingOpen] = useState(true);
@@ -101,6 +94,17 @@ export function ActivityGroup({
     choice?.status === turn.status
       ? choice.open
       : turn.status !== "completed" || opened;
+  // The live words while the run works, the model not writing its answer (17.3): the running call's step, else
+  // thinking, or waiting for the model's first word. The open group ends with them; a folded one is headed by them.
+  const liveWords = turn.loadsEarlier
+    ? // The group's own line says it; folded, it is what heads the group.
+      open
+      ? null
+      : turn.activityLabel
+    : running && !turn.writing && (!step || stepSaid)
+      ? (stepSaid ??
+        t(waiting ? "activity.waitingFirst" : "activity.thinkingLive"))
+      : null;
   // The latest tool's card opens with the group; earlier ones stay folded.
   // A call waiting for approval stays folded: the approval card says the same, once.
   const lastTool = turn.work.findLast((item) => item.kind === "tool");

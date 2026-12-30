@@ -14,6 +14,7 @@ fn frame(origin: Option<TurnOrigin>) -> Result<Vec<u8>> {
         team_wake: None,
         channel_wake: None,
         origin: origin.map(Box::new),
+        left_out: None,
     })?)
 }
 

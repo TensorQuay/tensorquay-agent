@@ -312,7 +312,7 @@ async fn ended_in_order(f: &Fixture, id: &ConversationId, last: u64) -> Result<V
         if *seq != u64::try_from(index + 1)?.into() {
             wrong.push(format!("{seq} stands at place {}", index + 1));
         }
-        if let Event::RunCancelled { run_id: ended } = event {
+        if let Event::RunCancelled { run_id: ended, .. } = event {
             ends += 1;
             if ended.as_str() != "run-1" || run_id.as_ref().is_some_and(|header| header != ended) {
                 wrong.push(format!("another run's end: {frame:?}"));

@@ -116,6 +116,25 @@ environment, so a conversation whose environment declares `desktop` is refused a
 other task keeps linking runtimes from the floor, 10, up. The Desktop template is new in this revision, so no release
 carries a Desktop image below 14.
 
+## Note 2026-12-24: revision 19 leaves the floor at 10
+ADR-0048 lets a person leave a part of a task out of what the model gets. Revision 19 brings the choice
+(`history.left_out`, and `left_out` on `user.message`) and the kind of a run's failure (`failure` on `run.failed`). A
+runtime below 19 can't read the choice and would send exactly what was left out, so from a task's first choice on it is
+given no message of that task: its sandbox is replaced, and a message that no newer runtime can take is refused
+(`runtime_too_old`, GW-I-582). A task without a choice keeps linking runtimes from the floor, 10, up. Their failed runs
+don't say what kind of failure it was; that counts as one a person has to look at (PROTO-U-053).
+
+The same revision tells the watchers that run now outside the journal (`watchers.now`, ADR-0042). A runtime sends it only
+to a gateway from 19 on, which goes by the journal for an older runtime (PROTO-U-055, RT-I-107). And `run.failed` and
+`provider.retry` name the provider's own error code (`provider_code`, PROTO-U-056); an older runtime's don't. Two more fields are the gateway's alone, so they come with every
+runtime: `cause` on `error`, why an environment didn't start, and `cause` on `run.cancelled`, why a run was ended whose
+person may no longer run it (PROTO-U-057, GW-I-636, GW-I-637). Both are closed lists of words. The engine's own text
+stays in the gateway's log.
+
+A page left open over an upgrade goes on with the new gateway. It ignores new kinds of frames and events, and new fields.
+At a new word in a closed list it refuses the whole answer or frame. So a new word goes where an older page doesn't look, in
+a field of its own; from this version on a page leaves out a newer word that only adds to a frame (WEB-U-813).
+
 ## Note 2026-10-29: the label goes with the binary
 The runtime binary is each image's last layer (17.0, REL-U-011), so a change to the program alone reuses every
 package layer. The label moves with it: every stage that copies the binary sets it, every copy equal to the
@@ -135,6 +154,9 @@ cause it doesn't know (WEB-U-819).
 
 The list grew by `killed` on 27 Dec 2026 (GW-I-690): an environment killed from outside while the engine doesn't say that it was
 the memory, which it can miss. An older page leaves the word out and goes by the code, as the rule above says.
+
+The queue reason `environment_build` followed on 30 Dec 2026 (GW-I-745): a task waits for its environment's microVM file system,
+which the gateway builds. An older page says "Queued", as for `own_limit`.
 
 ## Planned
 - A gateway-initiated `run.stop{run_id, reason}` that the runtime ends with `run.failed{code: workspace_quota | state_quota}`, so the history records why a run over its workspace or state quota ended. Until then the gateway cancels such a run with `run.cancel` and explains it only in its own typed notice (`workspace_quota`, `state_quota`).

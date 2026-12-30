@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT head, through FROM task_heads WHERE conversation_id = $1 AND form = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "head",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "task_heads",
+            "name": "head"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "through",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "task_heads",
+            "name": "through"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e49718ddb158f155927ba5b93bdfdd628f8f8973acefc985fe23adde2e29604e"
+}

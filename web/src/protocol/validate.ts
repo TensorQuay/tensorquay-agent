@@ -49,7 +49,7 @@ const FRAME_KINDS: ReadonlySet<string> = new Set(frameKinds);
 const EVENT_KINDS: ReadonlySet<string> = new Set(eventKinds);
 const PROBLEM_KINDS: ReadonlySet<string> = new Set(problemKinds);
 
-const record = (value: unknown): value is Record<string, unknown> =>
+export const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const validSeq = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -144,7 +144,7 @@ const newerToken = (value: unknown, known: object): boolean =>
  * as `newer`, the why dropped). Null when both are known, or absent, or not a cause at all. Without this a page left
  * open across an upgrade refused the stream when a Take over ended.
  */
-function newerCause(
+export function newerCause(
   notice: Record<string, unknown>,
 ): { checked: Record<string, unknown>; kept: Record<string, unknown> } | null {
   const ended = newerToken(notice.ended, ENDED);
@@ -170,48 +170,48 @@ function newerNotice(value: unknown): ServerFrame | null {
     : null;
 }
 
-/**
- * A stored list's notices with a cause newer than this page (WEB-U-682): `checked` to validate, with known values in
- * their place, and `kept` to use, each such notice a neutral end. Both are the value itself when there is none.
- */
-export function newerCauses(value: unknown): {
-  checked: unknown;
-  kept: unknown;
-} {
-  if (!record(value) || !Array.isArray(value.items))
-    return { checked: value, kept: value };
-  const items: unknown[] = value.items;
-  const causes = items.map((item) => (record(item) ? newerCause(item) : null));
-  return {
-    checked: {
-      ...value,
-      items: items.map((item, at) => causes[at]?.checked ?? item),
-    },
-    kept: {
-      ...value,
-      items: items.map((item, at) => causes[at]?.kept ?? item),
-    },
-  };
-}
-
 /** Words that only add to what a frame says; a later version may have more of each. */
-const EXTRA_WORDS = ["cause"] as const;
+const EXTRA_WORDS = ["failure", "provider_code", "cause"] as const;
 
 /**
- * A known frame whose only fault is such a word newer than this page (WEB-U-819): it is read without the word, so nothing
- * unchecked is used. Without this a page left open over an upgrade lost its stream at the first of them. Null when it holds
- * none, or when anything else is wrong too.
+ * A known frame whose only fault is such a word newer than this page (WEB-U-813): it is read without the word, so nothing
+ * unchecked is used, and with the ones this page does know. Without this a page left open over an upgrade lost its stream
+ * at the first of them. Null when it holds none, or when anything else is wrong too.
  */
 function withoutNewerWords(value: unknown): ServerFrame | null {
   if (!record(value)) return null;
+  const valid = (frame: unknown) => validFrame(frame) || newerCode(frame);
   const bare = structuredClone(value);
   const holder =
     bare.type === "event" && record(bare.event) ? bare.event : bare;
-  const words = EXTRA_WORDS.filter((name) => typeof holder[name] === "string");
-  for (const name of words) delete holder[name];
-  return words.length > 0 && (validFrame(bare) || newerCode(bare))
-    ? (bare as ServerFrame)
-    : null;
+  const words = EXTRA_WORDS.flatMap((name) => {
+    const word = holder[name];
+    if (typeof word !== "string") return [];
+    delete holder[name];
+    return [{ name, word }];
+  });
+  if (words.length === 0 || !valid(bare)) return null;
+  for (const { name, word } of words) {
+    holder[name] = word;
+    if (!valid(bare)) delete holder[name];
+  }
+  return bare as ServerFrame;
+}
+
+/**
+ * A watcher's end with a reason newer than this page (WEB-U-813): checked with one it knows, and kept without any, so the
+ * page says only that the watcher ended. Null for any other frame, and when anything else is wrong.
+ */
+function newerEnd(value: unknown): ServerFrame | null {
+  const known = structuredClone(value);
+  if (!record(known) || !record(known.event)) return null;
+  const { event } = known;
+  if (event.type !== "watcher.ended" || typeof event.reason !== "string")
+    return null;
+  event.reason = "exited";
+  if (!validFrame(known)) return null;
+  delete event.reason;
+  return known as ServerFrame;
 }
 
 /** Validates untrusted stream input before it reaches the reducer or a component. */
@@ -225,7 +225,10 @@ export function parseFrame(source: string): ParsedFrame {
   const value: unknown = JSON.parse(source);
   if (validFrame(value) || newerCode(value)) return value as ServerFrame;
   const newer =
-    newerProblem(value) ?? newerNotice(value) ?? withoutNewerWords(value);
+    newerProblem(value) ??
+    newerNotice(value) ??
+    withoutNewerWords(value) ??
+    newerEnd(value);
   if (newer) return newer;
   const ignored = unknownKind(value);
   // copy-lint: not user copy (internal diagnostic)

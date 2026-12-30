@@ -11,7 +11,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn reason<T>(result: Result<T, ProjectionError>) -> Option<(Seq, &'static str)> {
     result.err().and_then(|error| match error {
         ProjectionError::Invalid { seq, reason } => Some((seq, reason)),
-        ProjectionError::Exhausted { .. } => None,
+        ProjectionError::Exhausted { .. } | ProjectionError::NotAlone { .. } => None,
     })
 }
 fn user(text: &str) -> Event {
@@ -127,11 +127,13 @@ fn core_u_038_a_new_message_cannot_start_a_run_before_an_ended_runs_calls_are_cl
         call("c1")?,
         model(1),
         Event::RunFailed {
+            provider_code: None,
             run_id: run,
             reason: "stopped".into(),
             code: tqa_types::ErrorCode::Internal,
             provider_message: None,
             too_long: None,
+            failure: None,
         },
         user("second"),
     ]);

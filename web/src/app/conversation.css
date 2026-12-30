@@ -117,7 +117,9 @@
   overscroll-behavior: contain;
   overflow-anchor: none;
   scroll-behavior: auto;
-  padding: var(--space-1);
+  /* At its sides as much room as the bar drawn over its right edge takes, so that it never lies over a picture or a
+     card where the column fills the area (WEB-E2E-383), and the column stays centred (WEB-E2E-117). */
+  padding: var(--space-1) var(--space-2);
 }
 /* The transcript's scrollbar (18.1 polish, WEB-U-485): the browser's own takes width and is always there, so it is
    hidden here and OverlayScrollbar draws a thin one over the transcript's right edge, shown while it scrolls or the
@@ -152,7 +154,7 @@
 .overlay-thumb {
   position: absolute;
   top: 0;
-  right: calc(var(--space-1) / 2);
+  right: 0;
   width: calc(var(--space-1) * 1.5);
   border-radius: var(--pill-radius);
   background: var(--muted);
@@ -697,7 +699,7 @@ textarea.composer-input {
   .header-choices
   [data-yield]
   .picker-button.button {
-  width: var(--composer-button-size);
+  width: var(--control-height);
   padding-inline: 0;
   justify-content: center;
 }
@@ -878,6 +880,16 @@ textarea.composer-input {
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
+}
+/* Room at both ends for a finger's ground round + and Send, which stay where they are (globals.css, WEB-E2E-381). */
+@media (pointer: coarse) {
+  .composer-row {
+    --touch-room: calc(
+      (var(--row-height-touch) - var(--composer-button-size)) / 2
+    );
+    margin-inline: calc(-1 * var(--touch-room));
+    padding-inline: var(--touch-room);
+  }
 }
 /* As tall as the round buttons, its one line at their middle; taller as the text grows. */
 .composer-row > .field {
@@ -1253,7 +1265,7 @@ button.waiting-edit:hover {
 /* A picker gives way down to its chevron; its name truncates first and it clips rather than overlap (WEB-U-029). */
 .conversation-pickers .menu-picker {
   flex: 0 1 auto;
-  min-width: var(--composer-button-size);
+  min-width: var(--control-height);
 }
 .conversation-pickers .picker-button {
   width: 100%;
@@ -1803,12 +1815,14 @@ button.waiting-edit:hover {
 .turn-footer:has(.turn-ended) > button {
   flex: none;
 }
-/* On a phone the end has a line of its own, above the summary, with no dot. */
-@media (max-width: 640px) {
+/* In a narrow column (a phone, or beside a wide Files panel) the end has a line of its own, above the summary, with no
+   dot: on one line there, the summary's words would break (WEB-E2E-383). With no summary, what can
+   be pressed stays beside it. */
+@container transcript (max-width: 480px) {
   .turn-footer:has(.turn-ended) {
     flex-wrap: wrap;
   }
-  .turn-footer .turn-ended {
+  .turn-footer .turn-ended:has(+ .turn-summary) {
     flex-basis: 100%;
   }
   .turn-footer .turn-ended + .turn-summary::before {

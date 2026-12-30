@@ -264,7 +264,6 @@ def main():
     require(os.environ.get("TQA_DOCKER_TESTS") == "1", "Docker tests require TQA_DOCKER_TESTS=1")
     require(not run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.service=gateway"]).stdout.strip(),
             "use a dedicated engine without an installation")
-    fixture.IMAGES["fake-model"] = "TQA_FAKE_MODEL_IMAGE"
     for variable in fixture.IMAGES.values():
         for key in (variable, "TQA_NEW_" + variable[4:]):
             require(fixture.image_id(os.environ[key]), "missing image for " + key)

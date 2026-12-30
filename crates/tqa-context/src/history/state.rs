@@ -1,6 +1,8 @@
 //! In-memory state derived exclusively from the supplied history.
 use crate::{CallRecord, Message, ReasoningStateRecord};
-use tqa_types::{CompactionSummary, FallbackProblem, RunId, Seq, ToolCallId};
+use tqa_types::{
+    CompactionSummary, FallbackProblem, LeftOutPart, RunFailure, RunId, Seq, ToolCallId,
+};
 
 pub(crate) enum Entry {
     User(Message),
@@ -50,13 +52,28 @@ pub(crate) struct Call {
     /// The result's status was not `ok`.
     pub(crate) failed: bool,
 }
-/// The latest applied compaction: entries starting at or before `through` are replaced,
+/// A run, from the message it answers to its end.
+pub(crate) struct Run {
+    pub(crate) id: RunId,
+    pub(crate) started: Seq,
+    pub(crate) begin: Seq,
+    pub(crate) end: Option<Seq>,
+    pub(crate) failure: Option<RunFailure>,
+}
+/// An applied compaction: entries starting at or before `through` are replaced,
 /// except the pinned first and current user messages.
+#[derive(Clone)]
 pub(crate) struct Compacted {
+    /// The summary's own event.
+    pub(crate) seq: Seq,
     pub(crate) through: Seq,
     pub(crate) summary: CompactionSummary,
     /// The entry index of the latest user message at the compaction event.
     pub(crate) current_user: Option<usize>,
+    /// It filed the long first message whole (CORE-E-047).
+    pub(crate) first_message_filed: bool,
+    /// What was left out when it was made.
+    pub(crate) left_out: Vec<LeftOutPart>,
 }
 impl Step {
     pub(crate) fn dangling(&self) -> Vec<ToolCallId> {

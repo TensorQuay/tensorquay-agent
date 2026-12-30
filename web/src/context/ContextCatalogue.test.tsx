@@ -17,12 +17,13 @@ describe("WEB-U-046 the context copy catalogue", () => {
       expect.arrayContaining(["context.skills", "context.reasonShadowed"]),
     );
     expect(Object.keys(core.messages)).toEqual(
-      expect.arrayContaining(["context.loading"]),
+      // Its name is an entry of the task's menu too (WEB-U-902).
+      expect.arrayContaining(["context.loading", "files.read"]),
     );
     // TEST: WEB-U-178
-    // The tab's label travels with the files panel's tabs, which load with the panel and register its copy (WEB-U-178).
+    // The tabs' labels travel with the files panel, which loads when wanted and registers its copy (WEB-U-178).
     expect(Object.keys(changes.messages)).toEqual(
-      expect.arrayContaining(["files.tabContext"]),
+      expect.arrayContaining(["files.tabFiles", "files.tabChanges"]),
     );
   });
 

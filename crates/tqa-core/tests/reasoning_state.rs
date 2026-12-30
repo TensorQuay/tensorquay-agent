@@ -33,6 +33,7 @@ fn stateful(states: &[String], call: &str) -> ProviderReply {
 }
 fn turn(text: &str) -> UserTurn {
     UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -213,6 +214,7 @@ fn rate_limited() -> ProviderReply {
         result: Err(LlmError::RateLimited {
             retry_after: Some(Duration::from_secs(90)),
             message: None,
+            code: None,
         }),
     }
 }

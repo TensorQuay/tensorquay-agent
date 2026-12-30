@@ -115,6 +115,8 @@ function queued(
   if (reason === "own_sandbox") return t("run.starting");
   // Places may be free: the person's own tasks fill their limit (WEB-U-795). No place in line, since none is ahead.
   if (reason === "own_limit") return t("run.ownLimit");
+  // Its environment is being built for microVMs, after an upgrade say: the message goes by itself (WEB-U-912).
+  if (reason === "environment_build") return t("run.preparing");
   // Desktop waiters have their own place in line (the gateway's desktop_positions), said as the slot's is.
   if (reason === "desktop_sessions")
     return queue && queue.ahead > 0
@@ -131,8 +133,8 @@ function queued(
  * it was the memory is a guess, and a message may well bring it back.
  */
 const advised = ({ actionFailure }: Transcript) =>
-  actionFailure?.code === "start_memory" ||
-  actionFailure?.code === "start_history";
+  Boolean(actionFailure?.code.startsWith("start_")) &&
+  actionFailure?.code !== "start_killed";
 
 /** How often the environment stopped and when it restarts, counting down on the reader's clock (WEB-U-068). */
 function recovered(
@@ -262,8 +264,13 @@ export function runPresentation(
     const reason: string = queue?.reason ?? "slot";
     // The waits are sentences, and the header shows one word for each (WEB-U-155, WEB-U-393), the whole in its tooltip
     // and read. The message box says the workspace's and the desktop's; a slot's, with its place in the queue, stands
-    // on the page (WEB-U-638: a phone's header cut it, and nothing else told it), as does the person's own limit.
-    if (reason === "slot" || reason === "own_limit")
+    // on the page (WEB-U-638: a phone's header cut it, and nothing else told it), as do the person's own limit and a
+    // build of the environment.
+    if (
+      reason === "slot" ||
+      reason === "own_limit" ||
+      reason === "environment_build"
+    )
       return {
         ...waiting,
         short: t("run.waitingShort"),

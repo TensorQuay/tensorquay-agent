@@ -14,6 +14,7 @@ import "../transcript/failure-table";
 import "../protocol/generated/validators.accounts";
 import "../protocol/generated/validators.error";
 import "../protocol/generated/validators.file-pages";
+import "../protocol/generated/validators.egress-refusals";
 import "../protocol/generated/validators.key-uses";
 import "../protocol/generated/validators.models";
 import "../protocol/generated/validators.queued-messages";

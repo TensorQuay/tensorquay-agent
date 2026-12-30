@@ -11,7 +11,10 @@ pub mod atspi_wire;
 #[cfg(test)]
 mod atspi_wire_tests;
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
+use tokio::sync::OnceCell;
 
 use super::{
     driver::{DriverError, RawElement},
@@ -44,6 +47,10 @@ pub struct Window {
     pub title: String,
     /// Its nodes, walked within the tree's bounds.
     pub nodes: Vec<Node>,
+    /// Where its tree says the window itself is (x, y, width, height). GTK4 answers (0, 0) wherever it stands.
+    pub place: Option<(i32, i32, i32, i32)>,
+    /// Some of its nodes weren't read: the tree's bounds cut them, or one didn't answer.
+    pub partial: bool,
 }
 
 /// The accessibility tree of the session.
@@ -51,6 +58,10 @@ pub struct Window {
 pub trait A11y: Send + Sync {
     /// The active window of the application whose process is `pid`, or `None` when it exposes none.
     async fn window(&self, pid: u32) -> Result<Option<Window>, DriverError>;
+    /// Whether there is an accessibility bus to ask at all; a tree without one tries once more to reach it.
+    async fn reachable(&self) -> bool {
+        true
+    }
     /// Performs the element's first action whose name is in `names`; `false` when it has none of them.
     async fn act(&self, handle: &str, names: &[&str]) -> Result<bool, DriverError>;
     /// Sets the element's whole text; `false` when it isn't editable.
@@ -61,14 +72,74 @@ pub trait A11y: Send + Sync {
     async fn extents(&self, handle: &str) -> Result<Option<(i32, i32, i32, i32)>, DriverError>;
 }
 
-/// The tree when the accessibility bus couldn't be reached at the session's start: every call answers that, so the tool
-/// reports `display_unavailable` for another application while the browser path still works.
+/// The tree when the accessibility bus couldn't be reached: every call answers that, so the tool reports
+/// `display_unavailable` for another application while the browser path still works.
 pub struct Unreachable;
+
+/// Reaches for the accessibility bus.
+#[async_trait]
+pub trait Reach: Send + Sync {
+    /// Its tree, or why there is none.
+    async fn reach(&self) -> Result<Arc<dyn A11y>, DriverError>;
+}
+
+/// The tree of a session whose accessibility bus wasn't there at its start: as [`Unreachable`], until
+/// [`A11y::reachable`] finds the bus.
+pub struct Late {
+    reach: Box<dyn Reach>,
+    found: OnceCell<Arc<dyn A11y>>,
+}
+
+impl Late {
+    /// Without a bus until `reach` finds it.
+    #[must_use]
+    pub fn new(reach: Box<dyn Reach>) -> Self {
+        Self {
+            reach,
+            found: OnceCell::new(),
+        }
+    }
+
+    fn tree(&self) -> &dyn A11y {
+        self.found.get().map_or(&Unreachable, AsRef::as_ref)
+    }
+}
+
+#[async_trait]
+impl A11y for Late {
+    async fn window(&self, pid: u32) -> Result<Option<Window>, DriverError> {
+        self.tree().window(pid).await
+    }
+    async fn reachable(&self) -> bool {
+        match self.found.get_or_try_init(|| self.reach.reach()).await {
+            Ok(tree) => tree.reachable().await,
+            Err(error) => {
+                tracing::warn!(reason = %error, "desktop: the accessibility bus still isn't answering");
+                false
+            }
+        }
+    }
+    async fn act(&self, handle: &str, names: &[&str]) -> Result<bool, DriverError> {
+        self.tree().act(handle, names).await
+    }
+    async fn set_text(&self, handle: &str, text: &str) -> Result<bool, DriverError> {
+        self.tree().set_text(handle, text).await
+    }
+    async fn focus(&self, handle: &str) -> Result<bool, DriverError> {
+        self.tree().focus(handle).await
+    }
+    async fn extents(&self, handle: &str) -> Result<Option<(i32, i32, i32, i32)>, DriverError> {
+        self.tree().extents(handle).await
+    }
+}
 
 #[async_trait]
 impl A11y for Unreachable {
     async fn window(&self, _: u32) -> Result<Option<Window>, DriverError> {
         Err(unreachable())
+    }
+    async fn reachable(&self) -> bool {
+        false
     }
     async fn act(&self, _: &str, _: &[&str]) -> Result<bool, DriverError> {
         Err(unreachable())

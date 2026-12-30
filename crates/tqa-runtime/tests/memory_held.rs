@@ -67,7 +67,28 @@ enum Shape {
     ResultsWithoutFile,
     /// Reasoning states that a summary replaced.
     States,
+    /// The same results in many runs, as in a task that watches for days: only the last ones are kept (RT-I-120).
+    Runs,
+    /// And without the history file, which is then made from the gateway's journal.
+    RunsWithoutFile,
+    /// The same runs, and the person goes on from the third message: all behind it is left out.
+    BackFar,
+    /// All behind the third message was left out, and is brought back.
+    BroughtBack,
 }
+impl Shape {
+    const fn without_file(self) -> bool {
+        matches!(self, Self::ResultsWithoutFile | Self::RunsWithoutFile)
+    }
+    const fn runs(self) -> bool {
+        matches!(
+            self,
+            Self::Runs | Self::RunsWithoutFile | Self::BackFar | Self::BroughtBack
+        )
+    }
+}
+/// The steps of each run of [`Shape::Runs`].
+const RUN: usize = 64;
 
 /// A task of one ended run whose journal has `amount` bytes of `shape`; what the model is shown of it is small.
 fn journal(shape: Shape, amount: usize) -> Fallible<Vec<ServerFrame>> {
@@ -85,8 +106,19 @@ fn journal(shape: Shape, amount: usize) -> Fallible<Vec<ServerFrame>> {
     for step in 1..=steps {
         let call = format!("c-{step}");
         let text = "r".repeat(if step <= long { TEXT } else { 16 });
+        let index = step;
+        let step = if shape.runs() {
+            (step - 1) % RUN + 1
+        } else {
+            step
+        };
+        if step == 1 && index > 1 {
+            events.push(json!({"type": "run.completed"}));
+            events.push(json!({"type": "message.user", "text": "go on", "attachments": []}));
+            events.push(json!({"type": "run.started"}));
+        }
         events.push(json!({"type": "step.started", "step": step, "attempt": 1}));
-        if matches!(shape, Shape::States) && step <= long {
+        if matches!(shape, Shape::States) && index <= long {
             let item = json!({"type": "reasoning", "encrypted_content": text}).to_string();
             events.push(json!({"type": "reasoning.state", "protocol": "openai_chat", "route": "local", "model": "fake-model",
                 "bytes": item.len(), "item": item}));
@@ -101,7 +133,8 @@ fn journal(shape: Shape, amount: usize) -> Fallible<Vec<ServerFrame>> {
             events
                 .push(json!({"type": "tool.end", "call_id": call, "status": "ok", "exit_code": 0}));
         }
-        let result = if matches!(shape, Shape::Results | Shape::ResultsWithoutFile) {
+        let result = if shape.runs() || matches!(shape, Shape::Results | Shape::ResultsWithoutFile)
+        {
             text
         } else {
             "done".into()
@@ -112,18 +145,25 @@ fn journal(shape: Shape, amount: usize) -> Fallible<Vec<ServerFrame>> {
         events.push(json!({"type": "step.completed", "step": step, "duration_ms": 0}));
         ends.push(events.len());
         // A summary now and then, as in a task that goes on for days; it keeps the last six steps.
-        if step % 32 == 0 || step == steps {
-            events.push(json!({"type": "compaction", "through_seq": ends[step - 7], "source": "model", "version": 1,
+        if index % 32 == 0 || index == steps {
+            events.push(json!({"type": "compaction", "through_seq": ends[index - 7], "source": "model", "version": 1,
                 "summary": {"goal": "begin", "done": [], "pending": [], "decisions": [], "key_paths": [], "open_errors": []}}));
         }
     }
     events.push(json!({"type": "run.completed", "run_id": "r-1"}));
-    let mut step = Value::Null;
-    let frames = events.into_iter().enumerate().map(|(index, event)| {
+    let (mut step, mut last) = (Value::Null, String::new());
+    let frames = events.into_iter().enumerate().map(|(index, mut event)| {
+        // A run has its message's number in its name.
+        if event["type"] == "message.user" {
+            (step, last) = (Value::Null, format!("r-{}", index + 1));
+        } else if matches!(event["type"].as_str(), Some("run.started" | "run.completed")) {
+            event["run_id"] = json!(last);
+        }
         if event["type"] == "step.started" {
             step = event["step"].clone();
         }
-        let run = if index == 0 { Value::Null } else { json!("r-1") };
+        let person = event["type"] == "message.user";
+        let run = if person { Value::Null } else { json!(last) };
         let frame = json!({"type": "event", "seq": index + 1, "run_id": run, "step": step, "ts": "2002-01-01T00:00:00Z", "event": event});
         Ok(ServerFrame::parse(&serde_json::to_vec(&frame)?)?)
     });
@@ -154,8 +194,22 @@ fn answers(frames: &[ServerFrame]) -> usize {
     ends.count()
 }
 
-/// Starts the runtime against `f`, sends one message and waits until `ends` runs have ended; then the runtime's memory.
-async fn measured(f: Fixture, ends: usize) -> Fallible<(usize, usize)> {
+/// The part of `journal` from its third message to its end.
+fn behind_the_third(journal: &[ServerFrame]) -> Fallible<Value> {
+    let mut messages = journal.iter().filter_map(|frame| match frame {
+        ServerFrame::Event {
+            seq,
+            event: Event::MessageUser { .. },
+            ..
+        } => Some(*seq),
+        _ => None,
+    });
+    Ok(json!([{"from": messages.nth(2).ok_or("no third message")?, "through": journal.len()}]))
+}
+
+/// Starts the runtime against `f`, sends one message, with a choice of what is left out when there is one, and waits until
+/// `ends` runs have ended; then the runtime's memory.
+async fn measured(f: Fixture, ends: usize, left_out: Option<Value>) -> Fallible<(usize, usize)> {
     f.gateway.set_bound(true);
     let mut runtime = tokio::process::Command::new(std::env::current_exe()?)
         .args(["--exact", "the_runtime_itself", "--ignored", "--nocapture"])
@@ -167,7 +221,11 @@ async fn measured(f: Fixture, ends: usize) -> Fallible<(usize, usize)> {
         .spawn()?;
     let process = runtime.id().ok_or("no process")?;
     f.gateway.wait_for_registrations(1).await?;
-    f.gateway.send(user()).await?;
+    let mut message = serde_json::to_value(user())?;
+    if let Some(parts) = left_out {
+        message["left_out"] = parts;
+    }
+    f.gateway.send_text(message.to_string()).await?;
     // The person's message waits behind the load.
     let answered = async {
         while answers(&f.gateway.stored()) < ends {
@@ -203,10 +261,21 @@ fn roomy() -> Fallible<ClientFrame> {
 
 /// The memory of a runtime that loaded `amount` bytes of history and answered a message.
 async fn taken(shape: Shape, amount: usize) -> Fallible<(usize, usize)> {
-    let journal = journal(shape, amount)?;
+    let mut journal = journal(shape, amount)?;
     let through = tqa_context::summarised_through(&journal).ok_or("no summary")?;
+    let ends = answers(&journal) + 1;
+    let left_out = match shape {
+        Shape::BackFar => Some(behind_the_third(&journal)?),
+        Shape::BroughtBack => {
+            let event = json!({"type": "history.left_out", "parts": behind_the_third(&journal)?});
+            let choice = json!({"type": "event", "seq": journal.len() + 1, "run_id": null, "step": null, "ts": "2002-01-01T00:00:00Z", "event": event});
+            journal.push(ServerFrame::parse(&serde_json::to_vec(&choice)?)?);
+            Some(json!([]))
+        }
+        _ => None,
+    };
     let f = Fixture::with_history(vec![answer()], journal).await?;
-    if !matches!(shape, Shape::ResultsWithoutFile) {
+    if !shape.without_file() {
         let place = f.directory.path().join("workspace/.tqa/conversation");
         std::fs::create_dir_all(&place)?;
         let text =
@@ -214,7 +283,7 @@ async fn taken(shape: Shape, amount: usize) -> Fallible<(usize, usize)> {
         std::fs::write(place.join("history.md"), text)?;
     }
     f.gateway.set_session(roomy()?)?;
-    measured(f, 2).await
+    measured(f, ends, left_out).await
 }
 
 /// What a command prints in each step of [`in_a_run`].
@@ -235,7 +304,7 @@ async fn in_a_run(steps: usize) -> Fallible<(usize, usize)> {
     scripts.push(answer());
     let f = Fixture::new(scripts).await?;
     f.gateway.set_session(roomy()?)?;
-    measured(f, 1).await
+    measured(f, 1, None).await
 }
 
 /// Bytes of memory for each byte of history: at rest, and at the peak. In hundredths.
@@ -284,6 +353,35 @@ async fn rt_i_116_the_rest_stands_in_memory_once() -> TestResult {
 async fn rt_i_116_also_when_the_history_file_is_made_anew() -> TestResult {
     let (_, peak) = for_each_byte(Shape::ResultsWithoutFile).await?;
     assert!(peak <= 400, "{peak} hundredths");
+    Ok(())
+}
+
+// TEST: RT-I-120
+/// A task of many runs keeps its last ones: five times the history takes next to nothing more, at the peak of its load too.
+#[tokio::test]
+async fn rt_i_120_a_task_of_many_runs_takes_no_more_memory() -> TestResult {
+    let (_, peak) = for_each_byte(Shape::Runs).await?;
+    assert!(peak <= 20, "{peak} hundredths");
+    Ok(())
+}
+
+// TEST: RT-I-120
+#[tokio::test]
+async fn rt_i_120_nor_when_its_history_file_is_made_from_the_gateway() -> TestResult {
+    let (_, peak) = for_each_byte(Shape::RunsWithoutFile).await?;
+    assert!(peak <= 60, "{peak} hundredths");
+    Ok(())
+}
+
+// TEST: RT-I-120
+/// Going back to the third message of a long task, and bringing all of it back: the journal is read again for both, and no more of
+/// it stands in memory. The history file is made anew with it, as it is another one.
+#[tokio::test]
+async fn rt_i_120_nor_when_the_person_goes_far_back_or_brings_it_all_back() -> TestResult {
+    for shape in [Shape::BackFar, Shape::BroughtBack] {
+        let (_, peak) = for_each_byte(shape).await?;
+        assert!(peak <= 60, "{shape:?}: {peak} hundredths");
+    }
     Ok(())
 }
 

@@ -167,9 +167,7 @@ describe("SEC-001 denied fetch activity line", () => {
           target: { host, port },
         }),
       ),
-    ).toBe(
-      `Blocked network access to ${shown}: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.`,
-    );
+    ).toBe(`The agent couldn't reach ${shown}.`);
   });
   // WEB-U-126: the card is keyed on tool.end's failure, never on the result's words, so they can change freely.
   it("WEB-U-126 reads a denial from the failure, never from the result's words", () => {
@@ -187,7 +185,7 @@ describe("SEC-001 denied fetch activity line", () => {
           target: { host: "example.invalid", port: 443 },
         }),
       ),
-    ).toContain("Blocked network access to example.invalid:443");
+    ).toContain("The agent couldn't reach example.invalid:443.");
     // Another failure, or a denial without a destination, reads as a failed read.
     expect(toolSummary(fetchUrl("error", plain, { code: "timeout" }))).toBe(
       "Couldn't read example.invalid/private",

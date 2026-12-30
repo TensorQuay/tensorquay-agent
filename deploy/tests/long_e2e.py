@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "tools")
 
 import compose  # noqa: E402
 import context_check  # noqa: E402
+import long_back  # noqa: E402
 import long_media  # noqa: E402
 import long_stories  # noqa: E402
 import long_team  # noqa: E402
@@ -41,7 +42,7 @@ from soak_audit import require  # noqa: E402
 import soak_mix  # noqa: E402
 from soak_stack import DEMO_COMPOSE, POOL_SANDBOXES, Stack, cleanup_actions  # noqa: E402
 
-STORIES = {**long_stories.STORIES, **long_team.STORIES, **long_media.STORIES}
+STORIES = {**long_stories.STORIES, **long_team.STORIES, **long_media.STORIES, **long_back.STORIES}
 PROTOCOLS = {"chat": "openai_chat", "responses": "openai_responses", "messages": "anthropic_messages",
              # Calls written as text, for a model without tool calls of its own.
              "text": "openai_chat",
@@ -348,7 +349,7 @@ def play(stack, name, story, output):
     requests = context_check.load_requests((stack.records / f"{name}.jsonl").read_text())
     report = context_check.check(requests, frames, history, story.window, story.max_output, story.summaries,
                                  stack.since.get(name, 1))
-    report.findings = [finding for finding in report.findings if finding.what not in story.planted]
+    report.findings = [finding for finding in report.findings if finding.what not in story.planted and not story.own_judge]
     report.findings += [context_check.Finding("story", "P0", None, what)
                         for what in once(stack.sent.get(conversation, []), frames)]
     if os.environ.get("TQA_LONG_PAGE"):

@@ -136,9 +136,11 @@ impl AtspiTree {
     /// The window's nodes in reading order, depth first, within [`MAX_NODES`] and [`MAX_DEPTH`], skipping subtrees
     /// that aren't showing. What's under `LibreOffice`'s root pane moves down to where it is drawn, and its hidden menu
     /// bar is left out ([`dock_step`]); a thumbnail view's items move up to where it draws them
-    /// ([`thumbnail_offset`]); the shifts are kept for the elements' extents read later.
-    async fn walk(&self, name: &str, path: &str) -> Result<Vec<Node>, DriverError> {
+    /// ([`thumbnail_offset`]); the shifts are kept for the elements' extents read later. The second answer is whether
+    /// a node was left unread, by those bounds or because it didn't answer.
+    async fn walk(&self, name: &str, path: &str) -> Result<(Vec<Node>, bool), DriverError> {
         let mut nodes = Vec::new();
+        let mut partial = false;
         let mut shifts = HashMap::new();
         // Each node's role, parent and place, and each listed node's parent: for the thumbnail views after the walk.
         let mut seen: HashMap<String, Seen> = HashMap::new();
@@ -161,18 +163,18 @@ impl AtspiTree {
         {
             visited += 1;
             if visited > MAX_NODES {
+                partial = true;
                 break;
             }
-            let Ok(proxy) = self.proxy::<AccessibleProxy<'_>>(&name, &path).await else {
-                continue;
-            };
-            let Ok(words) = proxy.get_state().await else {
+            let Ok((proxy, words)) = self.state(&name, &path).await else {
+                partial = true;
                 continue;
             };
             if depth > 0 && !has(&words, "showing") {
                 continue;
             }
             let role = proxy.get_role_name().await.unwrap_or_default();
+            partial |= role.is_empty() || depth >= MAX_DEPTH;
             let handle = format!("{name}{path}");
             let root_pane = role == "root pane";
             // Only where a root pane may shift its nodes does the walk need every node's place.
@@ -204,7 +206,9 @@ impl AtspiTree {
                 parents.push(parent);
             }
             if depth < MAX_DEPTH {
-                let children = proxy.get_children().await.unwrap_or_default();
+                let children = proxy.get_children().await;
+                partial |= children.is_err();
+                let children = children.unwrap_or_default();
                 push_children(&mut pending, &children, depth + 1, &handle, inside);
             }
         }
@@ -214,7 +218,7 @@ impl AtspiTree {
             .shifts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = shifts;
-        Ok(nodes)
+        Ok((nodes, partial))
     }
 
     /// Moves each thumbnail view's items (`list item`s in a `list` under a `viewport` under a `scroll pane`) to where
@@ -296,6 +300,17 @@ impl AtspiTree {
         }
     }
 
+    /// A node with its states.
+    async fn state(
+        &self,
+        name: &str,
+        path: &str,
+    ) -> Result<(AccessibleProxy<'static>, Vec<u32>), DriverError> {
+        let proxy: AccessibleProxy<'static> = self.proxy(name, path).await?;
+        let words = proxy.get_state().await.map_err(unavailable)?;
+        Ok((proxy, words))
+    }
+
     async fn node(
         &self,
         proxy: &AccessibleProxy<'_>,
@@ -364,11 +379,14 @@ impl A11y for AtspiTree {
             };
             let frame: AccessibleProxy<'_> = self.proxy(&window_name, &window_path).await?;
             let title = frame.name().await.unwrap_or_default();
-            let nodes = self.walk(&window_name, &window_path).await?;
+            let (nodes, partial) = self.walk(&window_name, &window_path).await?;
+            let handle = format!("{window_name}{window_path}");
             return Ok(Some(Window {
-                handle: format!("{window_name}{window_path}"),
+                place: self.reported_extents(&handle).await.ok().flatten(),
+                handle,
                 title,
                 nodes,
+                partial,
             }));
         }
         Ok(None)

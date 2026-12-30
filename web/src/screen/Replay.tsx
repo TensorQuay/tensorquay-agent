@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
+import { screenshotBlob } from "../api/file-bytes";
 import { pathFor } from "../api/operations";
 import { useT } from "../i18n/I18nProvider";
 import type { CaptureView } from "../transcript/types";
@@ -72,8 +73,7 @@ export function Replay({
   useEffect(() => {
     if (!aheadId) return;
     const controller = new AbortController();
-    void api
-      .screenshotBlob(conversationId, aheadId, controller.signal)
+    void screenshotBlob(api, conversationId, aheadId, controller.signal)
       .then((blob) => {
         const url = URL.createObjectURL(blob);
         setHeld((previous) => {

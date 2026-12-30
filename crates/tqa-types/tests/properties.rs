@@ -86,13 +86,18 @@ fn events() -> impl Strategy<Value = Event> {
                 },
                 8 => usage(flag, tokens),
                 9 => Event::RunCompleted { run_id },
-                10 => Event::RunCancelled { run_id },
+                10 => Event::RunCancelled {
+                    run_id,
+                    cause: None,
+                },
                 11 => Event::RunFailed {
                     run_id,
                     reason: text,
                     code: ErrorCode::Budget,
                     provider_message: None,
                     too_long: None,
+                    provider_code: None,
+                    failure: None,
                 },
                 12 => Event::RunResumed {
                     run_id,
@@ -159,6 +164,7 @@ fn clients() -> impl Strategy<Value = ClientFrame> {
                     text,
                     attachments,
                     host_keys: Vec::new(),
+                    left_out: None,
                 },
                 _ => ClientFrame::RunCancel { run_id },
             },

@@ -63,7 +63,7 @@ pub(crate) async fn held(
 pub(crate) async fn block(
     connection: &mut PgConnection,
     conversation: Uuid,
-    caps: Caps,
+    caps: Caps<'_>,
 ) -> Result<Option<Block>, GatewayError> {
     let workspace = sqlx::query_scalar!(
         "SELECT workspace_id FROM conversations WHERE id=$1",
@@ -120,7 +120,7 @@ fn holder_screen_held(holder: Uuid) -> bool {
 async fn may_hand_over(
     connection: &mut PgConnection,
     held: &Held,
-    (waiter, taken): (Option<(Uuid, Caps)>, std::time::Duration),
+    (waiter, taken): (Option<(Uuid, Caps<'_>)>, std::time::Duration),
 ) -> Result<bool, GatewayError> {
     if held.expired {
         return Ok(true);
@@ -240,30 +240,35 @@ pub(crate) async fn retirable(
 /// The caps a waiter must fit under to be one, from the limits in force: the per-user cap and the Desktop cap
 /// (`desktop.max_sessions`).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Caps {
+pub(crate) struct Caps<'a> {
     pub(crate) per_user: i64,
     pub(crate) desktops: i64,
     /// How long a turn its runtime took counts as in flight with no run started (`turn_in_flight`).
     pub(crate) taken: std::time::Duration,
+    /// The images whose microVM file systems are being built: a task that needs one can't start (GW-I-747).
+    pub(crate) building: &'a [String],
 }
 
-impl Caps {
+impl<'a> Caps<'a> {
     /// The caps of `limits`; a taken turn is in flight for 3 x `io_timeout`, the bound after which `reclaim` takes a
     /// turn no run confirmed as never taken.
     pub(crate) fn of(
         limits: &crate::settings::limits::Limits,
         io_timeout: std::time::Duration,
+        building: &'a [String],
     ) -> Self {
         Self {
             per_user: i64::from(limits.per_user),
             desktops: i64::from(limits.desktop_max_sessions),
             taken: io_timeout * 3,
+            building,
         }
     }
 }
 
 /// Whether `waiter` could start a sandbox now if `holder`'s were gone (handing over frees it): its owner is under the
-/// per-user cap, and, if its environment declares `desktop`, the live Desktops are under `desktop.max_sessions`. The
+/// per-user cap, its environment's microVM file system isn't being built (GW-I-747), and, if that environment declares
+/// `desktop`, the live Desktops are under `desktop.max_sessions`. The
 /// one rule for "a waiter" in the hand-over (`may_hand_over`), a holder's yield (`yields_to_waiter`) and a start's
 /// turn order (`behind_older_waiter`, admission's `behind`): a Desktop waiter that can't start isn't one, or the
 /// workspace would sit empty while it waits for a Desktop (gap C, GW-U-172).
@@ -274,7 +279,7 @@ pub(crate) async fn admits_waiter(
     connection: &mut PgConnection,
     waiter: Uuid,
     holder: Option<Uuid>,
-    caps: Caps,
+    caps: Caps<'_>,
 ) -> Result<bool, GatewayError> {
     Ok(sqlx::query_scalar!(
         "SELECT (SELECT count(*) FROM sandbox_instances s JOIN conversations c ON c.id = s.conversation_id \
@@ -283,11 +288,16 @@ pub(crate) async fn admits_waiter(
               WHERE c.id = $1 AND 'desktop' = ANY(t.capabilities)) \
               OR (SELECT count(*) FROM sandbox_instances s JOIN conversations c ON c.id = s.conversation_id \
                   JOIN templates t ON t.name = c.template \
-                  WHERE 'desktop' = ANY(t.capabilities) AND s.conversation_id IS DISTINCT FROM $2) < $4) AS \"admits!\"",
+                  WHERE 'desktop' = ANY(t.capabilities) AND s.conversation_id IS DISTINCT FROM $2) < $4) \
+         AND NOT EXISTS(SELECT 1 FROM conversations c LEFT JOIN templates t ON t.name = c.template AND t.enabled \
+              AND (t.check_state <> 'refused' OR t.check_reason LIKE 'rootfs_%') \
+              WHERE c.id = $1 AND c.backend = 'firecracker' AND (c.template_digest = ANY($5) OR t.image = ANY($5))) \
+         AS \"admits!\"",
         waiter,
         holder,
         caps.per_user,
-        caps.desktops
+        caps.desktops,
+        caps.building
     )
     .fetch_one(&mut *connection)
     .await?)
@@ -298,7 +308,7 @@ async fn any_admitted(
     connection: &mut PgConnection,
     candidates: Vec<Uuid>,
     holder: Option<Uuid>,
-    caps: Caps,
+    caps: Caps<'_>,
 ) -> Result<bool, GatewayError> {
     for candidate in candidates {
         if admits_waiter(&mut *connection, candidate, holder, caps).await? {
@@ -320,7 +330,7 @@ pub(crate) async fn yields_to_waiter(
     connection: &mut PgConnection,
     holder: Uuid,
     route: &str,
-    caps: Caps,
+    caps: Caps<'_>,
 ) -> Result<bool, GatewayError> {
     let candidates = sqlx::query_scalar!(
         "SELECT DISTINCT o.id FROM conversations o JOIN idempotency w ON w.conversation_id=o.id \
@@ -351,7 +361,7 @@ pub(crate) async fn yields_to_waiter(
 pub(crate) async fn behind_older_waiter(
     connection: &mut PgConnection,
     conversation: Uuid,
-    caps: Caps,
+    caps: Caps<'_>,
 ) -> Result<bool, GatewayError> {
     let candidates = sqlx::query_scalar!(
         "SELECT DISTINCT o.id FROM conversations o JOIN idempotency w ON w.conversation_id=o.id \

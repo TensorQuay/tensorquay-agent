@@ -43,10 +43,12 @@ vi.mock("./use-actions", async (real) => {
   };
 });
 const ME = "0195d8c0-0000-7000-8000-0000000000a1";
+const role = vi.hoisted(() => ({ now: "member" }));
 vi.mock("../auth/use-session", () => ({
   useSession: () => ({
     data: {
       id: ME,
+      role: role.now,
       limits: { upload_bytes: 1024 },
       features: { agent_teams: false },
     },
@@ -168,6 +170,7 @@ function onlyOnItsCard(text: string, at = 0, of = 1) {
 
 beforeEach(() => {
   now = emptyTranscript();
+  role.now = "member";
   list = [];
   away = false;
   answers = ["taken"];
@@ -524,6 +527,81 @@ describe("WEB-U-637 a message whose environment didn't start stands in one place
     expect(again(0)).toBeNull();
     expect(again(1)).not.toBeNull();
   });
+
+  // WEB-U-822: whoever can help is named, an administrator reads their own step, and the cause itself only they see.
+  it.each([
+    [
+      "image",
+      "member",
+      "Not sent. Something is wrong with this environment. Choose another one, or ask an administrator to look at it.",
+    ],
+    [
+      "image",
+      "admin",
+      "Not sent. Something is wrong with this environment. Choose another one, or look at it in Settings › Administration › Environments.",
+    ],
+    [
+      "host",
+      "member",
+      "Not sent. It isn't your message: an administrator has to look at the server. Send it again once they have.",
+    ],
+    [
+      "host",
+      "admin",
+      "Not sent. It isn't the message. Look in the gateway's log for the reason, then send it again.",
+    ],
+    [
+      "slow",
+      "member",
+      "Not sent. Starting took too long. Send the message again; if it happens again, ask an administrator.",
+    ],
+    [
+      "slow",
+      "admin",
+      "Not sent. Starting took too long. Send the message again; if it happens again, look in the gateway's log for the reason.",
+    ],
+  ] as const)(
+    "says who can help when the cause is %s, to a %s",
+    async (cause, who, words) => {
+      role.now = who;
+      const why = (): Partial<Transcript> =>
+        apply(
+          { ...now, sandbox: "failed" },
+          {
+            type: "error",
+            code: "sandbox_failed",
+            cause,
+            message: "Private diagnostic",
+            retryable: true,
+          },
+        );
+      const stream = page();
+      await settle();
+      // Nobody on this page sent it: only the header says so.
+      await stream(why());
+      expect(screen.getByText(words.slice("Not sent. ".length))).toBeVisible();
+      await send(TEXT);
+      // The failure comes before the list: its own message says so, and its words don't go back into the box.
+      await stream(why());
+      expect(cards()).toHaveLength(1);
+      expect(cards()[0]).toHaveTextContent(words);
+      expect(box()).toHaveValue("");
+      list = [record("7", TEXT, { cause })];
+      await stream({ heldVersion: now.heldVersion + 1 });
+      expect(cards()).toHaveLength(1);
+      expect(cards()[0]).toHaveTextContent(words);
+      expect(cards()[0]!.textContent.includes(`Cause: ${cause}`)).toBe(
+        who === "admin",
+      );
+      expect(
+        within(cards()[0]!).getByRole("button", { name: "Send again" }),
+      ).toBeEnabled();
+      expect(box()).toHaveValue("");
+      // The header and the card, in the same words (WEB-U-638).
+      const told = screen.queryAllByText(/It isn't|is wrong|took too/);
+      expect(told.map((place) => place.textContent)).toEqual([words, words]);
+    },
+  );
 
   it("goes back to the bar once a later run has started, and only there", async () => {
     list = [record("7", TEXT)];

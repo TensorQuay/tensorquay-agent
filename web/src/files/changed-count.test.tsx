@@ -176,7 +176,7 @@ describe("WEB-U-024 files changed in the turn summary", () => {
     // The footer's own words: its details' copy for screen readers names the files too (WEB-U-461).
     expect(await screen.findByText(/^2 files changed$/)).toBeVisible();
     expect(fetch.mock.calls[0]?.[0]).toBe(
-      `/api/v1/conversations/${conversationId}/runs/${runId}/changes`,
+      `/api/v1/conversations/${conversationId}/runs/${runId}/changes?if_awake=true`,
     );
   });
 
@@ -262,7 +262,9 @@ describe("WEB-U-024 the files-changed hook is bounded", () => {
 
   it("asks for at most the 20 latest runs, and a closed run only once", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>((input) => {
-      const run = /\/runs\/([^/]+)\/changes$/.exec(input as string)?.[1] ?? "";
+      const run =
+        /\/runs\/([^/]+)\/changes\?if_awake=true$/.exec(input as string)?.[1] ??
+        "";
       return Promise.resolve(
         Response.json({
           run_id: run,
@@ -285,7 +287,8 @@ describe("WEB-U-024 the files-changed hook is bounded", () => {
     );
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(20));
     const asked = fetch.mock.calls.map(
-      ([input]) => /\/runs\/([^/]+)\/changes$/.exec(input as string)?.[1],
+      ([input]) =>
+        /\/runs\/([^/]+)\/changes\?if_awake=true$/.exec(input as string)?.[1],
     );
     expect(asked.sort()).toEqual(runs.slice(-20).sort());
     // A closed answer is final: a new render or a window focus asks nothing again. Query notifications run at once
@@ -400,7 +403,9 @@ function manyUnread(count: number, readable: readonly string[] = []) {
   let [slow, reading, most] = [0, 0, 0];
   const asked: string[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>((input) => {
-    const run = /\/runs\/([^/]+)\/changes$/.exec(input as string)?.[1];
+    const run = /\/runs\/([^/]+)\/changes(?:\?if_awake=true)?$/.exec(
+      input as string,
+    )?.[1];
     if (run) asked.push(run);
     if (run && silent) return new Promise(() => undefined);
     if (run && slow) {

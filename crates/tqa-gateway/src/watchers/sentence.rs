@@ -79,6 +79,13 @@ pub(crate) fn limited(limit: u32) -> String {
     )
 }
 
+/// Before reports that waited while the task's runs failed, when only the newest of them go (ADR-0048 section 14).
+pub(super) fn older(left_out: u64) -> String {
+    format!(
+        "Older reports of your watchers that are left out here, as they came while this task's runs failed: {left_out}.\n\n"
+    )
+}
+
 /// Why a sandbox ended under its running watchers (GW-I-428).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SandboxEnd {

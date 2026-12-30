@@ -171,12 +171,22 @@ function fits(box: Box) {
     ).toBeLessThanOrEqual(1);
 }
 
-// A desktop draws classic scrollbars, which take the transcript's width; a phone, and macOS, draw overlay ones, which
-// take none. Headless Chromium hides scrollbars unless told otherwise; this file wants a desktop's classic ones.
+// Headless Chromium hides every scrollbar unless told otherwise; this file wants a desktop's classic ones.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
 for (const scrollbars of ["classic", "overlay"] as const)
   test.describe(`with ${scrollbars} scrollbars`, () => {
+    test.skip(
+      scrollbars === "classic" && process.platform === "darwin",
+      "macOS draws overlay scrollbars even when told to show them",
+    );
+    // With a person's own high-contrast colours the transcript keeps the browser's scrollbar; else the page hides it and
+    // draws its own over the text (WEB-U-485).
+    test.beforeEach(({ page }) =>
+      page.emulateMedia({
+        forcedColors: scrollbars === "classic" ? "active" : "none",
+      }),
+    );
     for (const width of [1280, 390, 360, 330, 312, 300])
       for (const frame of ["button", "span"] as const)
         test(`WEB-U-464 a sent picture's frame hugs the picture and fits its message at ${width} px (${frame} frame)`, async ({
@@ -189,11 +199,7 @@ for (const scrollbars of ["classic", "overlay"] as const)
           );
           const box = await measure(page);
           if (scrollbars === "classic")
-            // macOS Chromium draws overlay scrollbars even when told to show them: the case has no scrollbar there.
-            test.skip(
-              box.scrollbar === 0,
-              "Chromium draws overlay scrollbars here",
-            );
+            expect(box.scrollbar, "a scrollbar takes room").toBeGreaterThan(0);
           else expect(box.scrollbar, "no scrollbar takes room").toBe(0);
           fits(box);
           if (width === 1280)
@@ -212,10 +218,7 @@ for (const scrollbars of ["classic", "overlay"] as const)
         );
         const box = await measure(page);
         if (scrollbars === "classic")
-          test.skip(
-            box.scrollbar === 0,
-            "Chromium draws overlay scrollbars here",
-          );
+          expect(box.scrollbar, "a scrollbar takes room").toBeGreaterThan(0);
         expect(
           box.panelPosition,
           "the panel docked, not over the column",
@@ -238,10 +241,7 @@ for (const scrollbars of ["classic", "overlay"] as const)
       );
       const box = await measure(page);
       if (scrollbars === "classic")
-        test.skip(
-          box.scrollbar === 0,
-          "Chromium draws overlay scrollbars here",
-        );
+        expect(box.scrollbar, "a scrollbar takes room").toBeGreaterThan(0);
       expect(box.picture, "the picture at its floor").toBeCloseTo(FLOOR, 0);
     });
   });

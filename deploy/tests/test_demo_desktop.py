@@ -49,14 +49,14 @@ class ScenarioTests(unittest.TestCase):
         phrases = {reply["when"] for reply in scenario["responses"]}
         self.assertEqual({phrase.split(" ")[0] for phrase in phrases},
                          {"DESK-A", "DESK-B", "DESK-C", "DESK-D", "DESK-E", "DESK-G", "DESK-H", "DESK-I", "DESK-M",
-                          "DESK-S", "DESK-W"})
+                          "DESK-S", "DESK-T", "DESK-U", "DESK-W"})
         fields = {"action", "ref", "text", "keys", "ms", "direction", "amount"}
         for reply in scenario["responses"]:
             for event in reply["events"]:
                 if event.get("name") == "computer":
                     self.assertEqual(set(event["arguments"]), fields)
                     # A script can't know a snapshot's refs: no clicks, keys and typing only.
-                    self.assertIn(event["arguments"]["action"], {"key", "type", "wait", "observe"})
+                    self.assertIn(event["arguments"]["action"], {"key", "type", "wait", "observe", "save_screen"})
 
 
 def fake_copy(storage):

@@ -40,16 +40,23 @@ export const AREAS = [
   // Answers a task page's first load never decodes (WEB-U-472): each area's module is loaded by its own API file with
   // a dynamic import on the first read, so none of these validators is in the page's first scripts.
   { name: "key-uses", folders: ["src/api/key-uses.ts"] },
-  { name: "screen-notices", folders: ["src/api/screen-notices.ts"] },
+  { name: "egress-refusals", folders: ["src/api/egress-refusals.ts"] },
+  { name: "screen-notices", folders: ["src/api/stored-notices.ts"] },
   { name: "run-changes", folders: ["src/api/run-changes.ts"] },
   { name: "file-pages", folders: ["src/api/file-pages.ts"] },
   { name: "accounts", folders: ["src/api/accounts.ts"] },
-  { name: "workspace", folders: ["src/api/workspace.ts"] },
+  {
+    name: "workspace",
+    folders: ["src/api/workspace.ts", "src/api/workspace-changes.ts"],
+  },
   { name: "upload", folders: ["src/api/upload.ts"] },
   { name: "error", folders: ["src/api/error.ts"] },
   // Answers a task page reads once it is shown, never with its first scripts: the queued messages and the models.
   { name: "queued-messages", folders: ["src/api/queued-messages.ts"] },
   { name: "models", folders: ["src/api/models.ts"] },
+  { name: "watchers", folders: ["src/api/watchers.ts"] },
+  // What leaving out a part of a task and bringing it back answers (ADR-0048), loaded with the question.
+  { name: "left-out", folders: ["src/left-out/"] },
 ];
 
 /**
@@ -103,7 +110,7 @@ export function openQueueReason(schema) {
 
 /**
  * The schemas as the precompiled code checks them, smaller and exactly as strict (WEB-U-175, the conversation route's
- * budget): a oneOf whose branches are distinct string constants is the enum it means; a oneOf of objects each requiring
+ * budget): a string constant without its type, which it implies; a oneOf whose branches are distinct string constants is the enum it means; a oneOf of objects each requiring
  * a distinct `type` constant is discriminated by it, so the code checks the one branch the tag names instead of
  * counting matches across all of them. Anything else is left as written. Full ajv still checks the schemas as written
  * in the tests, which compare the two.
@@ -114,6 +121,8 @@ export function compact(node) {
   const out = Object.fromEntries(
     Object.entries(node).map(([key, value]) => [key, compact(value)]),
   );
+  // What equals a string constant is a string: its type needs no check of its own.
+  if (typeof out.const === "string" && out.type === "string") delete out.type;
   const branches = out.oneOf;
   if (!Array.isArray(branches) || branches.length < 2) return out;
   const distinct = (values) => new Set(values).size === values.length;
@@ -301,10 +310,47 @@ export function verdictsOnly(code) {
     .replace(/let vErrors = null;/g, "")
     .replace(/\(data, sharedError=\{\}\)/g, "(data)")
     .replace(/(validate\d+\([^(),]+), sharedError\)/g, "$1)")
-    .replace(/const sharedError = Object\.freeze\(\{\}\);\n/, "");
-  const left = /.{0,60}(?:vErrors|sharedError|\.errors\b).{0,60}/.exec(out);
+    .replace(/const sharedError = Object\.freeze\(\{\}\);\n/, "")
+    // Which required field is missing was for the error's text alone: the name noted is never empty, so it decides nothing.
+    .replace(
+      /\((\(data\d*(?:\.\w+|\["[^"\\]+"\]) === undefined\)) && \(missing\d+ = "[^"\\]+"\)\)/g,
+      "$1",
+    )
+    .replace(/let missing\d+;/g, "");
+  const left =
+    /.{0,60}(?:vErrors|sharedError|\.errors\b|\bmissing\d+\b).{0,60}/.exec(out);
   if (left) throw new Error(`Unknown error code in a validator: ${left[0]}`);
   return out;
+}
+
+/**
+ * The same code without two questions whose answer stands there already (WEB-U-014): whether the count of failures is what
+ * was noted of it a moment ago, and, in the branch that a tag named, whether the tag is that branch's constant. The second is
+ * taken out only where the last tag asked before it is this very field with this very constant.
+ * @param {string} code
+ */
+export function askedOnce(code) {
+  const field = String.raw`(data\d*)(\.\w+|\["[^"\\]+"\])`;
+  const again = new RegExp(
+    String.raw`if\(${field} !== undefined\)\{(?:let (data\d+) = \1\2;)?const (_errs\d+) = errors;if\("([^"\\]+)" !== (?:\3|\1\2)\)\{return false;\}var (valid\d+) = \4 === errors;\}else \{var \6 = true;\}`,
+    "g",
+  );
+  return code
+    .replace(again, (whole, data, name, _own, _errs, constant, valid, at) => {
+      const before = code.slice(0, at);
+      const start = before.lastIndexOf("if(tag");
+      const [, tag, named] =
+        /^if\((tag\d+) === "([^"\\]+)"\)/.exec(before.slice(start)) ?? [];
+      const declared = before.lastIndexOf(`const ${tag} = `);
+      const same =
+        named === constant &&
+        code.startsWith(`const ${tag} = ${data}${name};`, declared);
+      return same ? `var ${valid} = true;` : whole;
+    })
+    .replace(
+      /const (_errs\d+) = errors;if\(errors === \1\)\{/g,
+      "const $1 = errors;{",
+    );
 }
 
 function moduleCode(ajv, refs) {
@@ -330,7 +376,7 @@ function moduleCode(ajv, refs) {
     throw new Error("Generated validator still requires a module");
   if (/\bnew Function\b|\beval\(/.test(code))
     throw new Error("Generated validator evaluates code");
-  code = verdictsOnly(sharedErrors(code));
+  code = askedOnce(verdictsOnly(sharedErrors(code)));
   return `${HEADER}${imports.join("\n")}\n${code}\n`;
 }
 

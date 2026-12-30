@@ -38,6 +38,8 @@ fn failed(code: ErrorCode) -> Result<ServerFrame, serde_json::Error> {
             code,
             provider_message: None,
             too_long: None,
+            provider_code: None,
+            failure: None,
         },
     ))
 }
@@ -65,7 +67,13 @@ fn completed() -> Result<ServerFrame, serde_json::Error> {
     Ok(frame(9, Event::RunCompleted { run_id: run()? }))
 }
 fn cancelled() -> Result<ServerFrame, serde_json::Error> {
-    Ok(frame(9, Event::RunCancelled { run_id: run()? }))
+    Ok(frame(
+        9,
+        Event::RunCancelled {
+            run_id: run()?,
+            cause: None,
+        },
+    ))
 }
 const PASSED: Option<CheckOutcome> = Some(CheckOutcome::Passed);
 

@@ -22,6 +22,9 @@ pub enum QueueReason {
     /// One of the same person's tasks to end: they have as many running as `admission.per_user` allows. Only browsers
     /// read it, and one that doesn't know it says that the run is queued, so it needed no revision (ADR-0026).
     OwnLimit,
+    /// Its environment's microVM file system, which the gateway is building (after an upgrade, or when microVMs are
+    /// chosen). A word only browsers read, as `OwnLimit` (ADR-0026).
+    EnvironmentBuild,
 }
 
 /// A validated queue position. Future metadata fields are ignored by receivers.
@@ -94,6 +97,7 @@ impl<'de> Deserialize<'de> for QueuePosition {
             Some("own_sandbox") => position.with_reason(QueueReason::OwnSandbox),
             Some("desktop_sessions") => position.with_reason(QueueReason::DesktopSessions),
             Some("own_limit") => position.with_reason(QueueReason::OwnLimit),
+            Some("environment_build") => position.with_reason(QueueReason::EnvironmentBuild),
             _ => position,
         })
     }

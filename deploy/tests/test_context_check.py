@@ -392,6 +392,40 @@ class Planted(unittest.TestCase):
             for _, found in self.spoiled("lost", spoil, pasted):
                 self.assertIn("in the file, but not rightly cut in the request", " ".join(each.what for each in found))
 
+    def test_a_first_message_cut_while_there_is_no_file(self):
+        """CORE-E-071: the note names no file. Right only while the request's summary sends nobody to one, once a summary had
+        filed the message, and cut as ever; then it is reported, since the agent can't read the rest."""
+        placed = re.compile(r"\. The whole of it is the first section of [^:]+: search it .*?never guess\.\]")
+        unread = " and can't be read just now. If an answer needs them, ask the person for them, and never guess.]"
+        whole = words("paste", 1000)
+
+        def judged(change=lambda body: body, unfiled=False):
+            task = pasted()
+            task.send()
+            body, count = placed.subn(unread, json.dumps(task.requests[-1]["body"]))
+            self.assertEqual(count, 1)
+            task.requests[-1]["body"] = json.loads(change(body))
+            for frame in task.journal if unfiled else ():
+                frame["event"].pop("first_message_filed", None)
+            last = len(task.requests)
+            return [(found.level, found.what) for found in task.check(needs_summaries=1).of("lost") if found.request == last]
+        self.assertEqual([level for level, _ in judged()], ["P1"])
+        self.assertIn("its rest can't be read: there was no file", judged()[0][1])
+
+        def sends_to_file(body):
+            block = re.search(r"\[Summary[^\n]*?\}\]", body)[0]
+            told = ("\\nThe full text of the summarised turns is in .tqa/t/history.md: search it (grep, then read_file) before "
+                    "answering.")
+            return body.replace(block, block + told)
+        for change, unfiled, said in (
+                (sends_to_file, False, "the file is there"), (lambda body: body, True, "no summary had filed it"),
+                (lambda body: body.replace("paste-30 ", "paste-31 "), False, "not rightly cut"),
+                (lambda body: body.replace(f"this message's {len(whole)} ", f"this message's {len(whole) + 1} "), False,
+                 "not rightly cut")):
+            with self.subTest(said):
+                found = judged(change, unfiled)
+                self.assertIn(("P0", said), [(level, said) for level, what in found if said in what], found)
+
     def test_a_first_message_cut_to_less_than_the_runtime_keeps(self):
         """The numbers in the cut are right, but too little of the message stands, or it was never long enough to be cut."""
         whole = words("paste", 1000)
@@ -841,8 +875,14 @@ class Blocks(unittest.TestCase):
             kib = re.search(rf"const {name}: usize = (?:(\d+) \* )?1024;", first)
             self.assertEqual(int(kib[1] or 1) * 1024, size)
         self.assertIn(f'const FILES: &str = "{context_check.FILES}";', first)
-        made = re.search(r'"\{\}\{closed\}(\n\n\[\{\} of this .*?\]\n\n)\{opened\}\{\}\{files\}"', first, flags=re.S)[1]
-        self.assertTrue(context_check.CUT.fullmatch(made.replace("{}", "7").replace("{place}", ".tqa/t/history.md")))
+        made = re.search(r'"\{\}\{closed\}(\n\n\[\{\} of this .*?\{rest\}\]\n\n)\{opened\}\{\}\{files\}"', first, flags=re.S)[1]
+        rests = re.search(r'map_or_else\(\s*\|\| "([^"]+)"\.to_owned\(\),\s*\|place\| \{\s*format!\(\s*"([^"]+)"', first)
+        for rest, place in zip(rests.groups(), (None, ".tqa/t/history.md"), strict=True):
+            note = made.replace("{}", "7").replace("{rest}", rest.replace("{place}", ".tqa/t/history.md"))
+            found = context_check.CUT.fullmatch(note)
+            self.assertTrue(found, note)
+            self.assertEqual(found["place"], place)
+        self.assertIn("is in {path}: search it (grep, then read_file)", plan)
         limits = "".join(path.read_text() for path in (root / "crates/tqa-types/src").glob("*.rs"))
         self.assertRegex(limits, rf"IMAGE_TOKENS: u\d+ = {context_check.PICTURE_TOKENS};")
         self.assertRegex(limits, rf"MAX_COMPACTION_ITEM_CHARS: usize = {context_check.QUOTE};")

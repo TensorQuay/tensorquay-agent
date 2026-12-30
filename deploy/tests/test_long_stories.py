@@ -1,9 +1,12 @@
 """The stories of E2E-LONG, before any installation: the scripts fit the scripted model, and a message is counted right."""
 import json
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from long_back import GATEWAY_MIB, too_much, weighed
 from long_e2e import STORIES, once
 import long_limits
 from long_media import GONE, shots_wrong
@@ -22,6 +25,21 @@ class Stories(unittest.TestCase):
             for scenario in (story.scenario(), story.scenario(text=True), *beside):
                 self.assertLessEqual(len(scenario["responses"]), 256, name)
                 self.assertLess(len(json.dumps(scenario).encode()), 1024 * 1024, name)
+
+    def test_a_containers_memory_is_what_it_holds_and_never_the_kernels_file_pages(self):
+        """E2E-LONG-021: the most a container used counts file pages and ends at its limit, so it can say neither yes nor no
+        (29 Dec 2026: 512 MiB at most and 7 held)."""
+        mib = 1 << 20
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("memory.stat", f"anon {7 * mib}\nfile {500 * mib}\nshmem {mib}\ninactive_file {480 * mib}\n"),
+                               ("memory.peak", f"{512 * mib}\n"),
+                               ("memory.events", "low 0\nhigh 0\nmax 93\noom 2\noom_kill 1\noom_group_kill 0\n")):
+                Path(folder, name).write_text(text)
+            self.assertEqual(weighed(folder), (8, 512, 1))
+        self.assertEqual(list(too_much("the gateway", 8, 0, "now", GATEWAY_MIB)), [])
+        self.assertEqual(list(too_much("the environment", 9000, 0, "now")), [], "a microVM's is its machine's whole")
+        self.assertIn("more than", " ".join(too_much("the gateway", GATEWAY_MIB + 1, 0, "now", GATEWAY_MIB)))
+        self.assertIn("ended 1 process ", " ".join(too_much("the environment", 8, 1, "now")))
 
     def test_a_summed_script_gives_the_summary_beside_its_replies(self):
         """A summary's request takes none of them, so the calls as text stay in step with the messages."""

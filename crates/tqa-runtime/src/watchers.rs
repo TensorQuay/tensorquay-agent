@@ -6,12 +6,12 @@ use rustix::process::{Pid, Signal, kill_process_group};
 use std::{collections::VecDeque, path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _},
-    sync::{Mutex, mpsc, oneshot},
+    sync::{Mutex, mpsc, oneshot, watch},
     time::Instant,
 };
 
 /// How many watchers a task may run at once.
-pub(crate) const MAX_WATCHERS: usize = 3;
+pub(crate) const MAX_WATCHERS: usize = tqa_types::MAX_WATCHERS;
 /// The least time between two wakes of one watcher: what it prints meanwhile goes together in the next.
 pub(crate) const WAKE_GAP: Duration = Duration::from_secs(10);
 /// The most lines in one wake; the rest are counted, never sent.
@@ -136,6 +136,8 @@ pub(crate) struct Watchers {
     state: Arc<Mutex<State>>,
     /// Whether the session says watchers may wake the task (`session.config`'s `watchers`); off until it does.
     allowed: Arc<std::sync::atomic::AtomicBool>,
+    /// Moves on whenever the list of running ones changed.
+    changed: watch::Sender<u64>,
 }
 
 impl Watchers {
@@ -152,6 +154,7 @@ impl Watchers {
             prepare,
             state: Arc::default(),
             allowed: Arc::default(),
+            changed: watch::Sender::default(),
         }
     }
 
@@ -238,6 +241,8 @@ impl Watchers {
             stop: Some(stop),
             done: Some(done),
         });
+        drop(state);
+        self.changed.send_modify(|times| *times += 1);
         Ok(id)
     }
 
@@ -319,6 +324,12 @@ impl Watchers {
             .await
             .running
             .retain(|running| running.id != id);
+        self.changed.send_modify(|times| *times += 1);
+    }
+
+    /// Hears of each change of the running watchers from now on; [`Self::list`] says which they are.
+    pub(crate) fn changes(&self) -> watch::Receiver<u64> {
+        self.changed.subscribe()
     }
 }
 

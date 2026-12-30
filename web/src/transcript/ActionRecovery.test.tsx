@@ -78,6 +78,12 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetch);
   // The task's stored key uses, read at load (WEB-U-193): not one of the actions these tests count.
   vi.spyOn(api, "keyUses").mockResolvedValue({ items: [], next: null });
+  // The task's refused sites, read at load (WEB-U-880): not one of the actions these tests count.
+  vi.spyOn(api, "egressRefusals").mockResolvedValue({
+    items: [],
+    next: null,
+    more: false,
+  });
   // The workspace's top folder, which the empty page reads (WEB-U-152): not one of the actions these tests count.
   vi.spyOn(api, "files").mockResolvedValue({
     path: "",

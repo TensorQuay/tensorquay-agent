@@ -10,11 +10,15 @@ import { type Failure, knownFailure } from "./failure-keys";
 export function failureSentence(
   failure: Failure,
   t: Translate = english,
+  admin = false,
 ): string {
-  const reason = t(failure.reason);
+  const reason = t((admin && failure.adminReason) || failure.reason);
   // Its copy is still on its way (translate.ts): what to do, never two empty words around a full stop (WEB-U-619).
   if (!reason) return t("failure.retry");
-  return t("failure.sentence", { reason, next: t(failure.next) });
+  return t("failure.sentence", {
+    reason,
+    next: t((admin && failure.admin) || failure.next),
+  });
 }
 
 /** Uses the same recovery wording in the prompt and the conversation bar. */
@@ -85,6 +89,8 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
     reason: "refuse.desktopDocker",
     next: "refuse.desktopNext",
   },
+  // A message kept back because its environment can't leave out what the person chose (ADR-0048).
+  runtime_too_old: { reason: "refuse.tooOld", next: "refuse.tooOldNext" },
   profile_unusable: { reason: "refuse.profile", next: "refuse.profileNext" },
   model_settings_invalid: {
     reason: "refuse.modelSettings",
@@ -112,7 +118,13 @@ const UNKNOWN: Failure = {
  * error code has the run's (failure-keys.ts, typed and tested against the protocol); anything else is UNKNOWN.
  */
 export function actionFailure(code: string): Failure {
-  return REFUSALS[code] ?? knownFailure(code, "") ?? UNKNOWN;
+  return (
+    REFUSALS[code] ??
+    knownFailure(code, "") ??
+    // A start's cause that is newer than this page: nothing was refused, its environment didn't start (WEB-U-887).
+    (code.startsWith("start_") ? knownFailure("sandbox_failed", "") : null) ??
+    UNKNOWN
+  );
 }
 
 /**

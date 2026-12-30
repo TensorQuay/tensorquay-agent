@@ -19,6 +19,7 @@ export function OptimisticMessage({
   failed = false,
   inBox = false,
   message,
+  cause,
   error,
   status = "sending",
   onRetry,
@@ -32,6 +33,8 @@ export function OptimisticMessage({
   /** The message box holds this very text again, to edit or send: the card doesn't repeat it (WEB-U-781). */
   inBox?: boolean;
   message?: string | undefined;
+  /** The gateway's one word for why its environment didn't start: an administrator's, who looks for it (WEB-U-822). */
+  cause?: string | null | undefined;
   /** The refusal itself, for what its words alone can't offer. */
   error?: Error | null | undefined;
   status?: "sending" | "queued" | "starting";
@@ -72,6 +75,9 @@ export function OptimisticMessage({
             t(status === "starting" ? "prompt.starting" : "prompt.sending")
           )}
         </p>
+      )}
+      {failed && cause && (
+        <p className="type-label muted">{t("fail.cause", { cause })}</p>
       )}
       {/* Too long stays too long, and no Desktop comes up here: Retry could only fail again (WEB-U-816, WEB-U-845). */}
       {failed && onRetry && !isForGood(error) && (

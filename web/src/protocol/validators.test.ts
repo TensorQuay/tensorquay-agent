@@ -9,6 +9,7 @@ import {
   browserSchemas,
   compact,
   FORMAT_SHAPES,
+  askedOnce,
   sharedErrors,
   verdictsOnly,
 } from "../../scripts/validators.mjs";
@@ -208,6 +209,16 @@ describe("WEB-U-175 the compacted validators accept exactly what the schemas do"
     expect(definitions.Untagged).toEqual(schema.definitions.Untagged);
   });
 
+  it("leaves a constant's type out where the constant implies it, and nowhere else", () => {
+    expect(compact({ const: "x", type: "string" })).toEqual({ const: "x" });
+    for (const kept of [
+      { const: 1, type: "string" },
+      { const: "x", type: "integer" },
+      { type: "string" },
+    ])
+      expect(compact(kept)).toEqual(kept);
+  });
+
   it("agrees with full ajv on the schemas as written, for every frame the tests and the fake front use", () => {
     const theirs = referenceAjv().getSchema(
       "urn:tqa:protocol#/definitions/ServerFrame",
@@ -323,6 +334,33 @@ describe("WEB-U-014 one shared error object in the generated validators", () => 
   );
 });
 
+// WEB-U-014, 27 Dec 2026: the agreement with the full library above proves every verdict here too.
+describe("WEB-U-014 the generated validators ask nothing twice", () => {
+  const branch = (tag: string, constant: string, field = "data.type") =>
+    `const tag0 = data.type;if(tag0 === "${tag}"){const _errs2 = errors;if(errors === _errs2){` +
+    `if(${field} !== undefined){let data1 = ${field};const _errs6 = errors;if("${constant}" !== data1){return false;}` +
+    "var valid2 = _errs6 === errors;}else {var valid2 = true;}}}";
+
+  it("takes out the tag's own constant in its branch, and a count held against itself", () => {
+    expect(askedOnce(branch("x", "x"))).toBe(
+      'const tag0 = data.type;if(tag0 === "x"){const _errs2 = errors;{var valid2 = true;}}',
+    );
+  });
+
+  it.each([
+    ["another constant", branch("x", "y")],
+    ["another field", branch("x", "x", "data.kind")],
+    ["another object's field", branch("x", "x", "data3.type")],
+  ])("leaves %s to be asked", (_what, code) => {
+    expect(askedOnce(code)).toContain("return false;");
+  });
+
+  it("leaves a count that may have changed since", () => {
+    const code = "const _errs1 = errors;errors++;if(errors === _errs1){}";
+    expect(askedOnce(code)).toBe(code);
+  });
+});
+
 // WEB-U-621: the lists of errors are gone too, as nothing reads them. The count of failures stays, since a choice of
 // branches is decided by it; the agreement with the full library above proves every verdict.
 describe("WEB-U-621 the generated validators keep no lists of errors", () => {
@@ -340,7 +378,19 @@ describe("WEB-U-621 the generated validators keep no lists of errors", () => {
     );
   });
 
+  // Found on 27 Dec 2026 while the task page was over its size: the noted name was for the error's text alone.
+  it("asks for the required fields without noting which one is missing", () => {
+    expect(
+      verdictsOnly(
+        'let missing0;if(((data.type === undefined) && (missing0 = "type")) || ((data2["run-id"] === undefined) && (missing0 = "run-id"))){return false;}',
+      ),
+    ).toBe(
+      'if((data.type === undefined) || (data2["run-id"] === undefined)){return false;}',
+    );
+  });
+
   it.each([
+    "if(missing0){return false;}",
     "if(vErrors.length > 2){return false;}",
     "const first = validate3.errors[0];",
     "report(sharedError);",
@@ -353,6 +403,6 @@ describe("WEB-U-621 the generated validators keep no lists of errors", () => {
       new URL(`./generated/validators.${name}.js`, import.meta.url),
       "utf8",
     );
-    expect(text).not.toMatch(/vErrors|sharedError|\.errors\b/);
+    expect(text).not.toMatch(/vErrors|sharedError|\.errors\b|\bmissing\d/);
   });
 });

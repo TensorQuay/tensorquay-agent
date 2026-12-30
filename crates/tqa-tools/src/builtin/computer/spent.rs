@@ -6,7 +6,15 @@ use std::collections::HashMap;
 use tqa_types::{Event, RunId, ServerFrame, ToolStatus};
 
 /// The refusals that come before an action is counted: the call never reached the screen.
-const NOT_COUNTED: [&str; 3] = ["invalid_args:", "no_screenshot_yet:", "action_limit:"];
+const NOT_COUNTED: [&str; 4] = [
+    "invalid_args:",
+    "no_screenshot_yet:",
+    "action_limit:",
+    "save_limit:",
+];
+
+/// How a saving that was refused because of a private field begins.
+const UNSAVED: &str = "password_unsure:";
 
 /// A run's spending against its caps.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -15,6 +23,10 @@ pub struct Spent {
     pub screenshots: u32,
     /// Actions that reached the screen.
     pub actions: u32,
+    /// Screens saved as files; each is one of the actions too.
+    pub saved: u32,
+    /// Savings refused in a row since the last one that was saved (`password_unsure`).
+    pub unsaved: u32,
 }
 
 impl Spent {
@@ -36,7 +48,7 @@ impl Spent {
                     spent = Self::default();
                 }
                 Event::RunCompleted { run_id: ended }
-                | Event::RunCancelled { run_id: ended }
+                | Event::RunCancelled { run_id: ended, .. }
                 | Event::RunFailed { run_id: ended, .. }
                     if run.as_ref() == Some(ended) =>
                 {
@@ -78,6 +90,15 @@ impl Spent {
             return;
         }
         self.actions = self.actions.saturating_add(1);
+        if action != "save_screen" {
+            return;
+        }
+        if status == ToolStatus::Ok {
+            self.saved = self.saved.saturating_add(1);
+            self.unsaved = 0;
+        } else if content.starts_with(UNSAVED) {
+            self.unsaved = self.unsaved.saturating_add(1);
+        }
     }
 }
 
@@ -110,7 +131,11 @@ mod tests {
         json!({"type": "tool.result", "call_id": id, "status": "ok", "content": content})
     }
 
-    // TEST: TOOL-U-045
+    fn failed(id: &str, content: &str) -> Value {
+        json!({"type": "tool.result", "call_id": id, "status": "error", "content": content})
+    }
+
+    // TEST: TOOL-U-045, TOOL-U-177
     #[test]
     fn tool_u_045_the_runs_spending_is_read_back_from_its_journal() -> TestResult {
         let run = Some("r-2");
@@ -144,14 +169,32 @@ mod tests {
             ),
             (run, call("f1", "read_file", "x")),
             (run, result("f1", "text")),
+            (run, call("p1", "computer", "save_screen")),
+            (
+                run,
+                result(
+                    "p1",
+                    "Saved the screen as screenshots/2026-12-25-2104.png ...",
+                ),
+            ),
+            // One that failed on its way reached the screen, but left no file; one past the cap never began.
+            (run, call("p2", "computer", "save_screen")),
+            (run, failed("p2", "workspace_full: the workspace is full")),
+            (run, call("p3", "computer", "save_screen")),
+            (run, failed("p3", "save_limit: this run has saved ...")),
+            // Refused for a private field, and nothing saved since: the agent hears how often in a row.
+            (run, call("p4", "computer", "save_screen")),
+            (run, failed("p4", "password_unsure: Nothing was saved: ...")),
         ])?;
         assert_eq!(
             Spent::from_journal(&history),
             Spent {
                 screenshots: 1,
-                actions: 2
+                actions: 5,
+                saved: 1,
+                unsaved: 1
             },
-            "this run's own, counted as the live tool counts: the key and the stale click (spent before the ref is resolved), not the refused point"
+            "this run's own, counted as the live tool counts: the key, the stale click (spent before the ref is resolved) and the three savings that began, not the refused point nor the saving past its cap"
         );
         let mut ended = history.clone();
         ended.extend(frames(&[(

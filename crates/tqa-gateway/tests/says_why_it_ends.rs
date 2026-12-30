@@ -225,8 +225,7 @@ async fn gw_i_643_a_message_whose_environment_ended_at_its_start_says_why(
                     .await?
                     .json()
                     .await?;
-                // A restarted gateway knows the stored code only, which has the general words.
-                let cause = cause.filter(|_| !restarted);
+                // The cause is stored with the message, so a restarted gateway says it too (GW-I-636).
                 let last = listed["items"]
                     .as_array()
                     .and_then(|items| items.last())
@@ -290,6 +289,40 @@ async fn gw_i_690_a_message_whose_environment_was_killed_is_told_so(pool: PgPool
         assert_eq!(
             unsent(f, &cookie, &task.id).await?,
             [(json!("Killed"), json!("killed"))]
+        );
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-726
+/// The same after the gateway has started again: the word is read back from the store, where nobody remembers the start.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_726_a_killed_environment_is_still_named_so_after_a_restart(
+    pool: PgPool,
+) -> TestResult {
+    support::run_restarting(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let task = f.conversation(owner.id).await?;
+        let path = format!("/api/v1/conversations/{}/messages", task.id);
+        *f.backend.last_end.lock().map_err(|_| "lock")? = Some((137, false));
+        *f.backend.runtime_exit.lock().map_err(|_| "lock")? = Some(137);
+        let sent = f
+            .action(&path, &cookie, Some("killed"), &json!({"text": "Killed"}))
+            .await?;
+        assert_eq!(sent.status(), 202);
+        f.until_released(&task.id).await?;
+        f.restart().await?;
+        let (_, cookie) = f.login("admin@example.invalid").await?;
+        assert_eq!(
+            unsent(f, &cookie, &task.id).await?,
+            [(json!("Killed"), json!("killed"))]
+        );
+        let told = told_later(f, &cookie, &task.id).await?;
+        assert_eq!(
+            told.map(|(code, _)| code).as_deref(),
+            Some("runtime_start_failed+killed")
         );
         Ok(())
     })

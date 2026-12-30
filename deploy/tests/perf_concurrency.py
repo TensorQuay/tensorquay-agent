@@ -98,6 +98,7 @@ class Client(threading.Thread):
         self.stack, self.conversation = stack, conversation
         self.connected, self.seqs, self.last, self.failure = threading.Event(), [], None, None
         self.queued = False  # a `queued` notice: the task waited for admission
+        self.control_frames = {}  # frames outside the record, such as watchers.now, by kind: counted, not failed
 
     def run(self):
         try:
@@ -109,7 +110,12 @@ class Client(threading.Thread):
                 if frame.get("type") == "error":
                     # A control error ends the stream; keep its code and message so a failure says why.
                     require(False, "error frame {} {}".format(frame.get("code"), str(frame.get("message", ""))[:200]))
-                require(frame.get("type") == "event", "unexpected frame {}".format(frame.get("type")))
+                kind = frame.get("type")
+                if isinstance(kind, str) and kind != "event" and identity is None and frame.get("seq") is None:
+                    # The soak's rule (soak_stream.py): only a sequenced frame is part of the record.
+                    self.control_frames[kind] = self.control_frames.get(kind, 0) + 1
+                    continue
+                require(kind == "event", "unexpected frame {}".format(kind))
                 require(identity == frame.get("seq"), "SSE id/data sequence mismatch")
                 self.seqs.append(frame["seq"])
                 self.last = event_type(frame)

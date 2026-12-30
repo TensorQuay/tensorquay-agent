@@ -95,6 +95,8 @@ impl Runs<'_> {
             reason: "http 401".into(),
             too_long: None,
             code: ErrorCode::ProviderError,
+            provider_code: None,
+            failure: None,
             provider_message: None,
         };
         self.end(f, run, event).await
@@ -480,6 +482,241 @@ async fn gw_i_623_a_helper_that_keeps_failing_is_told_to_its_lead_once(pool: PgP
         f.gateway.reconcile_agent_teams_now().await?;
         f.gateway.reconcile_agent_teams_now().await?;
         assert_eq!(told().await?, 2);
+        Ok(())
+    })
+    .await
+}
+
+/// When the page of `task` says that its next try comes; none when it says nothing.
+async fn next_try(
+    f: &Fixture,
+    cookie: &str,
+    task: &ConversationId,
+) -> Result<Option<time::OffsetDateTime>> {
+    let path = format!("/api/v1/conversations/{task}/messages/queued");
+    let (status, answer) = call(f, Method::GET, &path, cookie, (None, None)).await?;
+    assert_eq!(status, 200, "{answer}");
+    Ok(match answer.get("next_try_at") {
+        Some(at) => Some(time::OffsetDateTime::parse(
+            at.as_str().ok_or("a time")?,
+            &time::format_description::well_known::Rfc3339,
+        )?),
+        None => None,
+    })
+}
+
+/// How long after the last failure of `task` its next try is said to come, in seconds.
+async fn pause_said(f: &Fixture, cookie: &str, task: &ConversationId) -> Result<Option<i64>> {
+    let failed: time::OffsetDateTime = sqlx::query_scalar(
+        "SELECT max(created_at) FROM events WHERE conversation_id = $1 AND lifecycle = 'run.failed'",
+    )
+    .bind(Uuid::parse_str(task.as_str())?)
+    .fetch_one(&f.pool)
+    .await?;
+    Ok(next_try(f, cookie, task)
+        .await?
+        .map(|at| (at - failed).whole_seconds()))
+}
+
+// TEST: GW-I-635
+/// The time a lead's page names is the one it is woken at, also after a restart. None while a wake is on its way, for a
+/// new message, and once the team has ended.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_635_a_leads_page_names_the_time_it_is_really_woken(pool: PgPool) -> TestResult {
+    support::run_restarting_with(pool, None, ENABLED, async |f| {
+        let (t, _) = lead_failed(f).await?;
+        let id = &t.lead.0;
+        let mut lead = Runs { seq: 2, ..lead(&t) };
+        assert_eq!(pause_said(f, &t.cookie, id).await?, None, "the next look");
+        for pause in [60_u32, 300, 900, 900] {
+            f.gateway.reconcile_agent_teams_now().await?;
+            assert_eq!(
+                pause_said(f, &t.cookie, id).await?,
+                None,
+                "it is on its way"
+            );
+            lead.fails(f).await?;
+            let said = pause_said(f, &t.cookie, id).await?;
+            assert_eq!(said, Some(i64::from(pause)));
+            let had = wakes(f, id).await?.len();
+            later(f, id, pause - 20).await?;
+            f.gateway.reconcile_agent_teams_now().await?;
+            assert_eq!(wakes(f, id).await?.len(), had, "{pause}: not before");
+            later(f, id, 20).await?;
+            assert_eq!(pause_said(f, &t.cookie, id).await?, None, "{pause}: over");
+        }
+        f.gateway.reconcile_agent_teams_now().await?;
+        lead.fails(f).await?;
+        f.restart().await?;
+        f.gateway.agent_teams_hold(true);
+        f.forget_runtime(id)?;
+        let _again = f.runtime_of_sandbox(id).await?;
+        assert_eq!(pause_said(f, &t.cookie, id).await?, Some(900), "a restart");
+
+        let had = wakes(f, id).await?.len();
+        let report = json!({"type": "report", "text": "One more."});
+        assert_eq!(send(f, &t.researcher.1, "r-2:c-2", &report).await?.0, 201);
+        assert_eq!(pause_said(f, &t.cookie, id).await?, None, "a new message");
+        agent_team::wakes_settle(f, id, had + 1).await?;
+        lead.fails(f).await?;
+        assert_eq!(pause_said(f, &t.cookie, id).await?, Some(900));
+        agent_team::end(f, t.id).await?;
+        assert_eq!(pause_said(f, &t.cookie, id).await?, None, "the team ended");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-753
+/// The person goes back to before the runs that failed (found by reading on 30 Dec 2026): they pause no wake any more, and the
+/// page names no next try. Left out only in part, those that are still in count.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_753_failed_runs_that_are_left_out_pause_no_wake(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, ENABLED, async |f| {
+        let (t, _) = lead_failed(f).await?;
+        let id = &t.lead.0;
+        let mut lead = Runs { seq: 2, ..lead(&t) };
+        for _ in 0..2 {
+            later(f, id, 60).await?;
+            f.gateway.reconcile_agent_teams_now().await?;
+            lead.fails(f).await?;
+        }
+        assert_eq!(pause_said(f, &t.cookie, id).await?, Some(300), "control");
+        let leave_out = async |from: u64| -> TestResult {
+            sqlx::query("UPDATE conversations SET left_out = $2 WHERE id = $1")
+                .bind(Uuid::parse_str(id.as_str())?)
+                .bind(json!([{"from": from, "through": lead.seq}]))
+                .execute(&f.pool)
+                .await?;
+            Ok(())
+        };
+        let had = wakes(f, id).await?.len();
+        // Two events each: the first run's failure stays, whose pause is the next look, and it is over.
+        leave_out(3).await?;
+        assert_eq!(pause_said(f, &t.cookie, id).await?, None, "one is left");
+        leave_out(1).await?;
+        assert_eq!(pause_said(f, &t.cookie, id).await?, None, "none is left");
+        f.gateway.reconcile_agent_teams_now().await?;
+        assert_eq!(wakes(f, id).await?.len(), had + 1, "woken at once");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-753
+/// Only failures stop counting as they are left out: a run that ended well ends the row of failures before it, also when the
+/// person goes back to before that one.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_753_a_good_run_that_is_left_out_still_ends_the_row_of_failures(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, ENABLED, async |f| {
+        let (t, _) = lead_failed(f).await?;
+        let id = &t.lead.0;
+        let mut lead = Runs { seq: 2, ..lead(&t) };
+        lead.fails(f).await?;
+        assert_eq!(pause_said(f, &t.cookie, id).await?, Some(60), "control");
+        let from = lead.seq + 1;
+        let run = lead.start(f).await?;
+        let run_id = run.parse()?;
+        lead.end(f, &run, Event::RunCompleted { run_id }).await?;
+        assert_eq!(pause_said(f, &t.cookie, id).await?, None, "it went well");
+        sqlx::query("UPDATE conversations SET left_out = $2 WHERE id = $1")
+            .bind(Uuid::parse_str(id.as_str())?)
+            .bind(json!([{"from": from, "through": lead.seq}]))
+            .execute(&f.pool)
+            .await?;
+        assert_eq!(
+            pause_said(f, &t.cookie, id).await?,
+            None,
+            "the failures before it count again"
+        );
+        lead.fails(f).await?;
+        assert_eq!(
+            pause_said(f, &t.cookie, id).await?,
+            None,
+            "one new failure is the third in a row"
+        );
+        let had = wakes(f, id).await?.len();
+        f.gateway.reconcile_agent_teams_now().await?;
+        assert_eq!(wakes(f, id).await?.len(), had + 1, "the next look wakes it");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-635
+/// A channel's agent too, and nobody whom the gateway doesn't wake: an agent whose channel has spent its budget, a
+/// helper past its team's share, a person's own task.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_635_a_channels_agent_too_and_never_one_that_isnt_woken(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let mut analyst = Agent::new(f, owner.id, "Pricing analyst").await?;
+        let id = channel(f, &cookie, "pricing", &[(&analyst, "member")]).await?;
+        post(f, &cookie, &id, text("What should we charge?"), None).await?;
+        for said in [None, Some(60)] {
+            analyst.woken(f, &id, 0).await?;
+            analyst.start(f).await?;
+            analyst.fail(f).await?;
+            assert_eq!(pause_said(f, &cookie, &analyst.id).await?, said);
+        }
+        sqlx::query("UPDATE channels SET budget = 1, spent_tokens = 1 WHERE id::text = $1")
+            .bind(&id)
+            .execute(&f.pool)
+            .await?;
+        assert_eq!(
+            pause_said(f, &cookie, &analyst.id).await?,
+            None,
+            "no budget"
+        );
+
+        let own = f.conversation(owner.id).await?.id;
+        let mut runs = Runs {
+            task: &own,
+            seq: 0,
+            ran: 0,
+        };
+        for _ in 0..3 {
+            let run = runs.start(f).await?;
+            runs.refused(f, &run).await?;
+        }
+        assert_eq!(pause_said(f, &cookie, &own).await?, None, "a person's own");
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-635
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_635_a_helper_past_its_share_of_the_budget_has_no_next_try(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(pool, None, ENABLED, async |f| {
+        let t = team(f).await?;
+        f.gateway.agent_teams_hold(true);
+        let body = json!({"type": "assign", "to": "researcher", "text": "Please try once more."});
+        assert_eq!(send(f, &t.lead.1, "r-1:c-1", &body).await?.0, 201);
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let id = &t.researcher.0;
+        let mut helper = Runs {
+            task: id,
+            seq: 1,
+            ran: 0,
+        };
+        helper.refused(f, "r-2").await?;
+        assert_eq!(helper.looks(f, 1, 15).await?, [1]);
+        assert_eq!(pause_said(f, &t.cookie, id).await?, Some(60));
+        sqlx::query("UPDATE agent_teams SET spent_tokens = token_budget WHERE id = $1")
+            .bind(t.id)
+            .execute(&f.pool)
+            .await?;
+        assert_eq!(pause_said(f, &t.cookie, id).await?, None);
         Ok(())
     })
     .await

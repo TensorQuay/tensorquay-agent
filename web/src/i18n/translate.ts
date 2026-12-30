@@ -48,7 +48,7 @@ export function hasReference(area: string): boolean {
  * show when a download may not work.
  */
 export const FAILURE_KEYS =
-  /^(fail|retry|retryShort|quota)\.|^refuse\.(?!(network|timeout|checkArrivedNext|unknown|unknownNext)$)/;
+  /^(fail|retry|retryShort|quota)\.|^refuse\.(?!(network|timeout|checkArrivedNext|unknown|unknownNext)$)|^run\.(\w*(Budget|Cut|Error)|budget|emptyReply|fallbackParse)$/;
 
 let failures: Promise<void> | null = null;
 const arrivals = new Set<() => void>();

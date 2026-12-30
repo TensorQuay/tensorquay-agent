@@ -114,8 +114,8 @@ pub enum ServerFrame {
         /// The bounded network destination when this failure concerns egress.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<crate::ErrorTarget>,
-        /// Why a task's environment didn't start or keeps ending, beside its code; written by the gateway only, absent when
-        /// nothing more is known. A page that doesn't know the word says what the code says.
+        /// Why a task's environment didn't start or keeps ending, beside its code (revision 19); written by the gateway only,
+        /// absent when nothing more is known. A page that doesn't know the word says what the code says.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cause: Option<crate::StartCause>,
     },
@@ -142,6 +142,35 @@ pub enum ServerFrame {
         /// The new title: 1 to 200 characters on one line, not blank, without control characters.
         #[schemars(length(min = 1, max = 200))]
         title: String,
+    },
+    /// Gateway to clients only (ADR-0048, section 4): what the person has left out of the task changed, and this is the whole
+    /// list as it stands now; empty when everything is back. Unsequenced and never stored; the conversation record is the
+    /// durable view. A runtime never sends or receives it, so it takes no revision row (ADR-0026).
+    #[serde(rename = "history.left_out.changed")]
+    HistoryLeftOutChanged {
+        /// The parts, in the history's order.
+        #[serde(deserialize_with = "crate::left_out::parts")]
+        #[schemars(length(max = 64))]
+        left_out: Vec<crate::LeftOutPart>,
+    },
+    /// The watchers that run in the task's sandbox now (revision 19, ADR-0042): the whole list, after each start and end and
+    /// after each registration. A run's events follow one another without a gap, so `watcher.started` and `watcher.ended` are
+    /// journaled only after it; this says at once what the journal can't yet. From the runtime to the gateway, which passes it on
+    /// to the open pages. Unsequenced and never stored.
+    #[serde(rename = "watchers.now")]
+    WatchersNow {
+        /// Oldest first; empty when none runs.
+        #[serde(deserialize_with = "crate::watcher::running")]
+        #[schemars(length(max = 3))]
+        watchers: Vec<crate::RunningWatcher>,
+    },
+    /// The run has begun and its runtime still loads the earlier part of the task (revision 19, ADR-0048): said once that has
+    /// taken three seconds, and again every three seconds, so that a page opened meanwhile hears it. From the runtime to the
+    /// gateway, which passes it on to the open pages; the run's next event ends it. Unsequenced and never stored.
+    #[serde(rename = "run.loading")]
+    RunLoading {
+        /// The run.
+        run_id: RunId,
     },
     /// Gateway to clients only (ADR-0034, the slice S6 contract): the task's agent team changed, on the lead's stream
     /// and each member's. Unsequenced, never stored and never in a replay, so it never moves a client's cursor; at most
@@ -341,6 +370,9 @@ impl ServerFrame {
                 "workspace.reply",
                 "message.queue",
                 "task.titled",
+                "history.left_out.changed",
+                "watchers.now",
+                "run.loading",
                 "team.changed",
                 "screen.notice",
                 "screen.sign_out.done",

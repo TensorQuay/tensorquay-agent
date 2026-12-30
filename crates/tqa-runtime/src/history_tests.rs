@@ -102,3 +102,158 @@ fn rt_i_117_a_history_that_lacks_something_is_refused() -> TestResult {
     }
     Ok(())
 }
+
+/// `count` runs of twelve steps, each summed up before its ninth.
+fn journal(count: u64) -> Result<Vec<ServerFrame>, Box<dyn std::error::Error>> {
+    let mut frames: Vec<ServerFrame> = Vec::new();
+    let add = |frames: &mut Vec<ServerFrame>, run: &str, step: u64, event: &Value| {
+        let mut frame = json!({"type": "event", "seq": frames.len() + 1, "ts": "2002-01-01T00:00:00Z", "event": event});
+        if !run.is_empty() {
+            frame["run_id"] = run.into();
+        }
+        if step > 0 {
+            frame["step"] = step.into();
+        }
+        serde_json::to_vec(&frame)
+            .map_err(Box::<dyn std::error::Error>::from)
+            .and_then(|frame| {
+                frames.push(ServerFrame::parse(&frame)?);
+                Ok(())
+            })
+    };
+    for _ in 0..count {
+        let run = format!("r-{}", frames.len() + 1);
+        add(
+            &mut frames,
+            "",
+            0,
+            &json!({"type": "message.user", "text": "go on", "attachments": []}),
+        )?;
+        add(
+            &mut frames,
+            &run,
+            0,
+            &json!({"type": "run.started", "run_id": run}),
+        )?;
+        for step in 1..=12 {
+            if step == 9 {
+                let plan =
+                    tqa_context::plan_compaction_keeping(&frames, 6)?.ok_or("nothing to fold")?;
+                let summary = serde_json::to_value(&plan.fallback)?;
+                add(
+                    &mut frames,
+                    &run,
+                    step - 1,
+                    &json!({"type": "compaction", "through_seq": plan.through_seq, "source": "fallback", "version": 1, "summary": summary}),
+                )?;
+            }
+            let call = format!("{run}-{step}");
+            for event in [
+                json!({"type": "step.started", "step": step, "attempt": 1}),
+                json!({"type": "tool.call", "call_id": call, "name": "read_file", "arguments": {"path": "a.md"}}),
+                json!({"type": "model.completed", "step": step, "attempt": 1, "finish_reason": "tool_calls"}),
+                json!({"type": "tool.result", "call_id": call, "status": "ok", "content": "read"}),
+                json!({"type": "step.completed", "step": step, "duration_ms": 1}),
+            ] {
+                add(&mut frames, &run, step, &event)?;
+            }
+        }
+        add(
+            &mut frames,
+            &run,
+            0,
+            &json!({"type": "run.completed", "run_id": run}),
+        )?;
+    }
+    Ok(frames)
+}
+
+/// What the kept frames are, and what they count, one by one.
+fn right(kept: &Kept, whole: &[ServerFrame]) -> TestResult {
+    let cut = tqa_context::from_summary(whole).unwrap_or_else(|| whole.to_vec());
+    assert_eq!(kept.frames(), cut);
+    let mut again = Kept::new();
+    for frame in cut {
+        again.push(frame, RuntimeLimits::RECOMMENDED)?;
+    }
+    assert_eq!((kept.count, kept.bytes), (again.count, again.bytes));
+    assert_eq!(kept.count, kept.frames().len());
+    Ok(())
+}
+
+// TEST: RT-I-123
+/// With each summary the memory lets go of what lies before the task's end, while it is loaded as well: a task of many runs takes
+/// no more than one of a few, and its limits don't count what is gone.
+#[test]
+fn rt_i_123_the_memory_keeps_the_end_of_the_task() -> TestResult {
+    let (short, long) = (journal(4)?, journal(40)?);
+    let limits = RuntimeLimits {
+        history_frames: 300,
+        ..RuntimeLimits::RECOMMENDED
+    };
+    let filled = |whole: &[ServerFrame]| -> Result<Kept, Box<dyn std::error::Error>> {
+        let mut kept = Kept::new();
+        for (at, frame) in whole.iter().enumerate() {
+            kept.push(frame.clone(), limits)?;
+            if at % 97 == 0 {
+                right(&kept, &whole[..=at])?;
+            }
+        }
+        right(&kept, whole)?;
+        Ok(kept)
+    };
+    let (few, many) = (filled(&short)?, filled(&long)?);
+    assert_eq!(few.count, many.count);
+    assert!(many.count * 10 < long.len(), "control: {}", many.count);
+    Ok(())
+}
+
+// TEST: RT-I-123
+/// A run has the frames when its own summary comes: they are cut once it gives them back.
+#[test]
+fn rt_i_123_what_a_run_has_is_cut_when_it_comes_back() -> TestResult {
+    let whole = journal(6)?;
+    let limits = RuntimeLimits::RECOMMENDED;
+    // The sixth run's message is where it begins.
+    let begin = whole.len() / 6 * 5;
+    let mut kept = Kept::new();
+    for frame in &whole[..begin] {
+        kept.push(frame.clone(), limits)?;
+    }
+    let given = kept.take();
+    for frame in &whole[begin..] {
+        kept.push(frame.clone(), limits)?;
+    }
+    assert_eq!(
+        kept.frames().len(),
+        whole.len() - begin,
+        "nothing is cut yet"
+    );
+    kept.give_back(given)?;
+    right(&kept, &whole)
+}
+
+// TEST: RT-I-123
+/// The stored history joins its tail also when it begins at a summary, and a gap between the two is still one.
+#[test]
+fn rt_i_123_a_cut_history_joins_its_tail() -> TestResult {
+    let whole = journal(5)?;
+    let at = whole.len() - 7;
+    let stored = tqa_context::from_summary(&whole[..at]).ok_or("it wasn't cut")?;
+    let tail = |from: usize| -> Vec<(Seq, ServerFrame)> {
+        let frames = whole[from..].iter();
+        frames
+            .filter_map(|frame| Some((super::sequence(frame)?, frame.clone())))
+            .collect()
+    };
+    let watermark = Seq::from(at as u64);
+    let joined = super::merge_history(stored.clone(), tail(at), watermark)?;
+    assert_eq!(joined.len(), stored.len() + 7);
+    assert!(super::merge_history(stored.clone(), tail(at + 1), watermark).is_err());
+    assert!(super::merge_history(stored[..5].to_vec(), tail(at), watermark).is_err());
+    assert!(
+        super::merge_history(whole[1..at].to_vec(), Vec::new(), watermark).is_err(),
+        "no head, and not from the first"
+    );
+    Ok(())
+}

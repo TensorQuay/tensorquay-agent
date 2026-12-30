@@ -10,6 +10,11 @@ const workspaceStages = [
   { state: "queued", queue: { ahead: 0, reason: "workspace" } },
   { state: "creating" },
 ];
+/** A microVM task whose environment's file system the gateway builds, after an upgrade say (WEB-E2E-394). */
+const buildStages = [
+  { state: "queued", queue: { ahead: 0, reason: "environment_build" } },
+  { state: "creating" },
+];
 /**
  * As the gateway: the environment is up and has been given the message, and no run has taken it yet. No frame says that
  * it was handed over; the list does, when it is read (GW-I-652).
@@ -22,6 +27,7 @@ const plans = new Map([
   ["Wait for a free slot", stages],
   ["Wait for the workspace", workspaceStages],
   ["Wait for the environment", environmentStages],
+  ["Wait for the build", buildStages],
   // Its environment fails once it has waited (stream.mjs, beginRun).
   ["Fail before starting, after a wait", stages],
 ]);

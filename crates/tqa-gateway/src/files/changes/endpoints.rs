@@ -32,10 +32,22 @@ pub(crate) struct RunChanges {
     files: Vec<FileChange>,
 }
 
+/// Other parameters are passed over, as the route did before it had one of its own (GW-I-738).
+#[derive(Deserialize)]
+pub(crate) struct ChangesQuery {
+    /// Read the live side only if that starts no sandbox: `409 sandbox_not_ready` when the run has no closing snapshot
+    /// and a microVM workspace has no sandbox live (GW-I-660).
+    #[serde(default)]
+    if_awake: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DiffQuery {
     path: String,
+    /// As [`ChangesQuery::if_awake`].
+    #[serde(default)]
+    if_awake: bool,
 }
 
 /// The two manifests around a run, the second read from the live workspace when no later snapshot exists.
@@ -50,7 +62,7 @@ async fn compared(
     state: &State,
     user: &User,
     id: &ConversationId,
-    run: &str,
+    (run, may_wake): (&str, bool),
 ) -> Result<Compared, GatewayError> {
     if run.is_empty()
         || run.len() > 64
@@ -79,9 +91,11 @@ async fn compared(
         ))
     })
     .await?;
-    let after = match after {
-        Some(after) => Arc::new(after),
-        None => live_manifest(state, user, (id, workspace, block_images), &before).await?,
+    let after = if let Some(after) = after {
+        Arc::new(after)
+    } else {
+        let live = (id, workspace, block_images.then_some(may_wake));
+        live_manifest(state, user, live, &before).await?
     };
     Ok(Compared {
         before,
@@ -91,20 +105,75 @@ async fn compared(
     })
 }
 
+/// How many files differ now from what they were just before the message at `from` went out (ADR-0048, section 16), whoever
+/// changed them. `None` without a record from then, when either side was cut at a bound, or when only a sandbox that
+/// isn't running could say: a question starts none.
+///
+/// # Errors
+/// The access errors of the files view; storage and host I/O failures.
+pub(crate) async fn changed_since(
+    state: &State,
+    user: &User,
+    id: &ConversationId,
+    from: i64,
+) -> Result<Option<usize>, GatewayError> {
+    let binding = access(state, user.id, id, false).await?;
+    let (workspace, block_images) = (binding.id, binding.block_images());
+    let conversation = crate::conversations::uuid(id)?;
+    let Some(snapshot) = crate::io::bounded(
+        state.config.io_timeout(),
+        &state.cancel,
+        store::just_before(&state.pool, &state.storage, conversation, from),
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let storage_root = state.config.storage_root.clone();
+    let counted = async {
+        let read_root = storage_root.clone();
+        let before = blocking(move || Place::new(&read_root, workspace).read(snapshot)).await?;
+        // A question starts no sandbox (ADR-0048, section 16).
+        let live = (id, workspace, block_images.then_some(false));
+        let after = live_manifest(state, user, live, &before).await?;
+        if before.truncated || after.truncated {
+            return Ok(None);
+        }
+        blocking(move || {
+            let blobs = Place::new(&storage_root, workspace).blobs();
+            let changes = compare::changes(&before, &after, &blobs);
+            // Memory's own folder is no work of the task, as in `task_files`.
+            let files = changes
+                .iter()
+                .filter(|change| !change.path.starts_with(".memory/"));
+            Ok(Some(files.count()))
+        })
+        .await
+    };
+    match counted.await {
+        Err(
+            GatewayError::ChangesUnavailable
+            | GatewayError::FilesUnavailable
+            | GatewayError::Conflict("sandbox_not_ready" | "workspace_editor_needed"),
+        ) => Ok(None),
+        counted => counted,
+    }
+}
+
 /// The workspace's live manifest compared with `before`: one live scan per workspace at a time, bounded like any
-/// request. On Firecracker it is read through the runtime of a sandbox on the workspace, the owner's
-/// started if none is (ADR-0030 D1).
+/// request. On Firecracker (`microvm`: whether a sandbox may be started for it) it is read through the runtime of a
+/// sandbox on the workspace, the owner's started if none is (ADR-0030 D1).
 async fn live_manifest(
     state: &State,
     user: &User,
-    (id, workspace, block_images): (&ConversationId, Uuid, bool),
+    (id, workspace, microvm): (&ConversationId, Uuid, Option<bool>),
     before: &Manifest,
 ) -> Result<Arc<Manifest>, GatewayError> {
     let mut limits = super::limits(&state.config.files);
     limits.deadline = Some(std::time::Instant::now() + state.config.io_timeout());
     let previous = before.clone();
-    if block_images {
-        let link = crate::files::holder::runtime(state, user, id, (workspace, true)).await?;
+    if let Some(may_wake) = microvm {
+        let link = crate::files::holder::runtime(state, user, id, (workspace, may_wake)).await?;
         let via = super::linked::Via {
             links: &state.links,
             conversation: &link,
@@ -144,13 +213,14 @@ fn live(
 ///
 /// # Errors
 /// `404` for an unknown run, `404 changes_unavailable` when it was not recorded, `403`, `409 files_unavailable`,
-/// host I/O failures.
+/// host I/O failures; with `if_awake`, `409 sandbox_not_ready` rather than starting a sandbox.
 pub(crate) async fn run_changes(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
     UrlPath((id, run)): UrlPath<(ConversationId, String)>,
+    Query(query): Query<ChangesQuery>,
 ) -> Result<Json<RunChanges>, GatewayError> {
-    let compared = compared(&state, &user, &id, &run).await?;
+    let compared = compared(&state, &user, &id, (&run, !query.if_awake)).await?;
     let live = compared.bounds.after.is_none();
     let running = compared.bounds.running;
     let truncated = compared.before.truncated || compared.after.truncated;
@@ -187,7 +257,7 @@ pub(crate) async fn diff(
     }
     let path = target.to_string();
     let max = usize::try_from(state.config.files.diff_bytes).unwrap_or(usize::MAX);
-    let compared = compared(&state, &user, &id, &run).await?;
+    let compared = compared(&state, &user, &id, (&run, !query.if_awake)).await?;
     let diff = blocking(move || {
         compare::unified(
             &compared.before,

@@ -10,7 +10,11 @@ use async_trait::async_trait;
 use super::{
     a11y::{A11y, Node, Window},
     desktop::{Desktop, OwnBrowser},
-    driver::{DriverError, ElementAct, RawElement, RawSnapshot, ScreenDriver, ScreenState, Source},
+    driver::{
+        DriverError, ElementAct, Passwords, RawElement, RawSnapshot, ScreenDriver, ScreenState,
+        Source,
+    },
+    raster::Rect,
     x11::{Runner, XDOTOOL, XDo, XWININFO},
 };
 
@@ -187,6 +191,8 @@ pub(super) struct Tree {
     pub(super) focusable: Vec<String>,
     pub(super) extents: HashMap<String, (i32, i32, i32, i32)>,
     pub(super) done: StdMutex<Vec<String>>,
+    /// The application has a tree and doesn't answer for it.
+    pub(super) stalled: bool,
 }
 
 impl Tree {
@@ -207,6 +213,9 @@ impl Tree {
 #[async_trait]
 impl A11y for Tree {
     async fn window(&self, _: u32) -> Result<Option<Window>, DriverError> {
+        if self.stalled {
+            return Err(DriverError::Unavailable("no answer in time".into()));
+        }
         Ok(self.window.clone())
     }
 
@@ -242,6 +251,8 @@ impl A11y for Tree {
 #[derive(Default)]
 pub(super) struct Page {
     pub(super) done: StdMutex<Vec<String>>,
+    /// It doesn't answer where its password fields are.
+    pub(super) silenced: bool,
 }
 
 #[async_trait]
@@ -286,9 +297,25 @@ impl ScreenDriver for Page {
         self.record(format!("key {}", keys.join("+")));
         Ok(())
     }
+
+    async fn password_fields(&self) -> Result<Passwords, DriverError> {
+        if self.silenced {
+            return Err(DriverError::Unavailable("no answer in time".into()));
+        }
+        Ok(Passwords {
+            window: "page-1".into(),
+            fields: Self::password().into_iter().collect(),
+            ..Passwords::default()
+        })
+    }
 }
 
 impl Page {
+    /// Where its page shows a password field.
+    pub(super) fn password() -> Option<Rect> {
+        Rect::new(500, 200, 240, 32)
+    }
+
     pub(super) fn record(&self, what: String) {
         if let Ok(mut done) = self.done.lock() {
             done.push(what);
@@ -337,6 +364,8 @@ pub(super) fn mousepad() -> Tree {
                 node("push button", "Save", &["sensitive"], None, ":1.5/save"),
                 node("push button", "Print", &[], None, ":1.5/print"),
             ],
+            place: None,
+            partial: false,
         }),
         ..Tree::default()
     }

@@ -252,6 +252,7 @@ with a peak resident-memory recorder to compare the single-worker and eight-work
 
 `untrusted::wrap(source, attributes, body)` puts content from outside the conversation (a web page, a channel message)
 in one delimited block the system prompt tells the model is data, never instructions (ADR-0014 point 10). The opening
-tag holds the source and the attributes in the order given, with escaped values; the closing tag repeats an id derived
-from the source, attributes and body, so the body can't end the block and the same inputs give the same block. Source
-and attribute names are `[a-z_]{1,32}`. `fetch_url` uses it now; the channel tools will too (TOOL-U-035, SEC-034).
+tag holds the source and the attributes in the order given, with escaped values; the closing tag repeats an id that
+random bytes of the running program go into, so the body can't hold it (SEC-074); the same words from the same place
+give the same block while the program runs. Whatever in the body looks like one of our two tags has its `<` written as
+`&lt;`; every other byte stays as it came (SEC-075). Source and attribute names are `[a-z_]{1,32}`. `fetch_url` uses it now; the channel tools will too (TOOL-U-035, SEC-034).

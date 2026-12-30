@@ -1,5 +1,7 @@
 // The egress allow-list admin API on the fake front (slice 4, ADR-0028): a seeded store with canonical hosts, versions,
 // 409s, 400 details from the closed reason list and Idempotency-Key replay, like src/test/egress.ts for the unit tests.
+import { randomUUID } from "node:crypto";
+
 import { onReset, seededMap } from "./state.mjs";
 const HOST = /^(?:[a-z0-9*][a-z0-9.*-]{0,252}|[0-9a-f:.]{2,45})$/;
 /** The contract's bounds for a rule's ports and the list (AdminEgressRuleWrite, AdminEgressRules). */
@@ -209,4 +211,17 @@ export async function egressRoute(url, method, read, key, answer) {
     remove(decodeURIComponent(host), url, answer);
   else return false;
   return true;
+}
+
+/** One refused site of the conversation's run, as the gateway keeps it for a page opened later (GET …/egress-refusals). */
+export function keepRefusal(conversation, target) {
+  const at = new Date().toISOString();
+  (conversation.egressRefusals ??= []).push({
+    id: randomUUID(),
+    run_id: conversation.run,
+    ...target,
+    reason: "not_listed",
+    first_at: at,
+    last_at: at,
+  });
 }

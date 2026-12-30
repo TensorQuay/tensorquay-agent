@@ -25,6 +25,24 @@ export const markdownFrames = events.map((event, index) => {
   return frame(index + 1, event, step);
 });
 
+/** "Show files" and, from its second line on, the Markdown the run answers with, a few characters at a time (WEB-E2E-249). */
+export const shownAnswer = (text) =>
+  text.startsWith("Show files\n") ? text.slice(text.indexOf("\n") + 1) : null;
+export function shownFrames(answer) {
+  const said = [
+    { type: "message.user", text: "", attachments: [] },
+    { type: "run.started", run_id: "run-example" },
+    { type: "step.started", step: 1 },
+    ...(answer.match(/[\s\S]{1,24}/g) ?? []).map((text) => ({
+      type: "text.delta",
+      text,
+    })),
+    { type: "step.completed", step: 1, duration_ms: 100 },
+    { type: "run.completed", run_id: "run-example" },
+  ];
+  return said.map((event, index) => frame(index + 1, event, 1));
+}
+
 // A final answer with a files table (short path and size columns beside a long prose column) and a table
 // too wide for the transcript column, which must scroll inside its own container.
 const wideColumns = Array.from(
@@ -46,3 +64,10 @@ export const tableAnswer = [
   `| ${wideColumns.map(() => "---").join(" | ")} |`,
   `| ${wideColumns.map((name) => `${name.toLowerCase()}-measurement`).join(" | ")} |`,
 ].join("\n");
+
+/** The frames of a message that asks for a written answer; null for any other message. */
+export function answerFrames(text) {
+  const shown = shownAnswer(text);
+  if (shown !== null) return shownFrames(shown);
+  return text.startsWith("Stream Markdown") ? markdownFrames : null;
+}

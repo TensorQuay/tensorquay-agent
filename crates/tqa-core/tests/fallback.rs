@@ -264,6 +264,7 @@ fn core_u_022_the_retry_prompt_names_the_instructions_label() -> TestResult {
                 delay_ms: 0,
                 reason: format!("fallback_parse: {code}"),
                 provider_message: None,
+                provider_code: None,
                 fallback_problem: None,
             },
             Event::StepStarted {

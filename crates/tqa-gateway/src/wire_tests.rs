@@ -67,6 +67,7 @@ fn gw_i_035_only_run_lifecycle_events_move_the_client_sandbox_state()
         (
             Event::RunCancelled {
                 run_id: run_id.clone(),
+                cause: None,
             },
             Some(SandboxState::Idle),
         ),
@@ -77,6 +78,8 @@ fn gw_i_035_only_run_lifecycle_events_move_the_client_sandbox_state()
                 code: ErrorCode::Internal,
                 provider_message: None,
                 too_long: None,
+                provider_code: None,
+                failure: None,
             },
             Some(SandboxState::Idle),
         ),

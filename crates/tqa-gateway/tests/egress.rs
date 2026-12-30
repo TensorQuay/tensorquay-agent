@@ -144,26 +144,30 @@ async fn gw_i_012_allowed_destinations_pass_and_denied_ones_get_403_a_log_and_a_
         );
         // A listed host on another port, an unlisted host, an unlisted IP literal and the database's port on the listed
         // host are denied (SEC-006).
-        for denied in [
-            format!("127.0.0.1:{}", port.wrapping_add(1).max(1)),
-            format!("evil.example:{port}"),
-            format!("192.0.2.10:{port}"),
-            "127.0.0.1:5432".to_owned(),
-        ] {
-            let answer = through(proxy, &format!("CONNECT {denied} HTTP/1.1\r\n\r\n")).await?;
-            assert!(answer.starts_with("HTTP/1.1 403"), "{denied}: {answer}");
+        let refused = [
+            ("127.0.0.1".to_owned(), port.wrapping_add(1).max(1)),
+            ("evil.example".to_owned(), port),
+            ("192.0.2.10".to_owned(), port),
+            ("127.0.0.1".to_owned(), 5432),
+        ];
+        for (host, port) in &refused {
+            let answer = through(proxy, &format!("CONNECT {host}:{port} HTTP/1.1\r\n\r\n")).await?;
+            assert!(answer.starts_with("HTTP/1.1 403"), "{host}:{port}: {answer}");
         }
-        // SEC-001: the denial reaches the transcript as a structured, unsequenced notice. Under load the sandbox's
-        // state notice may still come first.
-        let mut target = None;
-        for _ in 0..8 {
+        // SEC-001: each denial reaches the transcript as a structured, unsequenced notice, once. The program has its answer
+        // first (GW-I-721), so two in a row may be told in either order, and the sandbox's state notice may come between.
+        let mut told = Vec::new();
+        for _ in 0..12 {
             let (_, frame) = stream.next().await?;
-            target = egress_notice(frame)?;
-            if target.is_some() {
+            told.extend(egress_notice(frame)?);
+            if told.len() == refused.len() {
                 break;
             }
         }
-        assert_eq!(target, Some(("127.0.0.1".to_owned(), port.wrapping_add(1).max(1))));
+        told.sort();
+        let mut expected = refused.to_vec();
+        expected.sort();
+        assert_eq!(told, expected);
         let logs = capture.text()?;
         assert!(
             logs.lines().any(|line| line.contains("WARN")

@@ -1,0 +1,548 @@
+# Where each test that a plain run leaves out does run: read by tools/skipped_tests.py (G-16), which fails for a skipped
+# test, a browser suite, or a driver's case or option that has no lane here. A new reason to skip needs a line here.
+#
+# A lane is one of:
+#   "<workflow>.yml: <text>"   a job on GitHub; the text must stand in that workflow, outside its comments;
+#   "release run: <step>"      a step of the release run; docs/TEST-PLAN.md section 1b has its row and its last run;
+#   "by hand: <name>"          run by a person when it is needed; it has its row there too.
+# "not a test: <why>" stands in a lane's place for what a test starts itself, and for a tool that is written as a test;
+# "not yet: <why>" for a case that waits for something the product doesn't have.
+
+# Reasons with which a stack suite's file says that it needs its own stack. Its suite's lane, below, is its lane.
+own-suite = [
+  "Requires the *", "Requires an owned stack from the demo driver", "runs on the catch-up stack suite only",
+]
+
+# Options that choose no other case: where to write, how much, how long.
+tuning = [
+  "--base-url", "--baseline-commit", "--baseline-tags", "--candidate-only", "--candidate-tags", "--channel",
+  "--concurrency", "--context-window", "--conversations", "--delay-ms", "--desktops-every", "--dry-run", "--exclude",
+  "--expect-compaction", "--from", "--history", "--hours", "--ids", "--index-only", "--interval", "--journal", "--json",
+  "--keep", "--keep-logs", "--kvm", "--large-file", "--logs", "--max-output", "--minutes", "--must-hold", "--needs-summaries",
+  "--note", "--out", "--output", "--parallel", "--path", "--phase", "--pin-cpu", "--project", "--protocols",
+  "--quiet-wait", "--random-ops", "--rate", "--record", "--rehearsal", "--relay-capacity", "--requests",
+  "--returns-every", "--rotate-after", "--rounds", "--runs", "--samples", "--seed", "--size-mib", "--starts", "--steps", "--storage-mib",
+  "--stories", "--tasks", "--teams-every", "--to", "--token-file", "--warmups", "--watchers-every", "--while-pid",
+  "--window",
+]
+
+[lanes]
+every-change = "ci.yml: ./tools/check.sh --skip-audit"
+web = "web.yml: corepack pnpm run test:e2e"
+gateway = "gateway.yml: cargo nextest run -p tqa-gateway --run-ignored all --no-fail-fast --retries 1"
+gateway-stack = "gateway.yml: cargo nextest run -p tqa-gateway --run-ignored all --no-fail-fast -E 'binary(compose) | binary(robustness_stack) | binary(admin_sandboxes_stack)'"
+gateway-clone = "gateway.yml: cargo nextest run -p tqa-sandbox --test workspace_clone --run-ignored all"
+docker = "docker.yml: cargo nextest run -p tqa-sandbox --run-ignored all"
+runtime = "runtime.yml: cargo nextest run -p tqa-runtime --test docker_image --test link_runs --run-ignored all"
+runtime-images = "runtime.yml: runtime_tests=(--test runtime_image)"
+runtime-workstation = "runtime.yml: runtime_tests+=(--test runtime_recovery --test runtime_posture)"
+runtime-starts = "runtime.yml: binary(template_files) | test(sec_010_a_process_storm_stops_at_the_pids_limit)"
+images = "images.yml: python3 -m unittest -v test_images.ImageHardening test_images.DesktopInputTool test_images.DesktopBrowserPolicy test_images.ImageFonts"
+
+demo-basic = "gateway.yml: python3 deploy/tests/demo.py - name"
+demo-ux = "gateway.yml: demo.py --suite ux"
+demo-environment = "gateway.yml: demo.py --suite environment"
+demo-files = "web-stack.yml: demo.py --suite files"
+demo-settings = "web-stack.yml: demo.py --suite settings"
+demo-task-page = "web-stack.yml: demo.py --suite task-page"
+demo-previews = "web-stack.yml: demo.py --suite previews"
+demo-accounts = "web-stack.yml: demo.py --suite accounts"
+demo-password-reset = "web-stack.yml: demo.py --suite password-reset"
+demo-models-people = "web-stack.yml: demo.py --suite models-people"
+demo-key-use = "web-stack.yml: demo.py --suite key-use"
+demo-workspaces = "web-stack.yml: demo.py --suite workspaces"
+demo-channel-members = "web-stack.yml: demo.py --suite channel-members"
+demo-queue = "web-stack.yml: demo.py --suite queue"
+demo-titles = "web-stack.yml: demo.py --suite titles"
+demo-reply-cut = "web-stack.yml: demo.py --suite reply-cut"
+demo-egress = "web-stack.yml: demo.py --suite egress"
+demo-agents = "web-stack.yml: demo.py --suite agents"
+demo-catch-up = "web-stack.yml: demo.py --suite catch-up"
+egress-pages = "web-stack.yml: for module in web_admin web_key_use web_connector web_host_keys web_refused_stays; do"
+egress-profile = "web-stack.yml: egress.web_connector --profile"
+egress-push = "web-stack.yml: egress.web_key_use --push"
+
+sandbox = "release run: sandbox"
+extcheck = "release run: extcheck"
+runtime-step = "release run: runtime"
+probes = "release run: probes"
+ignored = "release run: ignored"
+kvm-gate = "release run: kvm-gate"
+perf-release = "release run: perf-release"
+perf-002-disk = "release run: perf-002-disk"
+perf-concurrency = "release run: perf-concurrency"
+perf-idle = "release run: perf-idle"
+perf-io = "release run: perf-io"
+perf-io-vm = "release run: perf-io-vm"
+perf-start = "release run: perf-start"
+perf-start-fc = "release run: perf-start-fc"
+rootfs = "release run: rootfs"
+release-checks = "release run: release-checks"
+testkit = "release run: testkit"
+gate-demos = "release run: gate-demos"
+installation = "release run: installation"
+channels = "release run: channels"
+robustness = "release run: robustness"
+connector-isolation = "release run: connector-isolation"
+connector-life = "release run: connector-life"
+host-keys-steps = "release run: host-keys"
+web-search = "release run: web-search"
+e2e-tasks = "release run: e2e-tasks"
+history-isolation = "release run: history-isolation"
+vm-stories = "release run: vm-stories"
+desktop-live = "release run: desktop-live"
+skills = "release run: skills"
+asleep = "release run: asleep"
+artefacts = "release run: microvm-artefacts"
+desktop-save = "release run: desktop-save"
+vm-pids = "release run: vm-pids"
+suites-local = "release run: demo-local"
+suites-microvm = "release run: demo-microvm"
+long-stories = "release run: long-stories"
+
+soak = "by hand: soak"
+big-copies = "by hand: big copies"
+long-waits = "by hand: long waits"
+live-model = "by hand: live model"
+docker-desktop = "by hand: Docker Desktop restart"
+internet = "by hand: internet"
+limits = "by hand: long limits"
+upgrade = "by hand: upgrade check"
+installer = "by hand: installer"
+model-evaluations = "by hand: model evaluations"
+
+# --- Rust: #[ignore] ---------------------------------------------------------------------------------------------------
+
+[[skip]]
+kind = "rust"
+files = ["crates/tqa-gateway/*"]
+reasons = [
+  "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set", "requires TQA_DATABASE_URL and DATABASE_URL",
+  "requires PostgreSQL",
+]
+lanes = ["gateway"]
+
+[[skip]]
+kind = "rust"
+files = ["crates/tqa-gateway/tests/compose.rs"]
+reasons = ["needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1"]
+lanes = ["gateway-stack"]
+
+[[skip]]
+kind = "rust"
+files = ["crates/tqa-gateway/tests/robustness_stack.rs", "crates/tqa-gateway/tests/admin_sandboxes_stack.rs"]
+reasons = [
+  "requires TQA_DOCKER_TESTS=1 and built gateway, runtime, web and model images",
+  "requires TQA_DOCKER_TESTS=1, built gateway, runtime, web and model images, and the web's Playwright browser",
+]
+lanes = ["gateway-stack"]
+
+[[skip]]
+kind = "rust"
+files = ["crates/tqa-sandbox/*"]
+reasons = [
+  "needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1",
+  "needs Docker; run with --run-ignored all and TQA_DOCKER_TESTS=1 through tools/rootless-test.sh",
+]
+lanes = ["docker"]
+
+[[skip]]
+kind = "rust"
+reasons = ["needs Docker, TQA_DOCKER_TESTS=1 and a built runtime image"]
+lanes = ["runtime-images"]
+
+[[skip]]
+kind = "rust"
+reasons = [
+  "needs Docker, TQA_DOCKER_TESTS=1 and a Workstation runtime image",
+  "needs Docker, a Workstation image, TQA_DOCKER_TESTS=1 and TQA_ALLOW_DEV_HOST_GATEWAY=1",
+]
+lanes = ["runtime-workstation"]
+
+[[skip]]
+kind = "rust"
+reasons = [
+  "needs Docker and a runtime image",
+  "needs Docker, TQA_DOCKER_TESTS=1 and a Workstation runtime image; run with --run-ignored all",
+]
+lanes = ["runtime-starts"]
+
+[[skip]]
+kind = "rust"
+files = ["crates/tqa-runtime/tests/docker_image.rs"]
+reasons = [
+  "requires Docker and the built tqa-runtime:dev image", "requires Docker and the built runtime image",
+  "requires Docker and the built tqa-runtime:workstation image",
+  "requires Docker and TQA_RUNTIME_TEST_IMAGE=tqa-runtime:workstation",
+]
+lanes = ["runtime"]
+
+[[skip]]
+kind = "rust"
+files = ["crates/tqa-runtime/tests/documented_environment.rs"]
+reasons = [
+  "requires Docker and the built tqa-runtime:base and tqa-runtime:workstation images",
+  "requires Docker and the built tqa-runtime:workstation image",
+]
+lanes = ["runtime-step"]
+
+[[skip]]
+kind = "rust"
+reasons = ["needs Docker opt-in and gateway, runtime and clone-probe image pins"]
+lanes = ["gateway-clone"]
+
+[[skip]]
+kind = "rust"
+reasons = [
+  "needs Docker, TQA_DOCKER_TESTS=1 and the Desktop image (TQA_DESKTOP_TEST_IMAGE)",
+  "needs Docker, TQA_DOCKER_TESTS=1, a fixed gateway image pin and Workstation runtime",
+  "needs the egress stack plus TQA_PUBLIC_NETWORK_TESTS=1 and working public TCP/DNS",
+  "needs the egress stack plus the Desktop image under test in TQA_DESKTOP_TEST_IMAGE",
+  "needs the egress stack, the Desktop image in TQA_DESKTOP_TEST_IMAGE, the web image and Playwright",
+]
+lanes = ["sandbox"]
+
+[[skip]]
+kind = "rust"
+reasons = ["needs KVM and host setup"]
+lanes = ["kvm-gate"]
+
+[[skip]]
+kind = "rust"
+files = ["crates/tqa-sandbox/src/firecracker/*", "crates/tqa-sandbox/tests/firecracker_kvm.rs"]
+reasons = ["docker"]
+lanes = ["kvm-gate"]
+
+[[skip]]
+kind = "rust"
+reasons = [
+  "needs Docker and TQA_DOCKER_TESTS=1", "needs Docker and TQA_E2E_RUNTIME_IMAGE",
+  "needs Docker, TQA_DOCKER_TESTS=1 and a built Workstation image (TQA_RUNTIME_TEST_IMAGE)",
+  "needs Docker, TQA_DOCKER_TESTS=1 and a built Workstation image (TQA_RUNTIME_TEST_IMAGE, TQA_RUNTIME_BASE_TEST_IMAGE)",
+]
+lanes = ["extcheck"]
+
+[[skip]]
+kind = "rust"
+reasons = ["needs Docker and the desktop-probe image (TQA_DESKTOP_PROBE_IMAGE)"]
+lanes = ["probes"]
+
+[[skip]]
+kind = "rust"
+reasons = ["runs on the Desktop image's display"]
+lanes = ["desktop-save"]
+
+[[skip]]
+kind = "rust"
+reasons = ["TOOL-E-016 generates 200000 files; run explicitly (it writes to disk)"]
+lanes = ["ignored"]
+
+[[skip]]
+kind = "rust"
+reasons = [
+  "PERF-0* run explicitly", "PERF-050 generates 150000 files; run explicitly for local performance reporting",
+  "PERF-050 writes 384 MiB; run separately in release mode with a peak RSS recorder", "timed in a release build",
+  "a measurement: run alone, with --release",
+]
+lanes = ["perf-release"]
+
+[[skip]]
+kind = "rust"
+reasons = ["needs a real endpoint; set TQA_LLM_LIVE_BASE_URL"]
+lanes = ["live-model"]
+
+[[skip]]
+kind = "rust"
+reasons = ["restarts Docker Desktop; requires a coordinated window and TQA_DOCKER_RESTART_TEST=1"]
+lanes = ["docker-desktop"]
+
+[[skip]]
+kind = "rust"
+reasons = [
+  "started by the tests of this file", "test-only probe; execute inside the owned sandbox with TQA_CLONE_FIXTURE",
+  "runs in the desktop-probe image, on its display", "runs in the desktop-probe image, on its desktop",
+]
+lanes = ["not a test: another test starts it and reads its result"]
+
+[[skip]]
+kind = "rust"
+reasons = [
+  "measures a real engine export read from standard input",
+  "the grounding evaluation's capture: runs in the desktop-probe image with TQA_GROUNDING_DIR",
+]
+lanes = ["not a test: a tool for a measurement"]
+
+# --- The browser cases ---------------------------------------------------------------------------------------------------
+
+[[skip]]
+kind = "web"
+reasons = [
+  "Playwright doesn't answer for WebKit's event streams: proxy-restart-webkit.spec.ts",
+  "macOS draws overlay scrollbars even when told to show them",
+]
+lanes = ["web"]
+
+[[skip]]
+kind = "web"
+files = ["web/e2e/stack-start.spec.ts"]
+reasons = ["The constants are checked at scale 1"]
+lanes = ["web"]
+
+[[skip]]
+kind = "web"
+files = ["web/e2e/composer-shots.spec.ts", "web/e2e/channel-gallery.spec.ts"]
+reasons = [
+  "Set TQA_COMPOSER_SHOTS_DIR to capture the composer's states", "set TQA_CHANNEL_GALLERY_DIR to take the gallery",
+]
+lanes = ["not a test: it takes pictures for a person to look at"]
+
+[[skip]]
+kind = "web"
+files = ["web/e2e/host-keys-stack.spec.ts"]
+reasons = ["The driver's first phase", "The driver's second phase"]
+lanes = ["egress-pages"]
+
+[[skip]]
+kind = "web"
+files = ["web/e2e/screen-stack.spec.ts"]
+reasons = [
+  "The driver's first sign-in phase", "The driver's second sign-in phase", "The driver's last sign-in phase",
+  "The driver's kept case", "The driver's record phase", "The driver's bridge case",
+]
+lanes = ["desktop-live"]
+
+[[skip]]
+kind = "web"
+files = ["web/e2e/screen-stack.spec.ts"]
+reasons = ["The driver's held case"]
+lanes = ["desktop-live"]
+
+[[skip]]
+kind = "web"
+files = ["web/e2e/asleep-stack.spec.ts"]
+reasons = ["On Docker a workspace is read without its sandbox"]
+lanes = ["asleep"]
+
+[[skip]]
+kind = "web"
+files = ["web/e2e/everyday-stack.spec.ts"]
+reasons = ["In Docker a start is over before a person can look"]
+lanes = ["suites-microvm"]
+
+[[skip]]
+kind = "web"
+reasons = ["The microVM installation offers Minimal alone", "The microVM installation offers one environment"]
+lanes = ["suites-local"]
+
+[[skip]]
+kind = "web"
+reasons = ["TQA_STACK_BIG_COPIES=1 runs it: it needs 8 GB of disk for some minutes"]
+lanes = ["big-copies"]
+
+[[skip]]
+kind = "web"
+reasons = ["Waits 16 minutes: TQA_STACK_LONG=1"]
+lanes = ["long-waits"]
+
+# --- Python ----------------------------------------------------------------------------------------------------------------
+
+[[skip]]
+kind = "python"
+reasons = [
+  "needs e2fsprogs", "shellcheck isn't installed", "refusal is observable only as a non-root user",
+  "root can write everywhere", "root looks into every folder",
+]
+lanes = ["every-change"]
+
+[[skip]]
+kind = "python"
+files = ["images/rootfs/test_build_rootfs.py"]
+reasons = ["needs Docker (TQA_DOCKER_TESTS=1)"]
+lanes = ["rootfs"]
+
+[[skip]]
+kind = "python"
+files = ["tools/release/test_images.py"]
+reasons = ["needs Docker (TQA_DOCKER_TESTS=1, TQA_IMAGE_TAG)"]
+lanes = ["images"]
+
+[[skip]]
+kind = "python"
+files = ["tools/release/test_images.py"]
+reasons = ["needs Docker and the built Firecracker artefacts (TQA_FC_ROOTFS_DIR, TQA_FC_KERNEL_DIR)"]
+lanes = ["artefacts"]
+
+[[skip]]
+kind = "python"
+files = ["deploy/tests/recipe_build_e2e.py"]
+reasons = ["needs TQA_DOCKER_TESTS=1 and a Docker engine", "needs TQA_PUBLIC_NETWORK_TESTS=1 (the Debian mirror)"]
+lanes = ["testkit"]
+
+[[skip]]
+kind = "python"
+files = ["deploy/tests/test_skills_overlay.py"]
+reasons = ["renders through the engine's CLI: TQA_DOCKER_TESTS=1"]
+lanes = ["release-checks"]
+
+# --- The browser suites of web/playwright.stack.config.ts ------------------------------------------------------------------
+
+[suites]
+accounts = "demo-accounts"
+admin = "egress-pages"
+agents = "demo-agents"
+asleep = "asleep"
+attachments = "suites-local"
+basic = "demo-basic"
+catch-up = "demo-catch-up"
+channel-members = "demo-channel-members"
+channels = "gate-demos"
+connector = "egress-pages"
+connector-life = "connector-life"
+desktop = "suites-local"
+egress = "demo-egress"
+environment = "demo-environment"
+everyday = "suites-local"
+both-engines = "suites-local"
+going-back = "suites-local"
+files = "demo-files"
+hands = "suites-local"
+host-keys = "egress-pages"
+key-use = "demo-key-use"
+key-use-connector = "egress-pages"
+key-use-push = "egress-push"
+models-people = "demo-models-people"
+password-reset = "demo-password-reset"
+pdf = "suites-local"
+people = "suites-local"
+previews = "demo-previews"
+refused-stays = "egress-pages"
+profile = "egress-profile"
+protocols = "suites-local"
+queue = "demo-queue"
+reply-cut = "demo-reply-cut"
+screen = "desktop-live"
+settings = "demo-settings"
+status = "suites-local"
+task-page = "demo-task-page"
+tasks = "suites-local"
+titles = "demo-titles"
+ux = "demo-ux"
+ux-review = "suites-local"
+watching = "suites-local"
+workspaces = "demo-workspaces"
+
+# --- The drivers, each with its cases and options: the lane first ---------------------------------------------------------
+
+[drivers]
+gateway-stack = [
+  "robustness.py shutdown", "robustness.py outage", "robustness.py lifetime", "sandboxes_stack.py listing",
+  "sandboxes_stack.py stop", "sandboxes_stack.py verdict", "sandboxes_stack.py page",
+]
+demo-basic = ["demo.py --suite basic", "demo.py"]
+demo-ux = ["demo.py --suite ux"]
+demo-environment = ["demo.py --suite environment"]
+demo-files = ["demo.py --suite files", "demo.py --backend docker"]
+demo-settings = ["demo.py --suite settings"]
+demo-task-page = ["demo.py --suite task-page"]
+demo-previews = ["demo.py --suite previews"]
+demo-accounts = ["demo.py --suite accounts"]
+demo-password-reset = ["demo.py --suite password-reset"]
+demo-models-people = ["demo.py --suite models-people"]
+demo-key-use = ["demo.py --suite key-use"]
+demo-workspaces = ["demo.py --suite workspaces"]
+demo-channel-members = ["demo.py --suite channel-members"]
+demo-queue = ["demo.py --suite queue"]
+demo-titles = ["demo.py --suite titles"]
+demo-reply-cut = ["demo.py --suite reply-cut"]
+demo-egress = ["demo.py --suite egress"]
+demo-agents = ["demo.py --suite agents"]
+demo-catch-up = ["demo.py --suite catch-up"]
+egress-pages = ["web_admin.py", "web_connector.py", "web_host_keys.py", "web_key_use.py", "web_refused_stays.py"]
+egress-profile = ["web_connector.py --profile"]
+egress-push = ["web_key_use.py --push"]
+gateway-clone = ["workspace_clone.py"]
+sandbox = [
+  "desktop_live.py tool", "desktop_live.py record", "desktop_live.py sign-in", "desktop_live.py reap",
+  "egress_stack.py network", "egress_stack.py security", "egress_stack.py public", "egress_stack.py confinement",
+  "egress_stack.py desktop",
+]
+vm-pids = ["contract.py pids"]
+kvm-gate = [
+  "contract.py egress", "contract.py escape", "contract.py full", "contract.py destroy", "contract.py lifetime",
+  "contract.py reconcile", "contract.py reboot", "contract.py history", "stack.py smoke", "stack.py oom",
+  "stack.py start-failure", "stack.py beside", "stack.py rootfs-after-upgrade", "stack_edges.py", "stack_watchers.py",
+]
+perf-002-disk = ["perf_002.py --postgres given", "perf_002.py --postgres disk", "perf_002.py"]
+perf-concurrency = ["perf_concurrency.py"]
+perf-idle = ["perf_idle.py"]
+perf-io = ["perf_io.py"]
+perf-io-vm = ["perf_io_vm.py"]
+perf-start = ["perf_start.py --backend docker", "perf_start.py --busy-engine", "perf_start.py"]
+perf-start-fc = [
+  "perf_start.py --backend firecracker", "perf_start.py --template minimal", "perf_start.py --template workstation",
+]
+release-checks = ["gate9_run.py"]
+testkit = ["concurrency_run.py", "dry_run.py", "recipe_build_e2e.py"]
+gate-demos = ["gate7.py --person api", "gate7.py --person page", "gate4.py", "gate6.py", "gate7.py", "gate8.py"]
+installation = [
+  "installation_stack.py password", "installation_stack.py proxy", "installation_stack.py skills",
+  "installation_stack.py disk", "installation_stack.py power", "internet_stack.py internal", "internet_stack.py many",
+]
+channels = ["channels_stack.py waits", "channels_stack.py budget"]
+robustness = ["robustness.py idle", "robustness.py halfopen", "robustness.py halfopen-reconnect"]
+connector-isolation = [
+  "connector_isolation.py --profile", "connector_isolation.py --backend firecracker", "connector_isolation.py",
+]
+connector-life = ["web_connector_life.py"]
+host-keys-steps = ["host_keys_cut.py docker", "host_keys_cut.py firecracker", "host_keys.py", "host_keys_microvm.py"]
+web-search = ["web_search.py"]
+e2e-tasks = ["mcp_task.py", "profile_task.py", "vm_files.py"]
+history-isolation = ["history_isolation.py"]
+vm-stories = ["stack_stories.py"]
+desktop-live = [
+  "desktop_live.py tool", "desktop_live.py record", "desktop_live.py sign-in", "desktop_live.py reap",
+  "desktop_live.py kept", "desktop_live.py bridge", "desktop_live.py held",
+]
+suites-local = [
+  "web_connector.py --ux", "demo.py --suite attachments", "demo.py --suite desktop", "demo.py --suite everyday",
+  "demo.py --suite both-engines", "demo.py --suite going-back", "demo.py --suite hands", "demo.py --suite pdf", "demo.py --suite people", "demo.py --suite protocols",
+  "demo.py --suite status", "demo.py --suite tasks", "demo.py --suite watching",
+]
+suites-microvm = ["demo.py --backend firecracker"]
+long-stories = ["long_e2e.py --backend docker", "long_e2e.py --backend firecracker", "long_e2e.py"]
+soak = [
+  "soak.py --backend docker", "soak.py --backend firecracker", "soak.py --backend beside", "soak.py --model fake",
+  "soak.py --model real", "soak.py --reconnect-only", "soak.py",
+]
+skills = ["skills.py"]
+"not yet: a microVM gets no skills (ADR-0036, slice 3)" = ["skills.py --backend firecracker"]
+asleep = ["demo.py --suite asleep"]
+docker-desktop = ["robustness.py daemon"]
+internet = ["internet_stack.py packages", "internet_stack.py silence", "cargo_sites.py"]
+limits = [
+  "long_limits.py --story proof", "long_limits.py --story hung", "long_limits.py --story log-run",
+  "long_limits.py --story log-days", "long_limits.py --story log-watch", "long_limits.py --story history",
+  "long_limits.py",
+]
+upgrade = [
+  "upgrade_check.py --case 010", "upgrade_check.py --case 013", "upgrade_check.py --case 016", "upgrade_check.py",
+]
+installer = ["install_check.py"]
+model-evaluations = [
+  "built_apps_e2e.py --row guided", "built_apps_e2e.py --row vite-default", "built_apps_e2e.py --row vite-relative",
+  "built_apps_e2e.py --row vite-browser-router", "built_apps_e2e.py --check-fixture", "recall_e2e.py --detail word",
+  "recall_e2e.py --detail incidental", "built_apps_e2e.py", "recall_e2e.py", "context_check.py",
+  "decision_compare.py", "gate7_scenarios.py",
+]
+"not a test: the egress tests start it in a sandbox" = ["public_probe.py control", "public_probe.py blocked"]
+"not a test: it compares two results" = ["perf_common.py compare"]
+"not a test: it starts microVMs over and over to look for a cause" = ["start_repro.py product", "start_repro.py bare"]
+"not a test: it sets a real model's profile for an evaluation" = [
+  "wave_profile.py check", "wave_profile.py apply", "wave_profile.py restore",
+]
+"not a test: a server that a driver starts" = [
+  "git_server.py", "host_key_server.py", "mcp_fixture.py", "push_server.py", "upstream.py", "buffering_proxy.py",
+  "faulty_model.py", "recording_proxy.py", "strict_model.py",
+]
+"not a test: a part that a driver starts" = ["compose.py", "git_clone.py", "perf_io_bench.py", "soak_load.py"]
+"not a test: it compares two images for a release" = ["compare_images.py"]

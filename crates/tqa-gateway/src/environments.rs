@@ -10,6 +10,8 @@ pub(crate) use images::{Images, keep_registering, register_built_ins};
 mod registry;
 pub(crate) mod rootfs_builds;
 pub(crate) use registry::{Binding, binding, choose, listed, refresh};
+#[cfg(feature = "testing")]
+pub use rootfs_builds::MicrovmBuild;
 pub(crate) use rootfs_builds::RootfsBuilds;
 
 /// Whether an environment declares `desktop`: it runs only in Docker (ADR-0039 section 10).

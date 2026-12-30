@@ -2,6 +2,8 @@
 //! tool): each compaction appends the turns it replaces to the task's `.tqa/<id>/history.md`, once per `through_seq`,
 //! and names that file in the summary's `key_paths`, so the projected summary tells the model to search it. A run that
 //! never compacts writes nothing; a history the runner can't write leaves the compaction as it was before.
+//! CORE-U-105: once a person has left a part of the task out (ADR-0048), the file is written again from what is in before
+//! the model is asked anything, and again once the part is back.
 mod support;
 use serde_json::json;
 use std::error::Error;
@@ -126,6 +128,7 @@ async fn run(
         directory, deps, ..
     } = h;
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -282,6 +285,7 @@ async fn core_e_043_the_path_does_not_make_a_large_summary_too_large() -> Result
         ..
     } = h;
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

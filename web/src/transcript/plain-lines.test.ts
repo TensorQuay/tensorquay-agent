@@ -122,6 +122,7 @@ describe("WEB-U-016 steps in plain words", () => {
   it.each([
     [{ action: "observe" }, "Looked at the screen"],
     [{ action: "screenshot" }, "Took a screenshot"],
+    [{ action: "save_screen" }, "Saved a picture of the screen"],
     [{ action: "click", ref: "e7" }, "Clicked on the screen"],
     [{ action: "double_click", x: 10, y: 20 }, "Double-clicked on the screen"],
     [{ action: "type", text: "Q3 report", ref: "e3" }, "Typed 9 characters"],
@@ -189,6 +190,14 @@ describe("WEB-U-016 steps in plain words", () => {
     [
       "action_limit",
       "No more desktop actions this run: the action limit was reached",
+    ],
+    [
+      "save_limit",
+      "No more saved pictures of the screen this run: the limit was reached",
+    ],
+    [
+      "password_unsure",
+      "The screen wasn't saved: a password on it might have shown",
     ],
     [
       "screenshot_too_large",

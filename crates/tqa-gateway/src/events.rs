@@ -4,9 +4,13 @@ mod gate;
 mod hub;
 mod outside;
 mod persist;
+mod pieces;
+pub(crate) use pieces::{Piece, last_of};
 mod read;
 mod runs;
-pub(crate) use runs::{RunActivity, cut_short, run_activity, unanswered, unanswered_files};
+pub(crate) use runs::{
+    Message, RunActivity, cut_short, messages, run_activity, unanswered, unanswered_files,
+};
 
 use crate::{GatewayConfig, GatewayError, storage::Storage, telemetry::Telemetry};
 use async_trait::async_trait;
@@ -43,6 +47,8 @@ pub struct EventStore {
     team_reads: Option<Arc<crate::teams::pending::Pending>>,
     /// The channels' publisher: a woken run that ends badly says so in its channel (C-6), published after the commit.
     channels: Arc<crate::channels::Hub>,
+    /// The tasks whose head is to be made anew.
+    heads: Arc<crate::heads::Asked>,
 }
 
 impl EventStore {
@@ -65,7 +71,13 @@ impl EventStore {
                 .enabled
                 .then(|| Arc::new(crate::teams::pending::Pending::default())),
             channels: Arc::default(),
+            heads: Arc::default(),
         }
+    }
+
+    /// The tasks whose head is to be made anew, for the worker that makes them.
+    pub(crate) fn heads(&self) -> &Arc<crate::heads::Asked> {
+        &self.heads
     }
 
     /// The channels' publisher, shared with the rest of the gateway.

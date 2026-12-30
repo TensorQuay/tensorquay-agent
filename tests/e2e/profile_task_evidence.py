@@ -9,13 +9,11 @@ first calls `shell`, which the profile leaves out, then the connector's `lookup`
 import ipaddress
 import json
 
-from marker import marked
+from marker import unmarked
 
 PROFILE_NAME = "restricted"
 ISSUE = "T-1"
 ANSWER = "T-1: open, assigned to the release team"
-# The connector's answer as the model gets it: marked as untrusted content (SEC-040).
-MARKED_ANSWER = marked("tracker", "lookup", ANSWER)
 # Everything the run may call: the built-in the profile allows and the connector's one tool; sorted as the registry lists.
 KNOWN = "mcp.tracker.lookup, read_file"
 REFUSED_SHELL = "unsupported: unknown tool; known tools: " + KNOWN
@@ -112,6 +110,8 @@ def verify(conversation, stored):
     calls = [event["name"] for event in events if event["type"] == "tool.call"]
     assert calls == ["shell", "mcp.tracker.lookup"], calls
     results = [(event["status"], event["content"].strip()) for event in events if event["type"] == "tool.result"]
-    assert results == [("error", REFUSED_SHELL), ("ok", MARKED_ANSWER)], results
+    assert [status for status, _ in results] == ["error", "ok"] and results[0][1] == REFUSED_SHELL, results
+    # The connector's answer as the model gets it: marked as untrusted content (SEC-040).
+    assert unmarked(results[1][1], "tracker", "lookup") == ANSWER, results
     assert kinds and kinds[-1] == "run.completed", kinds[-5:]
     return {"calls": calls, "results": [status for status, _ in results], "servers": [server["name"] for server in servers]}

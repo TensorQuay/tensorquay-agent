@@ -27,6 +27,10 @@ export function recordRun(
         finishedAt: status === "running" ? null : frame.ts,
         reason: frame.event.type === "run.failed" ? frame.event.reason : null,
         code: frame.event.type === "run.failed" ? frame.event.code : null,
+        failure:
+          frame.event.type === "run.failed"
+            ? (frame.event.failure ?? null)
+            : null,
         providerMessage:
           frame.event.type === "run.failed"
             ? (frame.event.provider_message ?? null)

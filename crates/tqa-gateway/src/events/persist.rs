@@ -20,6 +20,8 @@ pub(super) struct Stored {
     said: Option<(Uuid, u64)>,
     /// The agent-team reads it advanced, and the run it ended.
     team: (Vec<String>, Option<String>),
+    /// The task's head is made anew ([`crate::heads`]).
+    head: bool,
 }
 
 impl EventStore {
@@ -117,13 +119,21 @@ impl EventStore {
             .execute(&mut *transaction)
             .await?;
         }
-        Ok(Stored { said, team })
+        choice_stored(transaction, id, sequence, frame).await?;
+        Ok(Stored {
+            said,
+            team,
+            head: moves_the_head(frame),
+        })
     }
 
     /// The work a stored frame leaves for after its commit.
     pub(super) fn committed(&self, id: Uuid, stored: Stored) {
         if let Some((channel, seq)) = stored.said {
             self.channels.published(channel, seq);
+        }
+        if stored.head {
+            self.heads.ask(id);
         }
         if let Some(pending) = &self.team_reads {
             let (reads, ended) = stored.team;
@@ -248,12 +258,18 @@ impl EventStore {
         )
         .execute(&mut *transaction)
         .await?;
+        for (sequence, frame) in frames {
+            choice_stored(&mut transaction, id, *sequence, frame).await?;
+        }
         let reads = self.team_reads_ended(id, frames.iter().map(|(_, frame)| frame));
         if !reads.is_empty() {
             crate::teams::store::result_stored(&mut transaction, id, &reads).await?;
         }
         // As for one frame: a commit that fails may have reached PostgreSQL, so its blobs stay.
         transaction.commit().await?;
+        if frames.iter().any(|(_, frame)| moves_the_head(frame)) {
+            self.heads.ask(id);
+        }
         if let Some(pending) = &self.team_reads {
             pending.remove(id, &reads);
         }
@@ -292,6 +308,44 @@ impl EventStore {
         }
         pending.outstanding(conversation, keys)
     }
+}
+
+/// A summary or a choice of what is left out: a runtime that loads the task then can begin elsewhere.
+const fn moves_the_head(frame: &ServerFrame) -> bool {
+    matches!(
+        frame,
+        ServerFrame::Event {
+            event: Event::Compaction { .. } | Event::HistoryLeftOut { .. },
+            ..
+        }
+    )
+}
+
+/// Keeps a choice of what is left out beside its event, in the transaction that stores it (ADR-0048).
+async fn choice_stored(
+    transaction: &mut sqlx::PgConnection,
+    id: Uuid,
+    sequence: i64,
+    frame: &ServerFrame,
+) -> Result<(), GatewayError> {
+    let ServerFrame::Event {
+        event: Event::HistoryLeftOut { parts },
+        ..
+    } = frame
+    else {
+        return Ok(());
+    };
+    let parts =
+        serde_json::to_value(parts).map_err(|_| GatewayError::BadRequest("invalid frame"))?;
+    sqlx::query!(
+        "INSERT INTO left_out_choices (conversation_id, seq, parts) VALUES ($1, $2, $3)",
+        id,
+        sequence,
+        parts
+    )
+    .execute(transaction)
+    .await?;
+    Ok(())
 }
 
 /// The run a terminal lifecycle frame ends.

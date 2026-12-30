@@ -1,11 +1,13 @@
 //! Bounded single-box lifecycle ownership; accepted work lives in the database, not task memory.
 mod backend;
+mod build_waits;
 mod clock;
 pub use clock::IdleClock;
 pub(crate) use clock::SystemClock;
 pub(crate) mod access;
 mod admission;
 mod diagnostics;
+mod failed_actions;
 mod held;
 mod idle;
 pub(crate) mod lease;
@@ -47,7 +49,7 @@ use std::{
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tqa_sandbox::SandboxHandle;
-use tqa_types::ConversationId;
+use tqa_types::{ConversationId, StartCause};
 
 pub(crate) struct Services {
     /// What internal egress rules may not reach; the manager renews its engine inventory (ADR-0035 amendment).
@@ -72,6 +74,10 @@ pub(crate) struct Services {
     /// Sandboxes that ended under running watchers without their runtime's word on them, for the gateway to tell their
     /// tasks (GW-I-428), the same way.
     pub watchers_ended: tokio::sync::mpsc::UnboundedSender<crate::watchers::Ended>,
+    /// The tasks something waits for room in: a report that may go now may find its workspace full (GW-I-727).
+    pub no_room: Arc<crate::actions::no_room::Tasks>,
+    /// The microVM file systems being built: a task waits for its own (GW-I-745).
+    pub rootfs_builds: Arc<crate::environments::RootfsBuilds>,
 }
 
 /// Why a sandbox is torn down, as its log line says when the teardown begins (try 8 of 7 Oct 2026: the log named only a
@@ -829,6 +835,9 @@ mod verdict_tests;
 #[path = "manager/slot_tests.rs"]
 mod slot_tests;
 
+/// The failure of an environment whose own start failed.
+const ENVIRONMENT_FAILED: &str = "environment failed before the runtime started";
+
 /// Maps a backend error for one lifecycle stage to a bounded, secret-free sandbox failure.
 fn failure(stage: &'static str) -> impl Fn(tqa_sandbox::SandboxError) -> GatewayError {
     move |error| match error {
@@ -844,7 +853,7 @@ fn failure(stage: &'static str) -> impl Fn(tqa_sandbox::SandboxError) -> Gateway
             );
             GatewayError::Sandbox {
                 stage,
-                cause: "environment failed before the runtime started",
+                cause: ENVIRONMENT_FAILED,
             }
         }
         tqa_sandbox::SandboxError::OutOfMemory => GatewayError::SandboxMemory,
@@ -868,9 +877,10 @@ fn failure(stage: &'static str) -> impl Fn(tqa_sandbox::SandboxError) -> Gateway
     }
 }
 
-const fn cause(error: &tqa_sandbox::SandboxError) -> &'static str {
+fn cause(error: &tqa_sandbox::SandboxError) -> &'static str {
     use tqa_sandbox::SandboxError;
     match error {
+        error if error.lacks_rootfs() => "no root filesystem for the image",
         SandboxError::Preflight(_) => "backend preflight failed",
         SandboxError::ImageNotFound => "image not found",
         SandboxError::ImageDigestMismatch => "image digest mismatch",
@@ -885,6 +895,47 @@ const fn cause(error: &tqa_sandbox::SandboxError) -> &'static str {
         SandboxError::Timeout => "deadline exceeded",
         SandboxError::Cancelled => "cancelled",
         SandboxError::Capacity => "network pool exhausted",
+    }
+}
+
+/// The word for the page behind a sandbox failure's text ([`cause`], [`failure`]). What isn't here says nothing a person
+/// could act on, or is tried again (GW-U-326).
+const WORDS: [(&str, StartCause); 10] = [
+    ("backend operation failed", StartCause::Engine),
+    ("backend preflight failed", StartCause::Host),
+    ("image not found", StartCause::Image),
+    ("no root filesystem for the image", StartCause::Image),
+    ("image digest mismatch", StartCause::Image),
+    ("invalid sandbox specification", StartCause::Setting),
+    ("deadline exceeded", StartCause::Slow),
+    (
+        "instance has no address on its network",
+        StartCause::Network,
+    ),
+    ("runtime image too old", StartCause::TooOld),
+    (ENVIRONMENT_FAILED, StartCause::Environment),
+];
+
+/// Why a task's environment didn't start, for its page; none when nothing more is known than its code says.
+pub(crate) fn start_cause(error: &GatewayError) -> Option<StartCause> {
+    match error {
+        GatewayError::Sandbox { cause, .. } => WORDS
+            .iter()
+            .find(|(text, _)| text == cause)
+            .map(|(_, word)| *word),
+        GatewayError::SandboxMemory => Some(StartCause::Memory),
+        GatewayError::RuntimeExited {
+            code: tqa_sandbox::KILLED_EXIT,
+        } => Some(StartCause::Killed),
+        GatewayError::RuntimeExited {
+            code: tqa_sandbox::HISTORY_FULL_EXIT,
+        } => Some(StartCause::History),
+        // The runtime's own exits (`RuntimeError::exit_code`): its settings, and its start deadline.
+        GatewayError::RuntimeExited { code: 2 } => Some(StartCause::AgentSettings),
+        GatewayError::RuntimeExited { code: 3 } => Some(StartCause::NoAnswer),
+        // Its frame has a code of its own; the list of waiting messages has only this (GW-I-582).
+        GatewayError::RuntimeTooOld(_) => Some(StartCause::TooOld),
+        _ => None,
     }
 }
 

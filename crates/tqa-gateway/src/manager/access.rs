@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
-use tqa_types::{ConversationId, SandboxState};
+use tqa_types::{ConversationId, EndCause, SandboxState};
 use uuid::Uuid;
 
 /// A stored turn: its key and the user it is stored under.
@@ -24,6 +24,14 @@ const fn teardown(why: MayNot) -> Teardown {
     match why {
         MayNot::PersonOff => Teardown::PersonOff,
         MayNot::WorkspaceEdit => Teardown::WorkspaceAccess,
+    }
+}
+
+/// What the run's end says of it.
+const fn end_cause(why: MayNot) -> EndCause {
+    match why {
+        MayNot::PersonOff => EndCause::AccountOff,
+        MayNot::WorkspaceEdit => EndCause::WorkspaceAccess,
     }
 }
 
@@ -86,7 +94,7 @@ pub(crate) async fn end_access(
     let turns = sqlx::query!(
         "SELECT i.key,i.user_id FROM idempotency i LEFT JOIN LATERAL (SELECT e.created_at FROM events e \
          WHERE e.conversation_id=i.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true \
-         WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','sending') \
+         WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','waiting','sending') \
          OR (i.execution_status='failed' AND i.execution_error IS NULL AND i.held) OR (i.execution_status='delivered' \
          AND i.route='/api/v1/conversations/'||i.conversation_id||'/messages' AND i.team_copy_seq IS NULL \
          AND i.updated_at>COALESCE(latest.created_at,'-infinity'::timestamptz))) \
@@ -116,7 +124,7 @@ pub(crate) async fn end_person(
 ) -> Result<Vec<Uuid>, GatewayError> {
     let rows = sqlx::query!(
         "SELECT c.id,(EXISTS(SELECT 1 FROM sandbox_instances s WHERE s.conversation_id=c.id) \
-         OR EXISTS(SELECT 1 FROM idempotency i WHERE i.conversation_id=c.id AND i.execution_status IN ('queued','sending')) \
+         OR EXISTS(SELECT 1 FROM idempotency i WHERE i.conversation_id=c.id AND i.execution_status IN ('queued','waiting','sending')) \
          OR COALESCE((SELECT e.lifecycle FROM events e WHERE e.conversation_id=c.id AND e.lifecycle IS NOT NULL \
          ORDER BY e.seq DESC LIMIT 1) IN ('run.started','run.resumed'),false)) AS \"busy!\" \
          FROM conversations c WHERE c.owner_id=$1 AND c.state='active' ORDER BY c.id",
@@ -152,7 +160,7 @@ impl SandboxManager {
             futures::future::join_all(
                 stopping
                     .iter()
-                    .map(|(id, slot)| manager.end_unworked(id, slot.as_ref())),
+                    .map(|(id, slot)| manager.end_unworked(id, slot.as_ref(), why)),
             )
             .await;
         });
@@ -187,7 +195,7 @@ impl SandboxManager {
     /// Ends the run that no worker is there to end: its sandbox had reached its lifetime, or was lost, and the run
     /// waited for a place. With a worker (`slot`), that one ends it; one that stopped without seeing the request (it
     /// found no place just then) leaves it to this too.
-    async fn end_unworked(&self, id: &ConversationId, slot: Option<&Arc<Slot>>) {
+    async fn end_unworked(&self, id: &ConversationId, slot: Option<&Arc<Slot>>, why: MayNot) {
         if let Some(slot) = slot {
             while slot.running.load(Ordering::Acquire) {
                 tokio::select! {
@@ -199,7 +207,12 @@ impl SandboxManager {
                 return;
             }
         }
-        if let Err(error) = self.services.events.end_run(id).await {
+        if let Err(error) = self
+            .services
+            .events
+            .end_run_for(id, Some(end_cause(why)))
+            .await
+        {
             tracing::warn!(conversation_id = %id, code = error.code(), "the end of a run whose task may not run wasn't recorded; the next start of the gateway does it");
         }
     }
@@ -253,6 +266,11 @@ impl SandboxManager {
         slot: &Arc<Slot>,
         why: Teardown,
     ) -> Result<(), GatewayError> {
+        let cause = match why {
+            Teardown::PersonOff => Some(EndCause::AccountOff),
+            Teardown::WorkspaceAccess => Some(EndCause::WorkspaceAccess),
+            _ => None,
+        };
         self.mark_closing(id).await?;
         let retired = self.retire(id, slot, why).await;
         self.admission.release_eviction(id);
@@ -261,7 +279,7 @@ impl SandboxManager {
         }
         // Nothing of the old runtime's may follow the run's end.
         self.services.links.remove(id)?;
-        if let Err(error) = self.services.events.end_run(id).await {
+        if let Err(error) = self.services.events.end_run_for(id, cause).await {
             tracing::warn!(conversation_id = %id, code = error.code(), "the end of a run whose task may not run wasn't recorded; the next start of the gateway does it");
         }
         if let Err(error) = retired {
@@ -297,13 +315,13 @@ impl SandboxManager {
                 may_run::refused(&mut connection, &waiting).await
             })
             .await?;
-        for (task, _) in refused {
+        for (task, why) in refused {
             // One task's failure never keeps the others' work waiting: this runs first in every admission pass.
             if let Err(error) = self.withdraw_waiting(task).await {
                 tracing::warn!(conversation_id = %task, code = error.code(), "the waiting turns of a task that may not run stay for the next pass");
             }
             if in_line.contains(&task)
-                && let Err(error) = self.end_waiting_run(task).await
+                && let Err(error) = self.end_waiting_run(task, why).await
             {
                 tracing::warn!(conversation_id = %task, code = error.code(), "the run of a task that may not run waits for the next pass to end it");
             }
@@ -385,7 +403,7 @@ impl SandboxManager {
     /// `run.cancelled` in its history, but with no sandbox to remove and no place taken (GW-I-487). Then it leaves the
     /// line, and its open pages stop showing it queued. Only a task with neither a worker nor a sandbox record: a worker
     /// asks the rule itself, and a record left by the start is gone by the next pass.
-    async fn end_waiting_run(&self, task: Uuid) -> Result<(), GatewayError> {
+    async fn end_waiting_run(&self, task: Uuid, why: MayNot) -> Result<(), GatewayError> {
         let id = conversation_id(task)?;
         let worked = self
             .slots
@@ -407,7 +425,10 @@ impl SandboxManager {
             return Ok(());
         }
         // The end first: should it fail, the task stays in the line and the next pass tries again.
-        self.services.events.end_run(&id).await?;
+        self.services
+            .events
+            .end_run_for(&id, Some(end_cause(why)))
+            .await?;
         self.leaves_the_line(&id);
         self.forget_position(&id)?;
         tracing::info!(conversation_id = %id, "the run of a task that may not run, waiting for a place, was ended");

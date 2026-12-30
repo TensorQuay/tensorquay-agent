@@ -20,6 +20,7 @@ mod environments;
 mod error;
 mod events;
 mod files;
+mod heads;
 mod hex;
 mod host_ca;
 mod host_keys;
@@ -74,6 +75,8 @@ pub use connectors::{ConnectorCredential, CredentialSource};
 pub use conversations::Conversation;
 pub use db::MIGRATOR;
 pub use egress::{EgressResolver, SystemResolver};
+#[cfg(feature = "testing")]
+pub use environments::MicrovmBuild;
 pub use environments::builtin::{EngineUnavailable, EnvironmentImageSource};
 pub use environments::check_template_image;
 pub use environments::checks::{CheckOutcome, CheckReason, CheckRequest, TemplateCheck};

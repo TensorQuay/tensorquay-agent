@@ -217,6 +217,8 @@ fn gw_u_239_a_failed_runs_notice_carries_the_gateways_refusal_and_nothing_else()
                     code,
                     provider_message: None,
                     too_long: None,
+                    provider_code: None,
+                    failure: None,
                 },
             })
         };

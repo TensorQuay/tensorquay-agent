@@ -169,6 +169,8 @@ fn watchers_router(route: WatcherRoute) -> MethodRouter<Arc<AppState>> {
     match route {
         WatcherRoute::List => get(crate::watchers::list),
         WatcherRoute::Stop => post(crate::watchers::stop),
+        WatcherRoute::SendLines => post(crate::watchers::waiting::send),
+        WatcherRoute::DropLines => post(crate::watchers::waiting::discard),
     }
 }
 
@@ -228,6 +230,10 @@ fn method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::Patch => patch(conversations::patch),
         handler if handler.is_grouped() => grouped(handler),
         Handler::Environment => put(conversations::environment),
+        Handler::LeftOutWould => get(conversations::left_out::would),
+        Handler::Turns => get(conversations::turns::get),
+        Handler::LeftOutChoose => put(conversations::left_out::choose),
+        Handler::LeftOutBringBack => post(conversations::left_out::bring_back),
         Handler::Delete => delete(conversations::delete),
         Handler::Events => get(stream::events),
         Handler::Message => post(actions::message),
@@ -265,6 +271,7 @@ fn method_router(handler: Handler) -> MethodRouter<Arc<AppState>> {
         Handler::WorkspaceUpdate => patch(crate::workspaces::update),
         Handler::WorkspaceFork => post(crate::workspaces::fork),
         Handler::HostKeys(route) => host_keys_router(route),
+        Handler::EgressRefusals => get(crate::egress::refusals_of_a_task),
         Handler::Screen(route) => screen_router(route),
         Handler::Watchers(route) => watchers_router(route),
         Handler::WorkspaceDelete => delete(crate::workspaces::delete),

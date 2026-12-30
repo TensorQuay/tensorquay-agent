@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use tqa_types::ConversationId;
 
-use crate::{ReadinessSource, SandboxError, SandboxSpec};
+use crate::{ImageRef, ReadinessSource, SandboxError, SandboxSpec};
 
 /// Backend binding, fixed for the lifetime of a conversation.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -80,6 +80,15 @@ pub trait SandboxBackend: Send + Sync {
         spec: SandboxSpec,
         cancel: CancellationToken,
     ) -> Result<SandboxHandle, SandboxError>;
+    /// The runtime protocol revision `image` is labelled with (ADR-0026), read before a sandbox is made from it. `None`
+    /// from a backend that can't say.
+    ///
+    /// # Errors
+    /// `ImageNotFound`, `RuntimeTooOld` below the protocol floor, `Preflight` for a missing root filesystem, `InvalidSpec`
+    /// for a malformed label, timeout or backend errors.
+    async fn image_revision(&self, _image: &ImageRef) -> Result<Option<u16>, SandboxError> {
+        Ok(None)
+    }
     /// Reads the started sandbox's address on this backend's owned network.
     ///
     /// # Errors

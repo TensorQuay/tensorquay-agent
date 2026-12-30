@@ -4,9 +4,11 @@
 //! the fallback. AT-SPI and XTEST for other applications come in slice 2.
 pub mod boxes;
 mod client;
+mod fields;
 mod keys;
 #[cfg(test)]
 mod launch_tests;
+mod passwords;
 #[cfg(test)]
 mod tests;
 
@@ -23,8 +25,8 @@ use tokio::{process::Child, sync::Mutex};
 
 pub use self::client::Client;
 use super::driver::{
-    Direction, DriverError, ElementAct, FileInput, RawElement, RawSnapshot, ScreenDriver,
-    ScreenState, Source,
+    Direction, DriverError, ElementAct, FileInput, Passwords, RawElement, RawSnapshot,
+    ScreenDriver, ScreenState, Source,
 };
 use super::snapshot::shown_name;
 
@@ -187,39 +189,47 @@ impl Browser {
     /// (c17's integration, RT-I-046). A page not in the record yet opened after it; the pages open when the client
     /// connected come in no order, so of those, as of two pages not in the record, the later listed.
     async fn page(&self) -> Result<(String, String), DriverError> {
+        match self.focused().await? {
+            Some(target) => self.attached(target).await,
+            None => Err(DriverError::Unavailable("the browser has no page".into())),
+        }
+    }
+
+    /// The page that opened last, if the browser has a page.
+    async fn focused(&self) -> Result<Option<String>, DriverError> {
+        Ok(self.open_pages().await?.pop())
+    }
+
+    /// The browser's pages' targets, the one that opened last at the end.
+    async fn open_pages(&self) -> Result<Vec<String>, DriverError> {
         let targets = self
             .client
             .call("Target.getTargets", json!({}), None)
             .await?;
-        let pages = self.client.pages();
-        let target = targets["targetInfos"]
+        let known = self.client.pages();
+        let mut pages: Vec<_> = targets["targetInfos"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|info| info["type"] == "page")
             .filter_map(|info| info["targetId"].as_str())
-            .enumerate()
-            .max_by_key(|(listed, id)| (pages.rank(id), *listed))
-            .map(|(_, id)| id.to_owned())
-            .ok_or_else(|| DriverError::Unavailable("the browser has no page".into()))?;
+            .map(str::to_owned)
+            .collect();
+        // Of two with one rank the later listed stays the later.
+        pages.sort_by_key(|id| known.rank(id));
+        Ok(pages)
+    }
+
+    /// A page with its session, attached once.
+    async fn attached(&self, target: String) -> Result<(String, String), DriverError> {
         let mut page = self.page.lock().await;
         if let Some((known, session)) = page.as_ref()
             && *known == target
         {
             return Ok((target, session.clone()));
         }
-        let attached = self
-            .client
-            .call(
-                "Target.attachToTarget",
-                json!({"targetId": target, "flatten": true}),
-                None,
-            )
-            .await?;
-        let session = attached["sessionId"]
-            .as_str()
-            .ok_or_else(|| DriverError::Unavailable("the page wouldn't attach".into()))?
-            .to_owned();
+        let session = self.client.session(&target).await?;
+        self.client.using(&session);
         self.client
             .call("Page.enable", json!({}), Some(&session))
             .await?;
@@ -236,11 +246,8 @@ impl Browser {
         Ok((target, session))
     }
 
-    /// Every laid-out node's box on the screen, by backend node id, from one DOM snapshot and the window's metrics.
-    async fn boxes(
-        &self,
-        session: &str,
-    ) -> Result<std::collections::HashMap<i64, super::raster::Rect>, DriverError> {
+    /// One DOM snapshot, and the window's metrics that place its nodes on the screen.
+    async fn laid_out(&self, session: &str) -> Result<(Value, boxes::Viewport), DriverError> {
         let metrics = self.evaluate(session, boxes::METRICS).await?;
         let viewport = boxes::Viewport::from_metrics(&metrics)
             .ok_or_else(|| DriverError::Failed("the window's metrics are unreadable".into()))?;
@@ -252,7 +259,7 @@ impl Browser {
                 Some(session),
             )
             .await?;
-        Ok(boxes::boxes(&snapshot, &viewport))
+        Ok((snapshot, viewport))
     }
 
     async fn evaluate(&self, session: &str, expression: &str) -> Result<Value, DriverError> {
@@ -613,7 +620,11 @@ impl ScreenDriver for Browser {
             return Ok(snapshot);
         }
         let (_, session) = self.page().await?;
-        let found = self.boxes(&session).await.unwrap_or_default();
+        let found = self
+            .laid_out(&session)
+            .await
+            .map(|(page, viewport)| boxes::boxes(&page, &viewport))
+            .unwrap_or_default();
         for element in &mut snapshot.elements {
             element.rect = element
                 .handle
@@ -622,6 +633,10 @@ impl ScreenDriver for Browser {
                 .and_then(|id| found.get(&id).copied());
         }
         Ok(snapshot)
+    }
+
+    async fn password_fields(&self) -> Result<Passwords, DriverError> {
+        self.pages_passwords().await
     }
 
     async fn state(&self) -> Result<ScreenState, DriverError> {

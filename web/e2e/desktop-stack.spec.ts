@@ -589,7 +589,7 @@ test("WEB-E2E-077 a desktop task waits for a free desktop, says so, and starts w
 });
 
 // A first-hour check before 17.0: a Desktop task's transcript filled with
-// "Blocked network access to accounts.google.com …" and the like, the desktop browser's own background calls, before
+// "The agent couldn't reach accounts.google.com …" and the like, the desktop browser's own background calls, before
 // the model answered anything. The browser now makes none (images/runtime: the managed policy and the switches file),
 // so a fresh Desktop's first minute, its browser up and idle, adds no such notice on a stack whose allow-list is empty.
 test("WEB-E2E-082 a fresh Desktop's first minute adds no blocked-network notice", async ({
@@ -607,7 +607,7 @@ test("WEB-E2E-082 a fresh Desktop's first minute adds no blocked-network notice"
   // The desktop is up and its browser running.
   await openScreen(page);
   const started = Date.now();
-  const blocked = page.getByText(/^Blocked network access/);
+  const blocked = page.getByText(/^The agent couldn't reach /);
   while (Date.now() - started < scaled(60_000)) {
     await expect(blocked).toHaveCount(0);
     await page.waitForTimeout(5_000);

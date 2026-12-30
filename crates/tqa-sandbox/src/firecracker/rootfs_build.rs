@@ -13,13 +13,20 @@ use std::{
 use bollard::models::{ContainerCreateBody, HostConfig, ImageInspect, Mount, MountType};
 use sha2::{Digest, Sha256};
 
-use super::{FirecrackerBackend, engine::helper_labels};
-use crate::{ImageRef, SandboxError, docker::DockerImageFiles, template::runtime_sha256};
+use super::{FirecrackerBackend, backend::blocking, engine::helper_labels, manifest};
+use crate::{
+    ImageRef, SandboxError,
+    docker::DockerImageFiles,
+    template::{RuntimeBinaryError, runtime_sha256},
+};
 
 /// The gateway's own work directories under the rootfs directory, apart from the host script's `.build-`.
 const WORK_PREFIX: &str = ".gateway-build-";
 /// One build's bound, as the host script's: a large image takes minutes to export and pack.
 pub const BUILD_TIMEOUT: Duration = Duration::from_mins(30);
+/// The bound of a build's small steps. They take a second, but come right after gigabytes were written, when a busy
+/// disk holds everything up; an ordinary engine call's ten seconds failed a whole build that was good (SBX-U-033).
+const STEP_TIMEOUT: Duration = Duration::from_mins(5);
 /// The runtime binary inside every environment image.
 const RUNTIME: &str = "/usr/local/bin/tqa-runtime";
 /// The image label naming its runtime protocol revision; an unlabelled image is revision 1 (ADR-0026).
@@ -28,6 +35,22 @@ const REVISION_LABEL: &str = "org.tensorquay.protocol-revision";
 const BUILD_CAPABILITIES: [&str; 4] = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID"];
 
 impl FirecrackerBackend {
+    /// Whether a build of the image's root filesystem is on disk that this VM host image made, by its manifest alone:
+    /// as cheap as [`Self::template_built`], but an earlier version's doesn't count.
+    ///
+    /// # Errors
+    /// A timeout or a failure to read the storage.
+    pub async fn template_current(&self, image: &ImageRef) -> Result<bool, SandboxError> {
+        let Some(located) = self.located(image).await? else {
+            return Ok(false);
+        };
+        let (directory, builder) = (self.config.rootfs_dir.clone(), self.builder());
+        blocking(self.config.operation_timeout, move || {
+            Ok(manifest::made_by(&directory, &located, builder.as_deref()))
+        })
+        .await
+    }
+
     /// Builds `image`'s root filesystem into the configured rootfs directory; an image that already has one is done.
     /// `files` reads the image through the same engine.
     ///
@@ -113,9 +136,13 @@ impl FirecrackerBackend {
                 .map_err(storage)?,
         )?;
         let image = ImageRef::local_id(id)?;
-        let runtime = runtime_sha256(files, &image, self.config.operation_timeout)
-            .await
-            .map_err(|_| SandboxError::Preflight("the image's runtime binary couldn't be read"))?;
+        let runtime =
+            runtime_sha256(files, &image, STEP_TIMEOUT)
+                .await
+                .map_err(|error| match error {
+                    RuntimeBinaryError::Timeout => SandboxError::Timeout,
+                    _ => SandboxError::Preflight("the image's runtime binary couldn't be read"),
+                })?;
         if result.runtime_sha256 != runtime {
             return Err(SandboxError::Preflight(
                 "the rootfs runtime binary differs from the source image's",
@@ -228,7 +255,11 @@ impl FirecrackerBackend {
 
     /// Gives the work directory's files the gateway's owner (the storage root's), `read_only` among them 0444, through
     /// a short helper as the namespace's root.
-    async fn owned_by_gateway(&self, work: &Path, read_only: &[&str]) -> Result<(), SandboxError> {
+    pub(super) async fn owned_by_gateway(
+        &self,
+        work: &Path,
+        read_only: &[&str],
+    ) -> Result<(), SandboxError> {
         let (uid, gid) = self.owner;
         let mut script = format!("chown -R {uid}:{gid} /work");
         for name in read_only {
@@ -255,7 +286,7 @@ impl FirecrackerBackend {
             }),
             ..Default::default()
         };
-        match self.engine.run(body, self.config.operation_timeout).await? {
+        match self.engine.run(body, STEP_TIMEOUT).await? {
             0 => Ok(()),
             _ => Err(SandboxError::Preflight(
                 "the rootfs build's files couldn't be handed to the gateway",

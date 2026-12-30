@@ -91,6 +91,11 @@ pub(crate) async fn get(
     })
     .await?;
     let [conversation] = conversation;
+    let left_out = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+        let mut connection = state.pool.acquire().await?;
+        super::left_out::chosen(&mut connection, super::uuid(&id)?).await
+    })
+    .await?;
     let screen_notices = Some(crate::screen::any_notices(&state, super::uuid(&id)?).await?);
     let refused = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut connection = state.pool.acquire().await?;
@@ -105,6 +110,7 @@ pub(crate) async fn get(
         run_id,
         screen_notices,
         cannot_run,
+        left_out: Some(left_out.unwrap_or_default()),
     }))
 }
 
@@ -185,6 +191,9 @@ pub(crate) struct Listed {
     /// sharing again clears it; on one task's own read only.
     #[serde(skip_serializing_if = "Option::is_none")]
     cannot_run: Option<&'static str>,
+    /// What the person left out of the task (ADR-0048), empty when nothing is; on one task's own read only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    left_out: Option<Vec<tqa_types::LeftOutPart>>,
 }
 
 #[derive(Serialize)]
@@ -253,6 +262,7 @@ pub(crate) async fn list(
                 run_id: None,
                 screen_notices: None,
                 cannot_run: None,
+                left_out: None,
             }
         })
         .collect();
@@ -285,15 +295,20 @@ async fn run_statuses(
     .await
 }
 
-/// Each conversation's run status from its latest lifecycle event, in one query (GW-I-120).
+/// Each conversation's run status from its latest lifecycle event, in one query (GW-I-120). A run that its person left out
+/// says nothing of the task any more: the last one that is in does (ADR-0048).
 pub(crate) async fn latest_statuses(
     pool: &sqlx::PgPool,
     ids: &[uuid::Uuid],
 ) -> Result<std::collections::HashMap<uuid::Uuid, crate::channels::store::RunStatus>, sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT c.id AS \"id!\", latest.lifecycle AS \"latest?\" \
-             FROM unnest($1::uuid[]) AS c(id) LEFT JOIN LATERAL (SELECT e.lifecycle FROM events e \
-                     WHERE e.conversation_id = c.id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true",
+             FROM unnest($1::uuid[]) AS c(id) LEFT JOIN conversations v ON v.id = c.id \
+             LEFT JOIN LATERAL (SELECT e.lifecycle FROM events e \
+                     WHERE e.conversation_id = c.id AND e.lifecycle IS NOT NULL AND NOT EXISTS (SELECT 1 \
+                         FROM jsonb_array_elements(COALESCE(v.left_out, '[]'::jsonb)) AS part \
+                         WHERE e.seq BETWEEN (part->>'from')::bigint AND (part->>'through')::bigint) \
+                     ORDER BY e.seq DESC LIMIT 1) latest ON true",
         ids
     )
     .fetch_all(pool)

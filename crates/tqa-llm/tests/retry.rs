@@ -89,6 +89,7 @@ fn llm_e_008_retry_after_is_honoured_and_capped() -> Result<(), Box<dyn Error>> 
                 std::future::ready(Err::<(), _>(LlmError::RateLimited {
                     retry_after: Some(retry_after),
                     message: None,
+                    code: None,
                 }))
             },
         ));

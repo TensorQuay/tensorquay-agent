@@ -7,6 +7,7 @@ import type { Action } from "../api/action";
 import { api } from "../api/client";
 import { useRequest } from "../api/use-request";
 import { useSession } from "../auth/use-session";
+import { keepAnswered } from "../conversations/answered";
 import type { Conversation } from "../protocol/generated/api";
 
 /** The task's "keep the sign-in" switch as the Screen panel shows it (WEB-U-475): its state, and a change in flight. */
@@ -51,7 +52,7 @@ export function useKeepSignIn(
         .run(() => sent.execute())
         .then((result) => {
           if (!result.ok) return;
-          cache.setQueryData(["conversation", conversation.id], result.value);
+          keepAnswered(cache, result.value);
           void cache.invalidateQueries({ queryKey: ["conversations"] });
         });
     },
