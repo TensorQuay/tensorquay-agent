@@ -5,6 +5,9 @@
 # The LAN-origin test needs a multicast address to verify rejection.
 ip:224.0.0.1
 
+# The bare-host trial needs a second IPv4 loopback listener on the proxy's own port (BH-24).
+ip:127.0.0.2
+
 # Test suites use synthetic credentials ("synthetic-password", "password1234", "never-echo-this") to exercise
 # login, bootstrap, the password policy and secret redaction. Real token formats are still blocked everywhere.
 secret-ok:crates/tqa-gateway/tests/*
