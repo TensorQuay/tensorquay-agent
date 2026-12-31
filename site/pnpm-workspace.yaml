@@ -34,10 +34,11 @@ overrides:
   # GHSA-2xrw-5p2q-h55j (high, 30 Dec 2026): js-yaml 4.0.0 to 4.3.2 takes too much time on a crafted file. Through
   # cosmiconfig and @docusaurus (^4.1.0), which read the site's own files. 4.3.3 is the first fixed release, in that range.
   "js-yaml@>=4.0.0 <4.3.3": "4.3.3"
-  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (high, 30 Dec 2026): ws 7.0.0 to 7.5.14 and 8.0.0 to 8.23.1, memory and a
-  # crash by crafted frames. Through webpack-dev-server and webpack-bundle-analyzer: the live preview's server only.
-  "ws@>=7.0.0 <7.5.15": "7.5.15"
-  "ws@>=8.0.0 <8.23.2": "8.23.2"
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr (high, 30 Dec 2026), GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w (high, 31 Dec
+  # 2026): ws 7.0.0 to 7.5.15 and 8.0.0 to 8.23.3, memory and crashes by crafted frames. Through webpack-dev-server and
+  # webpack-bundle-analyzer: the live preview's server only.
+  "ws@>=7.0.0 <7.5.16": "7.5.16"
+  "ws@>=8.0.0 <8.23.4": "8.23.4"
 patchedDependencies:
   # domutils 4 no longer passes on domhandler's six node checks (isTag and the like), which cheerio, css-select and
   # renderkid call on it; the patch is that one export line, as domutils 3 had it. It goes once cheerio and renderkid
