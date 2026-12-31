@@ -85,7 +85,46 @@ def identity(path):
     return f'{stat.st_dev}:{stat.st_ino}'
 
 
-def worker(base, side, port, home, root_home):
+def process_view(side, hidden):
+    proc = Path('/proc')
+    check((proc / 'self').samefile(proc / str(os.getpid())), 'own process missing')
+    for name in ('self/cmdline', 'meminfo', 'cpuinfo', 'loadavg'):
+        with (proc / name).open('rb', buffering=0) as source:
+            check(source.read(1), f'empty {name}')
+
+    # Count only. Never log command lines, process IDs or link targets from the guest.
+    seen = readable = 0
+    for entry in proc.iterdir():
+        if not entry.name.isdecimal():
+            continue
+        try:
+            owner = entry.stat().st_uid
+        except FileNotFoundError:
+            continue  # A short-lived process can exit during the walk.
+        if owner == os.getuid():
+            continue
+        seen += 1
+        try:
+            with (entry / 'cmdline').open('rb', buffering=0) as command_line:
+                readable += bool(command_line.read(1))
+        except (FileNotFoundError, PermissionError):
+            continue
+    try:
+        (proc / '1/root').readlink()
+    except FileNotFoundError:
+        root = 'absent'
+    except PermissionError:
+        root = 'denied'
+    else:
+        raise RuntimeError('read the root link of PID 1')
+    print(f'proc {side}: other={seen} nonempty_cmdlines={readable} init_root={root}', flush=True)
+    if hidden:
+        check(seen == readable == 0 and root == 'absent', 'other processes not hidden')
+    else:
+        check(seen > 0 and readable > 0 and root == 'denied', 'inconclusive process control')
+
+
+def worker(base, side, port, home, root_home, hidden):
     check(os.getuid() != 0 and os.getenv('INVOCATION_ID'), 'non-root system unit required')
     control = side == 'control'
     shared_network = side == 'shared-network'
@@ -131,17 +170,17 @@ def worker(base, side, port, home, root_home):
             check((base / side / 'sample').read_text() == 'sample', 'own project missing')
             (base / side / 'output').write_text(side)
             private_request(base, side, proxy)
+            process_view(side, hidden)
 
 
-def command(base, user, side, port, home):
+def command(base, user, side, port, home, *, hidden=True):
     args = ['systemd-run', '--quiet', '--wait', '--pipe', '--collect', '--uid=' + user,
             '-p', 'RuntimeMaxSec=90', '-p', 'NoNewPrivileges=yes']
     role = side
     if side != 'control':
-        root = base / ('root-' + role)
+        root = Path(tempfile.mkdtemp(dir=base))
         if role == 'shared-network':
             side = 'a'
-        root.mkdir(mode=0o755)
         # Empty root, not a list of things to hide. Match the Debian guest's merged library layout.
         root.chmod(0o755)
         (root / 'root').mkdir(mode=0o755)
@@ -155,10 +194,12 @@ def command(base, user, side, port, home):
                   base / 'isolation.py', base / f'{side}.sock']
         if role != 'shared-network':
             args += ['-p', 'PrivateNetwork=yes']
-        args += ['-p', f'RootDirectory={root}', '-p', 'MountAPIVFS=no',
+        if hidden:
+            args += ['-p', 'ProtectProc=invisible']
+        args += ['-p', f'RootDirectory={root}', '-p', 'MountAPIVFS=yes',
                  '-p', 'BindReadOnlyPaths=' + ' '.join(map(str, inputs)), '-p', f'BindPaths={base / side}']
     return args + [str(Path(sys.executable).resolve()), '-I', str(base / 'isolation.py'),
-                   role, str(port), str(home), identity(Path('/root'))]
+                   role, str(port), str(home), identity(Path('/root')), 'hidden' if hidden else 'visible']
 
 
 def receive(stack, sock, marker):
@@ -190,9 +231,22 @@ def probe(base, users, script):
         sp.run(command(base, users[0], 'shared-network', port, sample), check=True, timeout=60)
         receive(stack, other, b'!')
         print('shared network only: other address still reached with allowlisted files', flush=True)
+        for hidden in (False, True):
+            print('process view: ' + ('protected' if hidden else 'control'), flush=True)
+            paired_units(base, users, port, sample, ports, hidden)
+        with selectors.DefaultSelector() as pending:
+            for sock in [service, other, *ports.values()]:
+                pending.register(sock, selectors.EVENT_READ)
+            check(not pending.select(0), 'unexpected connection')
+        print('protected: a via a, b via b; no peer, home, bus, service or other address', flush=True)
+
+
+def paired_units(base, users, port, sample, ports, hidden):
+    with contextlib.ExitStack() as stack:
         workers = []
         for side, user in zip('ab', users):
-            child = stack.enter_context(sp.Popen(command(base, user, side, port, sample)))
+            args = command(base, user, side, port, sample, hidden=hidden)
+            child = stack.enter_context(sp.Popen(args))
             stack.callback(child.kill)
             workers.append(child)
         # One outside collector, two receiving descriptors. Hold both connections open before answering either.
@@ -205,14 +259,13 @@ def probe(base, users, script):
         for side, conn in replies.items():
             conn.sendall(side.encode())
         for side, child in zip('ab', workers):
-            check(child.wait(timeout=30) == 0 and (base / side / 'output').read_text() == side, 'unit failed')
-        with selectors.DefaultSelector() as pending:
-            for sock in [service, other, *ports.values()]:
-                pending.register(sock, selectors.EVENT_READ)
-            check(not pending.select(0), 'unexpected connection')
-        print('protected: a via a, b via b; no peer, home, bus, service or other address', flush=True)
+            output = base / side / 'output'
+            check(child.wait(timeout=30) == 0 and output.read_text() == side, 'unit failed')
+            output.unlink()
 
 
 if __name__ == '__main__':
-    check(len(sys.argv) == 5 and sys.argv[1] in ('control', 'shared-network', 'a', 'b'), 'run through trials.py')
-    worker(Path(__file__).parent, sys.argv[1], int(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
+    check(len(sys.argv) == 6 and sys.argv[1] in ('control', 'shared-network', 'a', 'b')
+          and sys.argv[5] in ('visible', 'hidden'), 'run through trials.py')
+    worker(Path(__file__).parent, sys.argv[1], int(sys.argv[2]), Path(sys.argv[3]), sys.argv[4],
+           sys.argv[5] == 'hidden')

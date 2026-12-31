@@ -12,8 +12,8 @@ a check failed or could not run. Read the ACL replacement observation even on su
 - **Original trials** (Debian 13): copy `trials.py` and run `sudo python3 -I trials.py --disposable-vm`. This path
   needs [mount](https://man7.org/linux/man-pages/man8/mount.8.html) with `X-mount.idmap` (util-linux 2.39 or newer).
 - **Extended trials** (Debian 12 x86-64): copy both `trials.py` and [isolation.py](isolation.py) side by side. Run
-  `sudo python3 -I trials.py --disposable-vm --isolation`. This repeats the original controls and limits, adds the
-  endpoint and file-view probes and uses the kernel mount API instead of `X-mount.idmap`. It needs `unshare`, user
+  `sudo python3 -I trials.py --disposable-vm --isolation`. This repeats the original controls and limits, adds
+  endpoint, file and process views and uses the kernel mount API instead of `X-mount.idmap`. It needs `unshare`, user
   namespaces, a running system bus, the distribution Python and merged library layout, and libc wrappers for
   `open_tree`, `mount_setattr` and `move_mount`. The temporary home and listeners contain only test data.
 
@@ -53,6 +53,29 @@ create a directory with that name in the new root. The final probe requires a di
 host's directory and an empty directory in the unit. The control must see the original identity. A missing bus or
 failed control is not a pass. The earlier two-workspace test hides one named path; the new test does not use that
 rule. The adapters and collector are fixtures, not the production proxy or authenticated machine link.
+
+## Process visibility on Debian 12, 31 December 2026
+
+The earlier private roots had no `/proc`. The extended trial now runs both non-root units twice with
+`MountAPIVFS=yes`, keeping the same file and network restrictions. Only the second pair adds `ProtectProc=invisible`.
+Two fresh snapshots of the Debian 12 guest above gave these results **per worker**:
+
+| View | Other users' processes listed | Nonempty command lines readable | Read link at `/proc/1/root` |
+|---|---:|---:|---|
+| Control, first snapshot | 68 | 11 | Permission denied |
+| Control, second snapshot | 69 | 11 | Permission denied |
+| Protected, both snapshots | 0 | 0 | No such entry |
+
+Counts vary with the guest. Both control counts must be positive. The probe reads at most one byte per command
+line and prints only counts and the link result. In both views it checks its own PID and reads `self/cmdline`,
+`meminfo`, `cpuinfo` and `loadavg` under `/proc`. A missing `/proc` or a permission error instead of a hidden root
+link is not a pass for the protected pair.
+
+Before adding `ProtectProc=invisible`, both workers failed with `other processes not hidden` (exit 1). The first
+attempt also left the collector waiting until timeout, so the workers now finish the endpoint exchange before the
+process check. With the setting, the full extended trial exited 0 on both snapshots, including the earlier controls.
+
+## Limits of the evidence
 
 These are bounded trials, not a security suite. They did not exercise a real agent, gateway policy, remote link,
 privilege separation of the launcher, mixed-owner projects, arbitrary file modes, NFS, Ubuntu or ARM. Success on

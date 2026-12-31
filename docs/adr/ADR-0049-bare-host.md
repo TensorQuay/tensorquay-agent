@@ -53,15 +53,18 @@ forwarded identity or network address authenticates it. The gateway does not exp
 administrator API or proxy ports on this route. No arbitrary forwarding, shell or host paths on the machine link.
 
 1. `hello` names the machine, boot ID and both protocol revisions. Bound the entire handshake to 10 seconds.
-   Reject unknown machine revisions. For a known revision the gateway creates a fresh session ID and a random
-   32-byte challenge bound to this socket and registration.
+   Reject unknown machine revisions independently of identity. For every well-formed `hello` on a supported
+   revision, issue a fresh session ID and random 32-byte challenge bound to this socket and claimed machine ID.
+   Do this even for unknown or revoked IDs; do not disclose registration status.
 2. `challenge` returns the session and nonce. Sign the fixed prefix `tqa-machine-link-v1` followed by the nonce,
    configured HTTPS origin, machine ID, session ID, machine revision and runtime revision, in that order. Use
    length-prefixed byte strings (unsigned 32-bit big-endian lengths), canonical origin and ID encodings and fixed
    big-endian 32-bit revisions. Each side constructs the fields from its own configuration and this handshake.
-3. `proof` carries the signature. Consume the challenge on the first attempt. Verify against the active key and
-   recheck revocation before `welcome` returns the policy revision and compatible capabilities or an update notice.
-   Until then accept no inventory, streams or work. Close on expiry, mismatch,
+3. `proof` carries the signature. Consume the challenge on the first attempt. Verify against the active key or,
+   if none exists, perform the same verification with a dummy key and always reject. Unknown ID, revoked ID and
+   wrong signature get the same authentication failure and close behaviour, only after `proof`. Avoid timing
+   differences that reveal which IDs exist. Recheck revocation before `welcome` returns the policy revision and
+   compatible capabilities or an update notice. Until then accept no inventory, streams or work. Close on expiry,
    reuse or unexpected messages. A successful reconnect fences the old session. Revocation closes sessions and
    streams, stops admission and leaves project files in place.
 
@@ -118,8 +121,10 @@ checks, team limits and the existing per-run event sequence. **No second lease t
   when work waits. This is not permission to keep writing for two minutes.
 - Only the holder's run heartbeats (30 s) renew the active write lease, not pongs or inventory. Reuse the
   [configured TTL](../../crates/tqa-gateway/src/config/workspaces.rs) (90 s by default) and the existing start and
-  [renewal rules](../../crates/tqa-gateway/src/link/renewals.rs). Require at least 90 s for this backend so that a
-  20 s break after a normal heartbeat interval leaves time to reconnect. Do not change other backends' settings.
+  [renewal rules](../../crates/tqa-gateway/src/link/renewals.rs). A 20 s break after a normal heartbeat interval
+  must leave time to reconnect. Below 90 s, refuse to enable this backend and report “Set
+  `workspaces.lease_ttl_seconds` to at least 90 to enable machine workspaces.” Never change the setting silently.
+  The existing 10–3600 s range still applies to other backends.
   After a committed renewal the launcher bounds local writes by the remaining grant, measured conservatively from
   the local request time on a suspend-aware monotonic clock. A delayed reply cannot extend the deadline. Stop the
   unit on expiry even without `stop`. Never hand over until the launcher confirms the previous generation is gone;
@@ -160,7 +165,8 @@ If any required operation fails, disable kept mode and name the missing control.
 |---|---|
 | CPU, memory, swap and processes | System units with `CPUQuota`, `MemoryMax`, `MemorySwapMax`, `TasksMax`. Verify effective cgroup files; stop the entire group on teardown. |
 | Files | Start with an empty root. Bind only approved read-only tools and inputs, private temporary space, this unit's endpoints and a writable ID-mapped `/workspace`. No host homes, system bus or other service sockets. |
-| Processes and devices | Dedicated non-login UID, restricted process visibility, no privilege gain, capabilities or privileged groups. Deny devices by default. Explicit GPU access does not reserve GPU memory. |
+| Processes | Give each workspace its own non-login UID. Use `MountAPIVFS=yes` and `ProtectProc=invisible` (systemd 247+) so tools can read their own `/proc` entries and system statistics, but not other users' process directories, command lines or root links. No privilege gain, capabilities or privileged groups. |
+| Devices | Deny devices by default. Explicit GPU access does not reserve GPU memory. |
 | Network | Private namespace with loopback only. A local relay exposes the workspace's bound endpoints. Only the policy proxy reaches sites, under the intersection of installation and workspace rules. A port number alone cannot select a destination. |
 
 Keep a stable **on-disk** UID and GID: the existing single owner's IDs or, for a new project, a fixed local owner
@@ -176,12 +182,18 @@ rights without the site list; show a persistent warning. Stop on revocation. Nei
 
 ### 6. Deliver the runtime with the machine service
 
-Publish a signed, versioned release bundle for each supported architecture containing the service and a static Linux
-build of the existing runtime. Test the actual binaries on the support matrix, including Ubuntu 22.04; do not copy
-the Debian 12 dynamically linked binary onto systems with older glibc. Setup uses a locally trusted installer with
-the release verification key, independent of the proxy and machine keys. The installation serves the bundle over
-verified HTTPS. Verify the signed manifest (release, architecture, both revisions, size and digest of each file),
-then file lengths and SHA-256 digests before installation. Reject corrupt, incompatible or downgraded bundles.
+Package the service and a static Linux build of the existing runtime together in a versioned bundle for each
+supported architecture. Test the actual binaries on the support matrix, including Ubuntu 22.04; do not copy the
+Debian 12 dynamically linked binary onto systems with older glibc.
+
+**Steps 1–4:** a local administrator downloads the matching bundle and compares its SHA-256 with the digest on
+the trusted release page before installing or replacing it by hand. Stop on mismatch. This relies on the release
+page, not a signature. No automatic updates. The maintainers own the decision on release signing and key rotation.
+
+**Step 5:** enable automatic updates only once the maintainers have established release signing. Use a locally
+trusted installer with the release verification key, independent of the proxy and machine keys. The installation
+serves the bundle over verified HTTPS. Verify the signed manifest (release, architecture, both revisions, size and
+digest of each file), then file lengths and SHA-256 digests. Reject corrupt, incompatible or downgraded bundles.
 
 On upgrade `welcome` advertises the target version. For an incompatible runtime, allow only the update notice,
 not work. If even the machine revisions disagree, refuse the link and use the same signed release manifest over
