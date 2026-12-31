@@ -2,10 +2,9 @@
 
 ## Status
 
-Proposed on 24 Dec 2026, planned for 18.7.0. The design is decided except for the three questions under
-[Open](#open-for-the-product-owner), which the Product Owner answers; each stands there with our proposal, and the
-decision below is written for it. All steps are written, tests first; which of them have run is for the release's own
-record to say, not for this page.
+Accepted on 29 Dec 2026 for 18.7.0 (proposed on 24 Dec 2026). The three questions the proposal left open were decided as
+proposed; they stand under [Three questions](#three-questions-decided-as-proposed), each with what the other answer would
+mean. All steps are written, tests first; which of them have run is for the release's own record to say, not for this page.
 
 ## Date
 
@@ -197,9 +196,9 @@ can be read on the page, but the model gets nothing of it. They can bring it bac
     - **The file of run notes** keeps what was written in the part; only the pinned notes go back (section 10).
     - **Usage and the task's changes** still count the part. The context meter counts only what is in.
 
-## Open, for the Product Owner
+## Three questions, decided as proposed
 
-| Question | Our proposal | What the other answer means |
+| Question | Decided on 29 Dec 2026 | What the other answer would mean |
 |---|---|---|
 | When a person goes back to before their own message, does its text return to the box? | Yes, before anything they have typed there, and the files sent with it beside it. Never for a watcher's or another task's message | The box stays as it is; the text can be copied from the fold |
 | Bring back after new messages were sent: does the part return to its place, or replace them? | It returns to its place, the new messages stay, and all stand in time order | The new messages are left out in its stead. That needs a question of its own and a way to return to them |

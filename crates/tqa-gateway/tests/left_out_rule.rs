@@ -2,7 +2,7 @@
 //! and what a program gets is in `left_out_asked.rs`.
 //! - GW-I-578: refused while something runs, waits, is new or has no answer yet; bringing back too.
 //! - GW-I-579: two tabs, and the same press twice.
-//! - GW-I-583: agent teams. **Waits for the Product Owner's third answer** (going back to before a lead's helpers).
+//! - GW-I-583: agent teams (going back to before a lead's helpers; ADR-0048's third question).
 //! - GW-I-597: 64 parts and one more.
 #[path = "support/left_out.rs"]
 mod left_out;
@@ -474,7 +474,7 @@ async fn lead(f: &Fixture) -> Result<(String, ConversationId, ConversationId, Ru
 }
 
 // TEST: GW-I-583
-/// Waits for the Product Owner's third answer. If going back stops the helpers instead, this turns round: accepted, every
+/// ADR-0048's third question. Were going back to stop the helpers instead, this would turn round: accepted, every
 /// helper ended, one that is just starting too.
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]

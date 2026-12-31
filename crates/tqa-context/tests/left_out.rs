@@ -554,7 +554,7 @@ fn ctx_u_029_brought_back_at_once_nothing_is_different() -> TestResult {
 }
 
 // TEST: CTX-U-029
-/// **Waits for the Product Owner's second answer**: what was sent meanwhile stays, and all stands in time order.
+/// ADR-0048's second question: what was sent meanwhile stays, and all stands in time order.
 #[test]
 fn ctx_u_029_brought_back_later_it_stands_in_its_old_place() -> TestResult {
     let mut journal = Journal::default();

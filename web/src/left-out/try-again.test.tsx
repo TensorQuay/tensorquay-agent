@@ -160,7 +160,7 @@ afterEach(() => {
 });
 
 // TEST: WEB-U-900
-// The owner's own words of 29 Dec 2026, when their model server was away: a task shouldn't keep trying by itself. The page
+// Decided on 29 Dec 2026: a task shouldn't keep trying by itself while the model is away. The page
 // says why, and one press asks once.
 describe("WEB-U-900 Try again after the model wasn't reached", () => {
   it("asks once with one press, as the person's message, and leaves the box alone", async () => {

@@ -247,7 +247,7 @@ describe("WEB-U-755 where a person can go on from, and why not", () => {
     expect(button).toHaveAttribute("aria-disabled", "true");
   });
 
-  // Waits for the Product Owner's third answer.
+  // ADR-0048's third question.
   it("isn't possible before a lead's helpers were started, nor on a helper's own task", async () => {
     const lead: TurnStory[] = [
       { text: "What to compare" },

@@ -1157,6 +1157,9 @@ that backup**. Nothing needs setting.
 ### Files and pictures in an answer, and environments that stay asleep (18.7.0)
 No migration of its own and no new setting; the way back needs the backup because of the part above.
 
+- **On microVMs, the first message to a task after the upgrade can wait a few minutes.** Its environment's root filesystem
+  is built again from the new image first. The task says that it waits, and Settings › Environments › Where tasks run says
+  when each one is ready.
 - **On microVMs, load every page again that was open during the upgrade.** From this release on a page that is only left
   open starts no sleeping environment. One of 18.6 goes on doing so, and keeps it from its rest, until it is loaded again.
 - **The agent can save its screen as a picture, and is told that its answer shows files, from a task's next environment
