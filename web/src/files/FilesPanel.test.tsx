@@ -496,12 +496,13 @@ describe("WEB-U-494 the split view", () => {
     show({ docks: true, target }, "member");
     const panel = screen.getByRole("complementary", { name: "Files" });
     expect(panel).toHaveAttribute("data-split", "split");
-    expect(screen.getByRole("region", { name: "README.md" })).toHaveFocus();
+    // Taken now: once the file has loaded, its preview inside is a region of the same name.
+    const body = screen.getByRole("region", { name: "README.md" });
+    expect(body).toHaveFocus();
     await settleLazy();
+    expect(body).toHaveFocus();
     // Escape steps back once, to the panel, and stays there.
-    fireEvent.keyDown(screen.getByRole("region", { name: "README.md" }), {
-      key: "Escape",
-    });
+    fireEvent.keyDown(body, { key: "Escape" });
     expect(panel).not.toHaveAttribute("data-split");
   });
 
