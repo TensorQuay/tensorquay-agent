@@ -2,6 +2,7 @@
 only when the runtime has finished a step after them."""
 import json
 import subprocess
+from pathlib import Path
 import types
 import unittest
 from unittest import mock
@@ -239,6 +240,7 @@ class Cut(unittest.TestCase):
         driver, injected = self.driver(rehearsal=rehearsal), []
         self.turn(driver)
         driver.seconds, driver.plan = 300, [{"at": 0, "kind": "gateway_restart"}]
+        driver.stack.output = Path("/nonexistent")  # no `end-now` in it
         driver.mix = types.SimpleNamespace(options=types.SimpleNamespace(on=False), start=mock.Mock(), begin=mock.Mock(),
                                            check=mock.Mock())
         driver.poll = driver.io_recoveries = driver.store_recoveries = driver.measure = driver.collect_logs = mock.Mock()

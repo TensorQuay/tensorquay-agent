@@ -71,12 +71,16 @@ RECOVERY = {"gateway_kill": 180, "db_restart": 180, "db_outage": 180, "db_crash"
 REHEARSAL = {"gateway_kill": 15, "db_restart": 45, "db_crash": 75, "db_outage": 105, "engine_stall": 140,
              "disk_full": 170, "sandbox_kill": 200, "link_cut": 230, "vm_link_cut": 235}
 RESTART_BEFORE, RESTART_AFTER = 120, 180
-KILL_LIMIT = 12 * HOUR  # The 24 h run's last 12 h are one gateway lifetime (M5).
 
 
-def kill_limit(seconds):
-    """Gateway kills stay in the restarted half of a long run: hours 0–12 of 24, 0–4 of 8."""
-    return KILL_LIMIT if seconds >= 24 * HOUR else 4 * HOUR if seconds >= 8 * HOUR else None
+def kill_hours(seconds):
+    """Gateway kills stay in the restarted half of a long run, so that the other half is one gateway lifetime (M5):
+    hours 12–24 of 24, 0–4 of 8. The seconds between which they may come; None without such a half."""
+    if seconds >= 24 * HOUR:
+        return 12 * HOUR, int(seconds)
+    return (0, 4 * HOUR) if seconds >= 8 * HOUR else None
+
+
 STEP = 60
 
 
@@ -85,8 +89,9 @@ def _nominal(kind, seconds, rehearsal):
         return [REHEARSAL[kind]]
     period, first = CADENCE[kind]
     times = list(range(first, int(seconds) - 600, period))
-    if kind == "gateway_kill" and kill_limit(seconds):
-        times = [at for at in times if at < kill_limit(seconds) - 600]
+    if kind == "gateway_kill" and kill_hours(seconds):
+        first, last = kill_hours(seconds)
+        times = [at for at in times if first <= at < last - 600]
     return times or [first % max(1, int(seconds) // 2) + int(seconds) // 4]
 
 
@@ -135,7 +140,7 @@ def disruptions(seed, seconds, rehearsal, slots, restarts, kinds=KINDS, cut_slot
                 fault["target"] = vm_cut_slots[randomizer.randrange(len(vm_cut_slots))]
             elif kind in SLOT:
                 fault["target"] = randomizer.randrange(slots)
-            ceiling = min(limit, kill_limit(seconds) - RECOVERY[kind]) if kind == "gateway_kill" and kill_limit(seconds) \
+            ceiling = min(limit, kill_hours(seconds)[1] - RECOVERY[kind]) if kind == "gateway_kill" and kill_hours(seconds) \
                 else limit
             while at <= ceiling:
                 window = _window(at, fault.get("seconds", 0), kind, rehearsal)

@@ -355,6 +355,54 @@ class RunTests(unittest.TestCase):
             audit.verify()
 
 
+class EndOnDemand(unittest.TestCase):
+    """A file `end-now` in the run's folder ends the chaos at once; the drain and every end check follow as ever."""
+    def driver(self, folder, mix_idle=lambda: True):
+        driver = soak.Soak.__new__(soak.Soak)
+        driver.stack = types.SimpleNamespace(output=Path(folder))
+        driver.options = types.SimpleNamespace(rehearsal=False)
+        driver.seconds, driver.pending, driver.audits, driver.sent, driver.windows = 86400, [], [], [], []
+        driver.plan = [{"at": 0, "kind": "client_sse", "target": 0}, {"at": 43200, "kind": "gateway_restart"}]
+        driver.injected, driver.told = [], []
+        driver.mix = types.SimpleNamespace(options=types.SimpleNamespace(on=False), start=mock.Mock(),
+                                           begin=mock.Mock(), check=mock.Mock(), idle=mix_idle)
+        for name in ("poll", "witnesses", "io_recoveries", "store_recoveries", "measure", "collect_logs", "replenish"):
+            setattr(driver, name, mock.Mock())
+        driver.database_down, driver.inject = lambda: False, driver.injected.append
+        driver.log = lambda kind, **fields: driver.told.append((kind, fields))
+        return driver
+
+    def exercise(self, driver, turns, asked_at):
+        """The loop for `turns` turns; the file comes at turn `asked_at`."""
+        count = iter(range(turns))
+
+        def sleep(_):
+            turn = next(count, None)
+            if turn is None:
+                raise InterruptedError
+            if turn == asked_at:
+                (driver.stack.output / "end-now").touch()
+        with mock.patch.object(soak.time, "sleep", side_effect=sleep):
+            driver.exercise()
+
+    def test_the_file_ends_the_chaos_and_the_plan_where_they_stand(self):
+        with tempfile.TemporaryDirectory() as folder:
+            driver = self.driver(folder)
+            self.exercise(driver, turns=6, asked_at=2)
+        self.assertEqual([fault["kind"] for fault in driver.injected], ["client_sse"])
+        self.assertEqual(driver.plan, driver.injected, "a fault that never came is no longer planned")
+        self.assertTrue(driver.ended_on_demand and driver.draining and driver.seconds < 60)
+        self.assertEqual([kind for kind, _ in driver.told], ["chaos_started", "ended_on_demand"])
+
+    def test_it_still_waits_for_the_lanes_to_end(self):
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(InterruptedError):
+            self.exercise(self.driver(folder, mix_idle=lambda: False), turns=6, asked_at=2)
+
+    def test_without_the_file_nothing_ends(self):
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(InterruptedError):
+            self.exercise(self.driver(folder), turns=6, asked_at=None)
+
+
 if __name__ == "__main__":
     unittest.main()
 

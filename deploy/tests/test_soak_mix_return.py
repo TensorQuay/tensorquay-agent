@@ -218,6 +218,61 @@ class ReturnLaneTests(unittest.TestCase):
         self.assertTrue(lane.resend_dropped())
         self.assertEqual(api.messages[-1][1]["text"], lane.words()[1])
 
+    def test_a_round_ends_by_itself_whichever_message_a_failed_start_dropped(self):
+        """The 24 h run of 1 Jan 2027 ended at 15 h 47 min: an engine stall dropped the round's first message, the lane
+        sent it again and it was answered, but its record stays listed, and the lane waited for an empty list."""
+        for dropped in range(4):
+            with self.subTest(dropped=dropped):
+                lane, api, _ = self.lane()
+                whole = api.request
+
+                def request(path, body=None, api=api, whole=whole, left=[dropped]):
+                    if body is not None and path.endswith("/messages"):
+                        left[0] -= 1
+                        if left[0] == -1:
+                            api.messages.append((path, body))
+                            api.queued.append({"id": "m-1", "state": "dropped", "reason": "sandbox_failed"})
+                            return {}
+                    return whole(path, body)
+                api.request = request
+                words = lane.words()
+                self.drive(lane, until=640)
+                self.assertEqual([body["text"] for _, body in api.messages],
+                                 words[:dropped + 1] + words[dropped:])
+                self.assertEqual([record["proved"] for record in lane.records], [True])
+
+    def test_only_a_message_that_still_waits_holds_the_next_one_back(self):
+        """What the list keeps for the retention holds nothing back: a drop sent again, a message a run has taken."""
+        for item, waits in (({"state": "held"}, True), ({"state": "waiting_for_slot"}, True),
+                            ({"state": "sent", "taken": False}, True), ({"state": "sent"}, False),
+                            ({"state": "dropped", "reason": "sandbox_failed"}, True),
+                            ({"state": "dropped", "reason": "sandbox_failed", "again": True}, False)):
+            with self.subTest(item=item):
+                lane, api, _ = self.lane()
+                lane.conversation, api.queued = TASK, [{"id": "m-1", **item}]
+                if item.get("again"):
+                    lane.resent.add("m-1")
+                lane.say("Next.")
+                self.assertEqual(len(api.messages), 0 if waits else 1)
+
+    def test_a_round_held_back_to_its_end_names_what_held_it(self):
+        """A drop that is never sent again (its reason is no failed start's) holds the round: the error says so."""
+        lane, api, _ = self.lane()
+        lane.step(60, paused=False, draining=False)
+        lane.step(65, paused=False, draining=False)
+        api.queued = [{"id": "m-1", "state": "dropped", "reason": "sandbox_lost"}]
+        with self.assertRaisesRegex(AuditError, r"within 900 s; held back by m-1 \(dropped, sandbox_lost\)"):
+            self.drive(lane, until=1000)
+
+    def test_a_round_that_nothing_held_back_says_no_more_than_its_time(self):
+        lane, api, _ = self.lane()
+        lane.step(60, paused=False, draining=False)
+        api.queued = [{"id": "m-1", "state": "held"}]
+        lane.say("Next.")
+        api.queued = []
+        lane.say("Next.")
+        self.assertTrue(lane.overdue().endswith("did not end within 900 s"))
+
 
 if __name__ == "__main__":
     unittest.main()

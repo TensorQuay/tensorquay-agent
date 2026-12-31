@@ -8,12 +8,13 @@ from soak_growth import STALE_SECONDS
 
 
 def restart_times(seconds, rehearsal):
-    """Gateway restarts: every 5 min in a rehearsal, every 30 min in the 2 h run (SOAK-002), and every 2 h through
-    hour 12 of the 24 h run (SOAK-003), whose last 12 h are one gateway lifetime for the growth criterion (M5)."""
+    """Gateway restarts: every 5 min in a rehearsal, every 30 min in the 2 h run (SOAK-002), and every 2 h from
+    hour 12 to 22 of the 24 h run (SOAK-003), whose first 12 h are one gateway lifetime for the growth criterion (M5):
+    a leak shows at half time, and a run that breaks off in its second half has still judged it (1 Jan 2027)."""
     if rehearsal:
         return list(range(300, int(seconds) + 1, 300))
     if seconds >= 24 * 3600:
-        return list(range(7200, 12 * 3600 + 1, 7200))
+        return list(range(12 * 3600, 24 * 3600, 7200))
     if seconds >= 8 * 3600:
         # The microVM run: hours 4–8 are one gateway lifetime.
         return list(range(7200, 4 * 3600 + 1, 7200))

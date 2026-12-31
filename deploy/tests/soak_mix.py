@@ -339,11 +339,13 @@ class Lane:
         self.state, self.next_start, self.next_poll = "waiting", start + FIRST_START_SECONDS, start
         self.count, self.records, self.retries = 0, [], 0
         self.conversation, self.started, self.deadline, self.sent = None, None, None, False
-        self.resent = set()
+        self.resent, self.trying = set(), {}
         # The soak's disk-full windows (wall-clock) and the clock that places a conversation among them.
         self.disk_windows, self.wall, self.opened_at = disk_windows, wall, None
         # The soak's database outages (wall-clock), and the rounds one cut short, which never count as done.
         self.database_windows, self.cut, self.counted = database_windows, [], True
+        # A judged round whose delete has no answer yet: its record, whether it counts, and whether a delete was tried.
+        self.judged, self.tried = None, False
 
     def idle(self):
         return self.state == "waiting"
@@ -376,10 +378,10 @@ class Lane:
         if now < self.deadline:
             return
         if self.state == "running":
-            if paused:
+            if paused or (self.judged is not None and now < self.deadline + SETTLE_SECONDS):
                 return
             try:
-                if self.set_aside(now):
+                if self.judged is None and self.set_aside(now):
                     return
             except Exception as error:
                 if not transient(error):
@@ -403,13 +405,24 @@ class Lane:
         record = next((record for record in records if record is not None), None)
         if record is None:
             return False
-        self.remove()
-        cut = {"conversation": self.conversation, "number": self.count, "seconds": round(now - self.started, 1),
-               "record": record}
-        self.cut.append(cut)
-        self.settle(now, cut, counted=False)
-        self.log("mix_cut", lane=self.kind, record=cut)
+        self.leave(now, {"conversation": self.conversation, "number": self.count,
+                         "seconds": round(now - self.started, 1), "record": record}, counted=False)
         return True
+
+    def leave(self, now, record, counted=True):
+        """Deletes the round's tasks, once it is judged. A delete whose answer a fault took is asked again at the next
+        poll, and nothing else of the round is: a 404 then says that it arrived. On the first try a 404 is a fault."""
+        again, self.judged, self.tried = self.tried, (record, counted), True
+        try:
+            self.remove()
+        except urllib.error.HTTPError as error:
+            if error.code != 404 or not again:
+                raise
+        self.judged, self.tried = None, False
+        self.settle(now, record, counted)
+        if not counted:
+            self.cut.append(record)
+        self.log("mix_ended" if counted else "mix_cut", lane=self.kind, record=record)
 
     def settle(self, now, record, counted=True):
         self.record, self.counted, self.state, self.deadline = record, counted, "settling", now + SETTLE_SECONDS
@@ -425,7 +438,7 @@ class Lane:
         if self.state == "waiting":
             self.conversation = self.open()
             self.started, self.deadline, self.state, self.sent = now, now + CONVERSATION_SECONDS, "running", False
-            self.resent = set()
+            self.resent, self.trying = set(), {}
             self.opened_at = self.wall()
             self.log("mix_opened", lane=self.kind, conversation=self.conversation, number=self.count)
         if self.state == "running" and not self.sent:
@@ -433,6 +446,8 @@ class Lane:
             self.api.request(self.path() + "/messages", {"text": self.message(), "attachments": []})
             self.sent = True
         elif self.state == "running":
+            if self.judged is not None:
+                return self.leave(now, *self.judged)
             if self.resend_dropped():
                 return
             try:
@@ -443,9 +458,7 @@ class Lane:
                 raise
             if record is not None:
                 record.update(conversation=self.conversation, number=self.count, seconds=round(now - self.started, 1))
-                self.remove()
-                self.settle(now, record)
-                self.log("mix_ended", lane=self.kind, record=record)
+                self.leave(now, record)
         else:
             problems = self.leftovers(self.api.mix_probe(self.helpers()))
             if not problems:
@@ -468,15 +481,25 @@ class Lane:
     def resend_from(self, conversation, text):
         """Sends `text` to `conversation` again for the first dropped record of a start failure not sent again yet."""
         path = "/api/v1/conversations/" + conversation
-        for item in self.api.request(path + "/messages/queued")["items"]:
+        items = self.api.request(path + "/messages/queued")["items"]
+        for item in items:
             if (item.get("state") == "dropped" and item.get("reason") in START_FAILED_REASONS
                     and item["id"] not in self.resent):
+                # Marked once it is answered: a send that a fault met goes again, unless it arrived all the same.
+                if item["id"] not in self.trying or not self.arrived(conversation, self.trying[item["id"]], items):
+                    text = self.trying.setdefault(item["id"], text)
+                    self.api.request(path + "/messages", {"text": text, "attachments": []})
                 self.resent.add(item["id"])
-                self.api.request(path + "/messages", {"text": text, "attachments": []})
                 self.retries += 1
                 self.log("mix_retry", lane=self.kind, conversation=conversation, error=item["reason"])
                 return True
         return False
+
+    def arrived(self, conversation, text, items):
+        """Whether `text` is on its way or in the task's history: a message that a run has taken is in the history alone."""
+        return (any(item.get("text") == text and item.get("state") != "dropped" for item in items)
+                or any(event_kind(item) == "message.user" and item["event"].get("text") == text
+                       for page in self.api.stored(conversation) for item in page))
 
     def open(self):
         """A new conversation for the lane; its id."""
@@ -591,14 +614,14 @@ class WatchLane(Lane):
 
     def __init__(self, api, every_seconds, start, log, backends=("docker",), **faults):
         super().__init__(api, every_seconds, start, log, **faults)
-        self.backends, self.inbox, self.backend, self.stopped = backends, None, None, False
+        self.backends, self.inbox, self.backend, self.stopped, self.pressed = backends, None, None, False, False
         # The round whose inbox is made and asked to wait: a fault after either step never makes a second inbox.
         self.inbox_round, self.inbox_waits = None, False
 
     def open(self):
         """The round's inbox, waiting, then its watching task (the lane's conversation), both on the round's backend:
         the inbox first, so the watching task's list_tasks finds it."""
-        self.backend, self.stopped = self.backends[self.count % len(self.backends)], False
+        self.backend, self.stopped, self.pressed = self.backends[self.count % len(self.backends)], False, False
         if self.inbox_round != self.count:
             body = {"title": INBOX_TITLE, "model_route": MIX_ROUTE}
             self.inbox = self.api.create_conversation(body, self.backend)["id"]
@@ -656,8 +679,19 @@ class WatchLane(Lane):
                 "{}: the answer came from {}".format(where, answers[0]["origin"]))
         listed = self.api.request(self.path() + "/watchers")["watchers"]
         if not self.stopped:
-            require(len(listed) == 1, "{}: watchers listed {}".format(where, listed))
-            self.api.request(self.path() + "/watchers/stop", {})
+            # Pressed before, and none is listed any more: it arrived, and a fault took its answer. How it ended is judged below.
+            if listed or not self.pressed:
+                require(len(listed) == 1, "{}: watchers listed {}".format(where, listed))
+                self.pressed = True
+                try:
+                    self.api.request(self.path() + "/watchers/stop", {})
+                except urllib.error.HTTPError as error:
+                    if error.code != 409:
+                        raise
+                    # Its runtime isn't linked again yet, after a kill of the gateway: pressed again at the next poll.
+                    self.retries += 1
+                    self.log("mix_retry", lane=self.kind, conversation=self.conversation, error="refused for now")
+                    return None
             self.stopped = True
             return None
         ends = [item["event"] for item in watch if event_kind(item) == "watcher.ended"]
@@ -698,10 +732,10 @@ class ReturnLane(Lane):
 
     def __init__(self, api, every_seconds, start, log, backends=("docker",), **faults):
         super().__init__(api, every_seconds, start, log, **faults)
-        self.backends, self.backend = backends, None
+        self.backends, self.backend, self.held_by = backends, None, []
 
     def open(self):
-        self.backend = self.backends[self.count % len(self.backends)]
+        self.backend, self.held_by = self.backends[self.count % len(self.backends)], []
         body = {"title": "Soak return {}".format(self.count), "model_route": MIX_ROUTE}
         return self.api.create_conversation(body, self.backend)["id"]
 
@@ -723,9 +757,25 @@ class ReturnLane(Lane):
         return [item for page in self.api.stored(self.conversation) for item in page]
 
     def say(self, text):
-        """Sends the round's next message, unless it waits already."""
-        if not self.api.request(self.path() + "/messages/queued")["items"]:
+        """Sends the round's next message, unless one waits already."""
+        listed = self.api.request(self.path() + "/messages/queued")["items"]
+        self.held_by = [item for item in listed if self.waits(item)]
+        if not self.held_by:
             self.api.request(self.path() + "/messages", {"text": text, "attachments": []})
+
+    def waits(self, item):
+        """Whether a listed message is still on its way. The list also keeps, for the idempotency retention, a drop that
+        was sent again and a message that a run has taken (the 24 h run of 1 Jan 2027 waited for an empty list for
+        ever)."""
+        if item["state"] == "dropped":
+            return item["id"] not in self.resent
+        return item["state"] != "sent" or item.get("taken") is False
+
+    def overdue(self):
+        """The round's error, with what held its next message back."""
+        held = ", ".join("{} ({}, {})".format(item["id"], item["state"], item.get("reason") or "no reason")
+                         for item in self.held_by)
+        return super().overdue() + ("; held back by " + held if held and self.state == "running" else "")
 
     def left_out(self):
         return self.api.request(self.path()).get("left_out") or []

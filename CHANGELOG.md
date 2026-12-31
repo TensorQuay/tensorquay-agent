@@ -3,7 +3,7 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## 18.7.0 (1 January 2027)
+## 18.7.0 (2 January 2027)
 
 This version changes the database (migrations 0120 to 0124) and the protocol (revision 19). Back up first: the way back to 18.6
 needs that backup. The [upgrade notes](deploy/README.md) say what else to know.

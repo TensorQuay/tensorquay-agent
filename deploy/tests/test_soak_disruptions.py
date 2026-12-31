@@ -4,6 +4,7 @@ import unittest
 from soak_chaos import restart_times, schedule
 from soak_disruptions import (GLOBAL, KINDS, RECOVERY, RESTART_AFTER, SLOT, backend_kinds, disruptions, link_slots,
                               slot_backend, vm_slots)
+from soak_growth import FLOOR_MIN_LIFETIME, lifetimes
 from soak_vm_cuts import IDLE_SECONDS
 
 DAY, HOUR = 86400, 3600
@@ -43,9 +44,23 @@ class Plan(unittest.TestCase):
         actions = {fault["action"] for fault in self.plan() if fault["kind"] == "engine_stall"}
         self.assertEqual(actions, {"hold", "error", "drop"})
 
-    def test_gateway_kills_stay_in_hours_0_to_12_so_the_last_12_hours_are_one_lifetime(self):
-        kills = [fault for fault in self.plan() if fault["kind"] == "gateway_kill"]
-        self.assertTrue(all(fault["at"] + RECOVERY["gateway_kill"] < 12 * HOUR for fault in kills))
+    def test_nothing_stops_the_gateway_in_the_first_12_hours_so_they_are_one_lifetime(self):
+        """The whole plan beside Docker, as the 24 h run makes it: its growth is judged on hours 0 to 12, the floor of the
+        connections on 11 h or more, and the second half stops the gateway twelve times, six by a kill."""
+        for seed in (731, *range(20)):
+            restarts = restart_times(DAY, False)
+            plan = schedule(seed, DAY, slots=8, restarts=restarts, disruptions=disruptions(
+                seed, DAY, False, 8, restarts, kinds=backend_kinds("beside"), cut_slots=link_slots("beside", 8),
+                vm_cut_slots=vm_slots("beside", 8)))
+            stops = [fault for fault in plan if fault["kind"] in ("gateway_kill", "gateway_restart")]
+            self.assertEqual(sum(fault["kind"] == "gateway_kill" for fault in stops), 6, seed)
+            self.assertEqual(len(stops), 12, seed)
+            self.assertEqual(stops[0]["at"], 12 * HOUR, seed)
+            self.assertLess(stops[-1]["at"] + RECOVERY["gateway_kill"], DAY - 600, seed)
+            samples = range(0, DAY, 30)
+            lives = lifetimes([{"at": at} for at in samples], [(fault["at"], fault["at"] + 60) for fault in stops])
+            long = [life for life in lives if life[-1]["at"] - life[0]["at"] >= FLOOR_MIN_LIFETIME]
+            self.assertEqual([life[0]["at"] for life in long], [0], seed)
 
     def test_global_faults_never_overlap_each_other_or_a_restart(self):
         restarts = [(at - 120, at + 180) for at in restart_times(DAY, False)]
