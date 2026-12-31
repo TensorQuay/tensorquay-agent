@@ -128,6 +128,47 @@ class Discovery(unittest.TestCase):
         text = self.check(code=2)
         self.assertLess(text.index("Running: 18.5.0"), text.index("Nothing was changed."))
 
+    def test_inst_u_061_the_web_container_of_the_installers_first_start(self):
+        """The installer starts everything with first-start.yml, then runs `up` without it: web stays as it is."""
+        main = self.labels[COMPOSE + "project.config_files"]
+        first = str(Path(main).with_name("first-start.yml"))
+        web = self.h.containers[1]["Config"]["Labels"]
+        for value in (main + "," + first, first + "," + main):
+            with self.subTest(value=value), patch.dict(web, {COMPOSE + "project.config_files": value}):
+                self.check(words=["Running: 18.5.0"])
+        reason = ("This script upgrades an installation with one Compose file. For yours follow deploy/README.md, "
+                  "Upgrading to a new release, with all its -f files in every command.")
+        for name, labels, value in [
+                ("the gateway still has it: the installer didn't finish", self.labels, main + "," + first),
+                ("another folder's file", web, main + ",/elsewhere/first-start.yml"),
+                ("a file of the person's own", web, main + "," + str(Path(main).with_name("skills.yml"))),
+                ("both", web, ",".join((main, first, str(Path(main).with_name("skills.yml"))))),
+                ("without the main file", web, first)]:
+            with self.subTest(name), patch.dict(labels, {COMPOSE + "project.config_files": value}):
+                self.refuse(reason)
+
+    def test_inst_u_062_the_database_started_from_another_folder(self):
+        """An upgrade from a new clone re-creates gateway and web; the database keeps the earlier clone's path."""
+        main = self.labels[COMPOSE + "project.config_files"]
+        web, postgres = (item["Config"]["Labels"] for item in self.h.containers[1:3])
+        key = COMPOSE + "project.config_files"
+        with patch.dict(postgres, {key: "/earlier/" + FILE}):
+            self.check(words=["Running: 18.5.0"])
+            self.assertIn(self.h.query, [tuple(args) for args, _ in self.h.calls])   # with the gateway's file
+        reason = ("This script upgrades an installation with one Compose file. For yours follow deploy/README.md, "
+                  "Upgrading to a new release, with all its -f files in every command.")
+        for name, labels, value in [
+                ("another file", postgres, "/earlier/deploy/compose/own.yml"),
+                ("a second file", postgres, "/earlier/" + FILE + ",/earlier/deploy/compose/own.yml"),
+                ("a relative path", postgres, FILE),
+                ("web from another folder", web, "/earlier/" + FILE)]:
+            with self.subTest(name), patch.dict(labels, {key: value}):
+                self.refuse(reason)
+        with patch.dict(self.labels, {key: "/own/compose.yml"}), patch.dict(web, {key: "/own/compose.yml"}), \
+                patch.dict(postgres, {key: "/earlier/" + FILE}):
+            self.refuse(reason)
+        self.assertTrue(Path(main).is_file())
+
     def test_inst_u_032_readable_space_estimates_and_required_amount(self):
         h = self.h
         h.commands[h.query] = "18.6\n180006\n12000000|f"

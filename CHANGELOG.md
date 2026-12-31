@@ -53,6 +53,11 @@ needs that backup. The [upgrade notes](deploy/README.md) say what else to know.
 
 ### Fixed
 
+- **`deploy/upgrade.sh` upgrades an installation as the installer leaves it, also from a new folder (INST-U-061, INST-U-062,
+  INST-I-010).** It refused two installations with "This script upgrades an installation with one Compose file": one made with
+  18.6.0 or later whose web container was still the first one, which names a file that only the installer's first start uses;
+  and one upgraded before from another folder than it was installed from, whose database container names the earlier folder.
+  Nothing was changed by the refusal. Run from the new release's checkout, as the guide says, the script now goes on.
 - **After an upgrade, tasks in microVMs wait until their environment is ready (GW-I-745 to GW-I-750, GW-U-353, WEB-U-912).** The
   gateway builds each environment's file system anew, which takes a minute or a few. Until then every message to a sleeping
   task was refused, and a new task was made in Docker and stayed there. Now the message waits, the page says that the
