@@ -420,3 +420,54 @@ describe("WEB-U-855 the header's word while a message waits that no run has take
     expect(word()).toHaveTextContent(/^Working…/);
   });
 });
+
+// Found on 1 January 2027: on a slow computer a second tab said Done for two seconds beside a message that waited.
+describe("WEB-U-954 a tab whose history isn't in yet, while a message waits that no run has taken", () => {
+  const word = () => screen.getByLabelText("Run status");
+  const opened = (sandbox: "idle" | "busy" | "creating") => ({
+    ...emptyTranscript(),
+    sandbox,
+  });
+  const storedAt = "2027-01-01T00:00:00Z";
+
+  it.each(["completed", "failed", "cancelled"] as const)(
+    "says Starting in every state of the environment, never how the last run ended (%s)",
+    (stored) => {
+      const { rerender } = render(<p />);
+      for (const sandbox of ["idle", "busy", "creating"] as const) {
+        rerender(
+          <RunStatus
+            transcript={opened(sandbox)}
+            stored={stored}
+            storedAt={storedAt}
+            awaited
+          />,
+        );
+        expect(word(), sandbox).toHaveTextContent(/^Starting…$/);
+      }
+    },
+  );
+
+  it("says Working when the record says that a run goes: the message waits behind it", () => {
+    render(
+      <RunStatus
+        transcript={opened("busy")}
+        stored="running"
+        storedAt={storedAt}
+        awaited
+      />,
+    );
+    expect(word()).toHaveTextContent(/^Working…/);
+  });
+
+  it("says how the last run ended when no message waits", () => {
+    render(
+      <RunStatus
+        transcript={opened("busy")}
+        stored="completed"
+        storedAt={storedAt}
+      />,
+    );
+    expect(word()).toHaveTextContent(/^Done$/);
+  });
+});

@@ -53,6 +53,9 @@ needs that backup. The [upgrade notes](deploy/README.md) say what else to know. 
 
 ### Fixed
 
+- **A task opened while its environment starts no longer says "Done" beside your waiting message (WEB-U-954).** On a slow
+  computer, a page opened at that moment could say so for some seconds, until the task's history was there. Now it says
+  "Starting…", as the page that sent the message does. Nothing was ever lost. Found on 1 January 2027.
 - **`deploy/upgrade.sh` upgrades an installation as the installer leaves it, also from a new folder (INST-U-061, INST-U-062,
   INST-I-010).** It refused two installations with "This script upgrades an installation with one Compose file": one made with
   18.6.0 or later whose web container was still the first one, which names a file that only the installer's first start uses;
