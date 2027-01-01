@@ -160,21 +160,18 @@ fn told_ended(state: &Arc<State>, ended: &Ended) {
         return;
     };
     let limit = state.config.tasks.watcher_wakes_per_hour;
-    let admitted = match admit(&ended.conversation, limit, Instant::now()) {
+    let watchers: Vec<(&str, &str)> = ended
+        .watchers
+        .iter()
+        .map(|watcher| (watcher.id.as_str(), watcher.command.as_str()))
+        .collect();
+    let end = sandbox_ended(&watchers, ended.end);
+    let text = match admit(&ended.conversation, limit, Instant::now()) {
+        Admit::Wake => end,
+        // The hour's last turn says both: with the limit alone, the agent never learnt that they ended (GW-I-835).
+        Admit::Limit => format!("{end}\n\n{}", limited(limit)),
         // Ended by a person's hand, so no loop comes of it: dropped, it left the task without its watchers (GW-I-834).
-        Admit::Limit | Admit::Drop if limit > 0 && ended.end.by_hand() => Admit::Wake,
-        admitted => admitted,
-    };
-    let text = match admitted {
-        Admit::Wake => {
-            let watchers: Vec<(&str, &str)> = ended
-                .watchers
-                .iter()
-                .map(|watcher| (watcher.id.as_str(), watcher.command.as_str()))
-                .collect();
-            sandbox_ended(&watchers, ended.end)
-        }
-        Admit::Limit => limited(limit),
+        Admit::Drop if limit > 0 && ended.end.by_hand() => end,
         Admit::Drop => {
             tracing::info!(conversation_id = %ended.conversation, "a sandbox's end under its watchers wasn't told: wakes are off or at their bound");
             return;

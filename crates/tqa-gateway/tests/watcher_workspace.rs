@@ -546,6 +546,19 @@ async fn gw_i_832_an_environment_that_can_t_start_is_told_once(pool: PgPool) -> 
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_834_a_person_s_end_is_told_past_the_hour_s_wakes(pool: PgPool) -> TestResult {
+    stopped_by_hand_after(pool, 2, false).await
+}
+
+// TEST: GW-I-835
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_835_a_person_s_end_that_reaches_the_limit_says_both(pool: PgPool) -> TestResult {
+    stopped_by_hand_after(pool, 1, true).await
+}
+
+/// One wake an hour: a watcher wakes its task `wakes` times, each turn runs its course, and an administrator stops the
+/// sandbox. The task is told of the end, and with it of the limit if that word is the one that reaches it.
+async fn stopped_by_hand_after(pool: PgPool, wakes: u32, says_limit: bool) -> TestResult {
     let config = format!("{TWO_ENVIRONMENTS}\n[tasks]\nwatcher_wakes_per_hour=1");
     support::run_configured(pool, None, &config, async |f| {
         let (_, admin) = f.admin().await?;
@@ -555,7 +568,7 @@ async fn gw_i_834_a_person_s_end_is_told_past_the_hour_s_wakes(pool: PgPool) -> 
         runtime.send(&now_at(1, watcher())?).await?;
         // A run in progress keeps every turn waiting, so that they can be counted.
         runtime.send(&now_at(2, ran("r-1")?)?).await?;
-        for seq in [3, 4] {
+        for seq in 3..3 + u64::from(wakes) {
             let woke = Event::WatcherWoke {
                 watcher: "w1".into(),
                 lines: vec!["news".into()],
@@ -564,19 +577,20 @@ async fn gw_i_834_a_person_s_end_is_told_past_the_hour_s_wakes(pool: PgPool) -> 
             };
             runtime.send_live(&now_at(seq, woke)?).await?;
         }
-        until("the hour's wake, and the word of its limit", async || {
+        until("the wakes wait, the second as the word of the limit", async || {
             let waiting: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM idempotency WHERE conversation_id=$1 AND key LIKE 'watcher-wake:%'",
             )
             .bind(Uuid::parse_str(task.id.as_str())?)
             .fetch_one(&f.pool)
             .await?;
-            Ok(waiting == 2)
+            Ok(waiting == i64::from(wakes))
         })
         .await?;
-        runtime.send(&now_at(5, done("r-1")?)?).await?;
+        let ran_out = 3 + u64::from(wakes);
+        runtime.send(&now_at(ran_out, done("r-1")?)?).await?;
         // Nobody can stop a sandbox with messages waiting: each turn runs its course first.
-        let mut seq = 5;
+        let mut seq = ran_out;
         while let Some(frame) = runtime.try_action(QUIET).await? {
             if let ClientFrame::UserMessage { .. } = frame {
                 let run = format!("r-{}", seq + 1);
@@ -585,14 +599,29 @@ async fn gw_i_834_a_person_s_end_is_told_past_the_hour_s_wakes(pool: PgPool) -> 
                 seq += 2;
             }
         }
-        assert!(seq > 5, "no turn came");
+        assert!(seq > ran_out, "no turn came");
         f.until_sequence(&task.id, seq).await?;
         let who = (admin.as_str(), cookie.as_str());
         ends(f, who, person.id, task.id.as_str(), End::Administrator).await?;
         until("its task is told", async || {
             Ok(told(f, &task.id).await? == 1)
         })
-        .await
+        .await?;
+        let frame: Vec<u8> = sqlx::query_scalar(
+            "SELECT queued_frame FROM idempotency WHERE conversation_id = $1 AND key LIKE 'watchers-ended:%'",
+        )
+        .bind(Uuid::parse_str(task.id.as_str())?)
+        .fetch_one(&f.pool)
+        .await?;
+        let ClientFrame::UserMessage { text, .. } = ClientFrame::parse(&frame)? else {
+            return Err("not a turn".into());
+        };
+        assert!(
+            text.starts_with("Your watcher w1 ended: its sandbox was stopped by an administrator"),
+            "{text}"
+        );
+        assert_eq!(text.contains("in the last hour"), says_limit, "{text}");
+        Ok(())
     })
     .await
 }
