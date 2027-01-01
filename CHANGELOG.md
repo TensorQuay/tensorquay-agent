@@ -48,8 +48,9 @@ Known limits, beside those of 18.6.5 below:
   Only tasks with a Desktop are concerned, and only programs in the task's own environment could do it. Published on
   29 December 2026.
 - **The library behind that reading is up to date (RUSTSEC-2026-0752).** `zbus` is 6.12.0 now.
-- **A watcher that an administrator's Stop, a changed environment or a full workspace ended is started again by the agent
-  (GW-I-830 to GW-I-835).** Before, such an end stopped the task's watchers and nobody was told. Now the task wakes once, hears which
+- **A watcher that an administrator's Stop or a changed environment ended is started again by the agent
+  (GW-I-830 to GW-I-835).** Before, such an end stopped the task's watchers and nobody was told. The same goes for the rare case that an environment ends as
+  its workspace is over its quota. Now the task wakes once, hears which
   watchers ended and why, and its agent starts them again in a new environment. An end by a person's hand is told even when the
   hour's wakes are used up, and an end that uses up the last of them says both. The question before an administrator's Stop says how
   many watchers run.
