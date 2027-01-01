@@ -13,6 +13,9 @@ yanked = "deny"
 # the ignore goes when both have dropped it. Any other advisory against chrono still fails G-05.
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; only through oxidize-pdf and rmcp (ADR-0017 point 9)" },
+    # 1 Jan 2027: a deadlock in a D-Bus service. We only call services: zbus is built without `service` (G-05-zbus). The
+    # ignore goes with zbus 6.12.0, in the next release.
+    { id = "RUSTSEC-2026-0752", reason = "zbus's service part isn't compiled in (ADR-0017 point 9)" },
 ]
 
 [licenses]

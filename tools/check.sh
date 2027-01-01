@@ -130,6 +130,9 @@ run_gate G-05-zip python3 tools/check-zip-reads.py
 # G-05-chrono (ADR-0017 point 9, 17 Nov 2026): chrono's unmaintained advisory is ignored only while no crate of ours
 # depends on it; its users stay oxidize-pdf and rmcp.
 run_gate G-05-chrono tools/check-chrono-users.sh
+# G-05-zbus (SEC-076, ADR-0017 point 9, 1 Jan 2027): zbus's service advisory is ignored only while its service part isn't
+# compiled in.
+run_gate G-05-zbus tools/check-zbus-features.sh
 # TK-U-068: the tool that names the gateway's contracts that passed only on their second try on GitHub.
 run_gate TK-U-flaky python3 -m unittest tools/test_flaky_tests.py
 # G-05-images (SEC-030, ADR-0017): third-party images in the compose files are on the approved list, pinned, licensed.
