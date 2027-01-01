@@ -57,6 +57,8 @@ Known limits, beside those of 18.6.5 below:
 - **A watcher written in Python wakes its task at once (TOOL-U-198).** Its plain `print` was held back until 8 KiB were full, so the
   watcher ran and the task heard nothing. For other programs that hold their output back, the agent is told what to do when it
   starts a watcher, and that a saved key doesn't work in one.
+- **A watcher's report of several lines arrives whole (RT-I-156).** The task could be woken with the first line alone and get the
+  rest ten seconds later. A wake now waits 0.3 seconds for the lines that belong to it.
 
 ## 18.6.6 (30 December 2026)
 
