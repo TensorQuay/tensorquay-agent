@@ -51,6 +51,9 @@ const OLDER =
   /^Older reports of your watchers that are left out here, as they came while this task's runs failed: (\d+)\.\n\n/;
 const LIMITED =
   /^Your watchers woke this task (\d+) times in the last hour, the most an hour allows: /;
+// Behind an end that used up the hour's last wake: one turn says both (watchers.rs `told_ended`, GW-I-835).
+const ENDED_LIMITED =
+  /\n\nYour watchers woke this task (\d+) times in the last hour, the most an hour allows: [^\n]*$/;
 
 /**
  * What a turn another task sent, or a watcher woke, says to the person: the message or the printed lines, without the
@@ -82,6 +85,10 @@ export function shownText(
       .split(ended(origin.watcher))
       .join(`${words.ended} `)
       .split(STDERR)
-      .join(` ${words.stderr}\n\n`),
+      .join(` ${words.stderr}\n\n`)
+      .replace(
+        ENDED_LIMITED,
+        (_, limit: string) => `\n\n${words.limited(Number(limit))}`,
+      ),
   );
 }

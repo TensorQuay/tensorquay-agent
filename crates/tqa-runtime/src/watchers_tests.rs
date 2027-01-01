@@ -105,7 +105,7 @@ async fn rt_i_072_lines_within_the_gap_go_together_in_the_next_wake() -> TestRes
     let gap = Duration::from_millis(800);
     let (watchers, mut events, _spared, _dir) = set_up(gap)?;
     watchers
-        .start("echo a; sleep 0.2; echo b; echo c; sleep 30")
+        .start("echo a; sleep 0.5; echo b; echo c; sleep 30")
         .await?;
     next(&mut events).await?;
     assert_eq!(next(&mut events).await?.1, printed(&["a"], 0));
@@ -130,7 +130,7 @@ async fn rt_i_072_lines_within_the_gap_go_together_in_the_next_wake() -> TestRes
 async fn rt_i_072_a_wake_is_bounded() -> TestResult {
     let (watchers, mut events, _spared, _dir) = set_up(Duration::from_millis(600))?;
     watchers
-        .start("echo first; sleep 0.2; for i in $(seq 1 30); do echo line$i; done; sleep 30")
+        .start("echo first; sleep 0.5; for i in $(seq 1 30); do echo line$i; done; sleep 30")
         .await?;
     next(&mut events).await?;
     assert_eq!(next(&mut events).await?.1, printed(&["first"], 0));
@@ -141,7 +141,7 @@ async fn rt_i_072_a_wake_is_bounded() -> TestResult {
 
     let (watchers, mut events, _spared, _dir) = set_up(Duration::from_millis(600))?;
     watchers
-        .start("echo first; sleep 0.2; for i in 1 2 3 4 5 6; do head -c 1500 /dev/zero | tr '\\000' x; echo; done; sleep 30")
+        .start("echo first; sleep 0.5; for i in 1 2 3 4 5 6; do head -c 1500 /dev/zero | tr '\\000' x; echo; done; sleep 30")
         .await?;
     next(&mut events).await?;
     next(&mut events).await?;
@@ -334,5 +334,104 @@ async fn rt_i_075_stop_all_stops_each_watcher() -> TestResult {
     };
     assert_eq!(stopped, [("w1".into(), by.clone()), ("w2".into(), by)]);
     assert!(watchers.list().await.is_empty());
+    Ok(())
+}
+
+/// The lines of the next `wakes` wakes, each with when it came.
+async fn wakes(
+    events: &mut Events,
+    wakes: usize,
+) -> Result<Vec<(Instant, Vec<String>)>, Box<dyn std::error::Error>> {
+    let mut told = Vec::new();
+    while told.len() < wakes {
+        if let (_, WatcherEvent::Printed { lines, .. }) = next(events).await? {
+            told.push((Instant::now(), lines));
+        }
+    }
+    Ok(told)
+}
+
+// TEST: RT-I-156
+/// A report of several lines goes as one wake, also from a program whose every line leaves by itself: a Python watcher's
+/// unbuffered prints, a shell's echoes. Its first line went alone, and the rest ten seconds later.
+#[tokio::test]
+async fn rt_i_156_a_report_of_several_lines_is_one_wake() -> TestResult {
+    let python = "PYTHONUNBUFFERED=1 exec python3 -c '
+import sys, time
+for report in range(4):
+    for line in range(3):
+        print(f\"report {report} line {line}\")
+        time.sleep(0.001)
+    sys.stdout.flush()
+    time.sleep(1)
+time.sleep(30)'";
+    let shell = "for report in 0 1 2 3; do for line in 0 1 2; do echo \"report $report line $line\"; sleep 0.001; done; sleep 1; done; sleep 30";
+    for command in [python, shell] {
+        let (watchers, mut events, _spared, _dir) = set_up(Duration::from_millis(400))?;
+        watchers.start(command).await?;
+        let told = wakes(&mut events, 4).await?;
+        for (report, (_, lines)) in told.iter().enumerate() {
+            let whole: Vec<String> = (0..3)
+                .map(|line| format!("report {report} line {line}"))
+                .collect();
+            assert_eq!(*lines, whole, "{command}");
+        }
+        watchers.stop_all(StoppedBy::SandboxEnd).await;
+    }
+    Ok(())
+}
+
+// TEST: RT-I-156
+/// A lone line still goes within a second of being printed.
+#[tokio::test]
+async fn rt_i_156_a_lone_line_goes_within_a_second() -> TestResult {
+    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_secs(10))?;
+    watchers.start("date +%s%N; sleep 30").await?;
+    let told = wakes(&mut events, 1).await?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let printed = Duration::from_nanos(told[0].1[0].parse()?);
+    let waited = now.checked_sub(printed).ok_or("before it was printed")?;
+    assert!(waited < Duration::from_secs(1), "{waited:?}");
+    watchers.stop_all(StoppedBy::SandboxEnd).await;
+    Ok(())
+}
+
+// TEST: RT-I-156
+/// Lines that never pause put no wake off: the first goes after the settling time, then one goes each gap, no line twice or left.
+#[tokio::test]
+async fn rt_i_156_a_steady_stream_is_one_wake_a_gap() -> TestResult {
+    let gap = Duration::from_secs(1);
+    let (watchers, mut events, _spared, _dir) = set_up(gap)?;
+    watchers
+        .start("i=0; while :; do echo $i; i=$((i+1)); sleep 0.1; done")
+        .await?;
+    let told = wakes(&mut events, 4).await?;
+    watchers.stop_all(StoppedBy::SandboxEnd).await;
+    for pair in told.windows(2) {
+        let between = pair[1].0 - pair[0].0;
+        assert!(
+            between + Duration::from_millis(150) >= gap && between < gap * 2,
+            "one a gap: {between:?}"
+        );
+    }
+    let lines: Vec<usize> = told
+        .iter()
+        .flat_map(|(_, lines)| lines)
+        .map(|line| line.parse())
+        .collect::<Result<_, _>>()?;
+    assert_eq!(lines, (0..lines.len()).collect::<Vec<_>>());
+    Ok(())
+}
+
+// TEST: RT-I-156
+/// A watcher that prints its report and ends says all of it at once, as it ends.
+#[tokio::test]
+async fn rt_i_156_an_end_waits_for_nothing() -> TestResult {
+    let (watchers, mut events, _spared, _dir) = set_up(Duration::from_secs(10))?;
+    watchers.start("echo a; echo b; exit 3").await?;
+    next(&mut events).await?;
+    assert_eq!(next(&mut events).await?.1, printed(&["a", "b"], 0));
+    let (_, ended) = next(&mut events).await?;
+    assert!(matches!(ended, WatcherEvent::Exited { .. }), "{ended:?}");
     Ok(())
 }

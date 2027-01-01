@@ -98,8 +98,9 @@ pub(crate) struct Item {
     /// One of its task's watchers runs in it: nothing but a person, its agent or an administrator ends it, so it has no
     /// `stops_at` (ADR-0042, amended 25 Dec 2026; GW-I-605).
     watching: bool,
-    /// How many of them, for the question before a Stop: its task is told, and starts them again (WEB-U-935). Their
-    /// commands are the task's own, never said here.
+    /// How many of them, for the question before a Stop: its task is told, and starts them again (WEB-U-935). 0 where
+    /// `tasks.watcher_wakes_per_hour` is 0: nobody is told then (GW-I-857). Their commands are the task's own, never
+    /// said here.
     watchers: usize,
     size: Size,
     usage: Option<Usage>,
@@ -436,7 +437,11 @@ fn item(
         .filter(|_| row.watchers == 0),
         kept_on,
         watching: row.watchers > 0,
-        watchers: row.watchers,
+        watchers: if state.config.tasks.watcher_wakes_per_hour > 0 {
+            row.watchers
+        } else {
+            0
+        },
         size,
         usage,
         can_stop: stop_refusal.is_none(),

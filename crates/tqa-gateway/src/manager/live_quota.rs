@@ -63,8 +63,8 @@ pub(super) struct LiveState {
     found: Option<(Found, u64, Instant)>,
     /// The run the over-quota notice was sent for (once per run).
     noticed: Option<RunId>,
-    /// The run that was cancelled, and when.
-    stopped: Option<(RunId, Instant)>,
+    /// The run that was cancelled, when, and whether its workspace was over (else the state directory).
+    stopped: Option<(RunId, Instant, bool)>,
     /// A run has been active since the last measurement after one ended: the next pass without a run measures once
     /// more (GW-I-200).
     ran: bool,
@@ -98,15 +98,15 @@ impl LiveState {
     }
 
     /// Whether `run` is stopped now: not when it already was.
-    fn first_stop(&mut self, run: &RunId) -> bool {
+    fn first_stop(&mut self, run: &RunId, workspace_over: bool) -> bool {
         if self
             .stopped
             .as_ref()
-            .is_some_and(|(stopped, _)| stopped == run)
+            .is_some_and(|(stopped, ..)| stopped == run)
         {
             return false;
         }
-        self.stopped = Some((run.clone(), Instant::now()));
+        self.stopped = Some((run.clone(), Instant::now(), workspace_over));
         true
     }
 
@@ -224,11 +224,11 @@ impl SandboxManager {
             self.act(id, slot, &run, found).await?;
         }
         // The backstop: a runtime that has not ended the cancelled run within two I/O timeouts loses its sandbox.
-        if let Some((stopped, at)) = stopped
+        if let Some((stopped, at, workspace_over)) = stopped
             && stopped == run
             && now.saturating_duration_since(at) > self.config.io_timeout().saturating_mul(2)
         {
-            self.retire_over_quota(id, slot).await?;
+            self.retire_over_quota(id, slot, workspace_over).await?;
             return Ok(true);
         }
         self.measure_if_due(id, slot, now).await?;
@@ -290,10 +290,10 @@ impl SandboxManager {
                 Ok(())
             }
             Found::WorkspaceOver(_) | Found::StateOver => {
-                if !LiveState::lock(slot).first_stop(run) {
+                let workspace_over = matches!(found, Found::WorkspaceOver(_));
+                if !LiveState::lock(slot).first_stop(run, workspace_over) {
                     return Ok(());
                 }
-                let workspace_over = matches!(found, Found::WorkspaceOver(_));
                 // Turns that no person sends are refused from now on (the admission check reads the recorded size).
                 if let (Found::WorkspaceOver(bytes), Some(workspace)) = (found, workspace) {
                     let past = self.stops_at(slot).saturating_add(1);
@@ -372,12 +372,18 @@ impl SandboxManager {
         self: &Arc<Self>,
         id: &ConversationId,
         slot: &Arc<Slot>,
+        workspace_over: bool,
     ) -> Result<(), GatewayError> {
         tracing::warn!(conversation_id = %id, "retiring a sandbox whose run did not stop over its quota");
         self.mark_closing(id).await?;
-        // None replaces it here; its watchers' turn starts one once there is room (GW-I-833).
-        let end = crate::watchers::SandboxEnd::Quota;
-        let watched = self.watched(id, None, end).await;
+        // None replaces it here; its watchers' turn starts one once there is room (GW-I-833). State over its bound
+        // stays over, and an administrator must intervene: such a turn would be stopped again each time (GW-I-856).
+        let watched = if workspace_over {
+            let end = crate::watchers::SandboxEnd::Quota;
+            self.watched(id, None, end).await
+        } else {
+            None
+        };
         let retired = self.retire(id, slot, super::Teardown::Quota).await;
         self.tell_watched(watched);
         retired?;

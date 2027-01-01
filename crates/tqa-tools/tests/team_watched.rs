@@ -148,7 +148,7 @@ async fn tool_u_190_the_lead_reads_each_known_wait() -> TestResult {
         ("slot", "editor is queued: waiting for a free slot."),
         (
             "workspace",
-            "editor is queued: waiting for its turn on your files.",
+            "editor is queued: waiting for its turn on the files it works on. If those are yours, it starts once your turn ends.",
         ),
         (
             "own_limit",
@@ -174,6 +174,16 @@ async fn tool_u_190_the_lead_reads_each_known_wait() -> TestResult {
         .await?;
         assert_eq!(read.lines().next(), Some(sentence));
     }
+    // On the lead's own files it is the lead's turn that it waits for.
+    let answer = start(
+        &json!({"member": {"name": "editor", "workspace": "my_files",
+                                          "state": "queued", "reason": "workspace"}}),
+    );
+    let started = reads("start_member", args, answer).await?;
+    assert!(
+        started.ends_with("editor is queued: waiting for its turn on your files."),
+        "{started}"
+    );
     Ok(())
 }
 

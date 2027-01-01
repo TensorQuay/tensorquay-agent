@@ -902,7 +902,7 @@ async fn gw_i_854_an_answer_is_counted_while_a_helper_is_being_started(pool: PgP
     let model = FakeModelServer::start(vec![script], gate.clone()).await?;
     let result = support::run_configured(pool, Some(registry(&model)?), ENABLED, async |f| {
         let t = team_with(f, 30).await?;
-        let lead = Uuid::parse_str(t.lead.as_str())?;
+        let task = Uuid::parse_str(t.lead.as_str())?;
         // The start comes while the model answers, and the answer ends while the start goes on.
         let start = async {
             tokio::time::timeout(support::liveness(), async {
@@ -914,7 +914,7 @@ async fn gw_i_854_an_answer_is_counted_while_a_helper_is_being_started(pool: PgP
             .map_err(|_| "the model was never asked")?;
             let mut start = second_writer(f).await?;
             sqlx::query("SELECT owner_id FROM conversations WHERE id = $1 FOR UPDATE")
-                .bind(lead)
+                .bind(task)
                 .execute(&mut *start)
                 .await?;
             gate.0.close();

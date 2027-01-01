@@ -25813,7 +25813,7 @@
           "watchers": {
             "type": "integer",
             "minimum": 0,
-            "description": "How many of the task's watchers run in it. Their commands are the task's own and aren't said here."
+            "description": "How many of the task's watchers run in it and are started again after a Stop: 0 where tasks.watcher_wakes_per_hour is 0, as the task isn't told then. Their commands are the task's own and aren't said here."
           },
           "size": {
             "$ref": "#/components/schemas/AdminSandboxSize"

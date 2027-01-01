@@ -52,7 +52,8 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    still unknown to the gateway. Its wakes wait too, as the turn they start would anyway, and the lines of a watcher's
    wakes waiting together join into one, within one wake's bounds (amended 13 Dec 2026 with point 2).
 2. **Each line a watcher prints to stdout wakes its task.** The runtime journals `watcher.woke`: the lines
-   (at most one wake every 10 s, lines within that window going together, at most 20 lines and 4 KiB, each line at
+   (each 300 ms after the first line that waits, so a report of several lines goes whole, RT-I-156; at most one wake every
+   10 s, lines within that window going together, at most 20 lines and 4 KiB, each line at
    most 1 KiB, and how many were left out). A watcher's stderr goes to `.tqa/watch/<id>.log` in the workspace, which
    the agent can read. A watcher that exits wakes the task once with its exit status and its last stderr lines, so the
    agent can fix it and start it again. Amended 13 Dec 2026 after the review of the first build (F1, F2): wakes went
@@ -105,7 +106,8 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    nothing restarts a watcher by itself, so none outlives what its agent wants. The person's Stop and a delete
    wake nothing. An administrator's stop, a changed environment and a workspace over its quota wake it too (amended on 1 January
    2027, the Product Owner's decision: a watcher isn't to stop against its person's will; before, those ended it and nobody was
-   told; GW-I-830 to GW-I-833). One turn goes for each sandbox that ended, whether or not the next one can start. Still not built: an end notice in the transcript for such a watcher (its start
+   told; GW-I-830 to GW-I-833). A task's own state past its bound doesn't (GW-I-856): only an administrator can help there, and
+   each such turn would start a sandbox that is stopped again. One turn goes for each sandbox that ended, whether or not the next one can start. Still not built: an end notice in the transcript for such a watcher (its start
    stays without an end; the header, the idle check and eviction read only the current sandbox).
 
 ### What the agent receives
