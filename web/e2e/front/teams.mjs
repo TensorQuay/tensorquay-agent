@@ -281,6 +281,7 @@ export function teamOf(conversation) {
     state: team.state,
     lead: { id: team.lead.id, title: team.lead.title ?? null },
     name: place.helper.name,
+    workspace: place.helper.workspace,
     helper_state: place.helper.state,
     can_stop: canStop(team, place.helper),
     round: team.round ?? 1,

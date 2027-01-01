@@ -157,3 +157,15 @@ describe("WEB-U-310 an ended team reads as ended", () => {
       });
   });
 });
+
+// WEB-U-924: between its place and its first turn, a helper read "Waiting for a slot", though it had one.
+describe("WEB-U-924 a helper that has its place and starts", () => {
+  it.each(["own_copy", "my_files"] as const)("says so on %s", (workspace) => {
+    expect(
+      helperStateWords(
+        { state: "queued", reason: "starting", position: undefined, workspace },
+        english,
+      ),
+    ).toEqual({ words: "Starting…", tone: "muted" });
+  });
+});
