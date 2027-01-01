@@ -384,7 +384,7 @@ describe("WEB-U-245 the screen notices", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  // WEB-U-936 (18.7.1): the next message may be a watcher's own, not the person's.
+  // WEB-U-936 (18.6.7): the next message may be a watcher's own, not the person's.
   it("gives an administrator's stop its words", () => {
     expect(
       screenNoticeWords({ kind: "sandbox.stopped", at: "t" }, english),

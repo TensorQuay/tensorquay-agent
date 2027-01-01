@@ -580,7 +580,7 @@ describe("WEB-U-487 Stop now: the menu, the confirm and every result's words", (
     expect(api.sandboxes).toHaveBeenCalledTimes(2);
   });
 
-  // WEB-U-935 (18.7.1): a Stop ended the watchers without a word. They come back, and the question says so first.
+  // WEB-U-935 (18.6.7): a Stop ended the watchers without a word. They come back, and the question says so first.
   it.each([
     [1, "Its agent is told, and starts its watcher again in a new sandbox."],
     [2, "Its agent is told, and starts its 2 watchers again in a new sandbox."],

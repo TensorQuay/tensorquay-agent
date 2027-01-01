@@ -22,7 +22,16 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
   on the Desktop could cut the agent off that way from what windows say about their buttons and text, until the environment
   started anew, or make the agent's process use far too much memory. Such a message is now ignored, and the agent goes on reading.
   Only tasks with a Desktop are concerned, and only programs in the task's own environment could do it. Published on
-  29 December 2026; `zbus` is 6.10.0 now.
+  29 December 2026.
+- **The library behind that reading is up to date (RUSTSEC-2026-0752).** `zbus` is 6.12.0 now.
+- **A watcher that an administrator's Stop, a changed environment or a full workspace ended is started again by the agent
+  (GW-I-830 to GW-I-835).** Before, such an end stopped the task's watchers and nobody was told. Now the task wakes once, hears which
+  watchers ended and why, and its agent starts them again in a new environment. An end by a person's hand is told even when the
+  hour's wakes are used up, and an end that uses up the last of them says both. The question before an administrator's Stop says how
+  many watchers run.
+- **A watcher written in Python wakes its task at once (TOOL-U-198).** Its plain `print` was held back until 8 KiB were full, so the
+  watcher ran and the task heard nothing. For other programs that hold their output back, the agent is told what to do when it
+  starts a watcher, and that a saved key doesn't work in one.
 
 ## 18.6.6 (30 December 2026)
 
