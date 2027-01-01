@@ -622,6 +622,7 @@ pub(crate) fn report(error: &sqlx::Error) {
     let now = tokio::time::Instant::now();
     crate::db_disk_full::MARK.note_error(error, now);
     crate::db_slow::MARK.note_error(error, now);
+    crate::db_retry::note(error);
     let Some(timeout) = LockTimeout::of(error) else {
         return;
     };

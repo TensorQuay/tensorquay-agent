@@ -108,7 +108,8 @@ async fn persist(
     let estimated = ended.usage.is_none() && ended.estimate.is_some();
     let counts = ended.usage.or(ended.estimate).as_ref().and_then(counts);
     let (prompt, completion, cached, reasoning) = counts.unwrap_or((None, None, None, None));
-    let spent = crate::io::bounded(state.config.io_timeout(),&tokio_util::sync::CancellationToken::new(),async {
+    // Two that wait for each other: the database ends one, whole, and it is played again (GW-I-855).
+    let spent = crate::io::bounded(state.config.io_timeout(),&tokio_util::sync::CancellationToken::new(),crate::db_retry::again(|| async {
         let mut transaction = state.pool.begin().await?;
         let conversation = sqlx::query_scalar!("UPDATE usage SET prompt_tokens=$2,completion_tokens=$3,cached_tokens=$4,reasoning_tokens=$5,estimated=$6,updated_at=CURRENT_TIMESTAMP WHERE id=$1 RETURNING conversation_id",id,prompt,completion,cached,reasoning,estimated).fetch_one(&mut *transaction).await?;
         // An agent team's spend, in the transaction that records the usage (ADR-0034 point 8).
@@ -124,7 +125,7 @@ async fn persist(
         };
         transaction.commit().await?;
         Ok((spent, said))
-    }).await?;
+    })).await?;
     let (spent, said) = spent;
     for (channel, seq) in said {
         state.channels.published(channel, seq);

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE agent_teams t SET spent_tokens = t.spent_tokens + $2 WHERE t.state <> 'ended' AND (t.lead_conversation = $1 OR EXISTS (SELECT 1 FROM agent_team_members m WHERE m.team_id = t.id AND m.conversation_id = $1)) RETURNING t.id, t.channel_id, t.state, t.spent_tokens, t.token_budget",
+  "query": "UPDATE agent_teams t SET spent_tokens = t.spent_tokens + $2, state = CASE WHEN t.state = 'running' AND t.spent_tokens + $2 >= t.token_budget THEN 'stopping' ELSE t.state END, stop_reason = CASE WHEN t.state = 'running' AND t.spent_tokens + $2 >= t.token_budget THEN 'budget' ELSE t.stop_reason END WHERE t.state <> 'ended' AND (t.lead_conversation = $1 OR EXISTS (SELECT 1 FROM agent_team_members m WHERE m.team_id = t.id AND m.conversation_id = $1)) RETURNING t.id, t.channel_id, t.stop_reason, t.spent_tokens, t.token_budget",
   "describe": {
     "columns": [
       {
@@ -27,12 +27,12 @@
       },
       {
         "ordinal": 2,
-        "name": "state",
+        "name": "stop_reason",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "agent_teams",
-            "name": "state"
+            "name": "stop_reason"
           }
         }
       },
@@ -68,10 +68,10 @@
     "nullable": [
       false,
       false,
-      false,
+      true,
       false,
       false
     ]
   },
-  "hash": "98f962363cfd0af22674cd29a1f7d385c7feca3baf334ef2dfdb4630c56369ca"
+  "hash": "d66c82d4d9c5ad3d3eca54a4728fa8ddcaffb123edcef0ffb90222ddacee056b"
 }

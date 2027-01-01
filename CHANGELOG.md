@@ -83,6 +83,10 @@ needs that backup. The [upgrade notes](deploy/README.md) say what else to know. 
 - **On a phone, every button of a task can be hit with a finger (WEB-E2E-381).** Menu, Files, the model's choice, Add and Send
   answered only within 36 pixels; now it is 44, and the message box stays as low as it was. The header keeps its two rows when a
   Desktop task opens over a slow line (WEB-U-901).
+- **A team's budget also counts an answer that ends while a helper is being started (GW-I-854, GW-I-855, GW-U-394).** When that
+  answer took the team over 80 % or 100 % of its budget, the count and the helper's start could wait for each other. The
+  database then ended the count, the answer's tokens were missing from the team's budget and from your usage, and the team ran on
+  until a later answer. Now the two no longer meet, and a count the database ends for such a reason is made again.
 - **A watcher's report counts once towards the hour's limit (GW-U-352).** One that arrived just as its environment connected
   again was delivered once but counted twice, so the limit came one report early.
 - **An open page preview on a microVM says that it stopped once its environment rests (GW-I-675, WEB-U-889);** Reload wakes it.

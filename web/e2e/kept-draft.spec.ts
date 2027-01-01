@@ -58,6 +58,9 @@ for (const width of [320, 1280])
     test("WEB-E2E-315 a paste too long to send is there after a reload", async ({
       page,
     }) => {
+      // fill() alone took 13 to 29 s on GitHub's machines, and once over 30 s (1 Jan 2027). It is slow in a bare text
+      // box too, where a person's paste of the same text takes under 0.1 s.
+      test.setTimeout(90_000);
       const paste = `${TEXT}\n`.repeat(2_000);
       expect(paste.length).toBeGreaterThan(64 * 1024);
       await signIn(page);

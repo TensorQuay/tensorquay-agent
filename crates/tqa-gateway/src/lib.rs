@@ -11,6 +11,7 @@ mod connectors;
 mod conversations;
 mod db;
 mod db_disk_full;
+mod db_retry;
 mod db_slow;
 mod decision_engines;
 mod delivery;
