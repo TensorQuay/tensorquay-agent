@@ -207,3 +207,87 @@ for (const [id, by, key, value] of [
         .toEqual([]);
     }
   });
+
+// Tokens per team set to Unlimited and back to a number (18.6.7), by keyboard on a phone's width, kept over a reload; its words
+// fit the dialog in every language.
+test("WEB-E2E-405 Tokens per team is set to Unlimited and back", async ({
+  page,
+}) => {
+  test.slow();
+  await resetFront(page.request, ["agent-teams"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.goto("/settings/limits");
+  const row = page.getByRole("row", { name: /Tokens per team/ });
+  const open = async () => {
+    await page.getByRole("button", { name: "Edit Tokens per team" }).focus();
+    await page.keyboard.press("Enter");
+  };
+  const dialog = page.getByRole("dialog", { name: "Edit Tokens per team" });
+  const tick = dialog.getByRole("checkbox", { name: "Unlimited" });
+  const field = dialog.getByRole("spinbutton", { name: "Value (tokens)" });
+  await open();
+  await field.focus();
+  await page.keyboard.press("Tab");
+  await expect(tick).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(tick).toBeChecked();
+  await expect(field).toBeDisabled();
+  await expect(
+    dialog.getByText(/a team already running keeps its budget and time/),
+  ).toBeVisible();
+  await axe(page);
+  await capture(page, "limits-unlimited-390");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Saved Tokens per team: Unlimited."),
+  ).toBeVisible();
+  await page.reload();
+  await expect(row).toContainText("Unlimited");
+  await expect(row).not.toContainText("000");
+  await open();
+  await expect(tick).toBeChecked();
+  await tick.focus();
+  await page.keyboard.press("Space");
+  await field.focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("1000000000");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText(/^Saved Tokens per team: 1(\D000){3} tokens\.$/),
+  ).toBeVisible();
+  for (const language of [
+    "es",
+    "fr",
+    "ja",
+    "ko",
+    "ms",
+    "ta",
+    "th",
+    "vi",
+    "zh-Hans",
+  ]) {
+    await page.evaluate(
+      (value) => localStorage.setItem("tensorquay-language", value),
+      language,
+    );
+    await page.goto("/settings/limits");
+    // Found by its value, however the language groups its digits: its name is in the page's language.
+    await page
+      .getByRole("row")
+      .filter({ hasText: /1(\D?0){9}/ })
+      .getByRole("button")
+      .click();
+    const shown = page.getByRole("dialog");
+    await shown.getByRole("checkbox").check();
+    await expect(shown.getByRole("spinbutton")).toBeDisabled();
+    expect
+      .soft(
+        await shown.evaluate((box) => box.scrollWidth - box.clientWidth),
+        `${language}: the dialog is too wide`,
+      )
+      .toBeLessThanOrEqual(0);
+    await capture(page, `limits-unlimited-390-${language}`);
+  }
+  await resetFront(page.request);
+});

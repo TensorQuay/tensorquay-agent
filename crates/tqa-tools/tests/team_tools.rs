@@ -7,142 +7,19 @@
 //! TOOL-U-058: `read_helper`'s first line says where the helper is now, so a lead can tell slow from stuck.
 //! TOOL-U-065 (real-world use before 17.0): what the person typed to the lead while its team works reaches the lead's
 //! read in fixed words, in the signed-in-person block; a copy of what was typed to a helper reads as before.
+#[path = "support/fake_team.rs"]
+mod fake_team;
 #[path = "support/context.rs"]
 mod support;
-use async_trait::async_trait;
+use fake_team::{Fake, named, offered};
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
-use tokio_util::sync::CancellationToken;
-use tqa_tools::Tool;
+use std::sync::Arc;
 use tqa_tools::builtin::team::{
-    ReadAnswer, RoleAnswer, TeamClient, TeamFailure, TeamRole, grouped, take_files,
-    tools_for_answer, tools_for_role,
+    RoleAnswer, TeamClient, TeamFailure, TeamRole, grouped, take_files, tools_for_answer,
+    tools_for_role,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-/// A gateway that answers from fixed values and records what it was sent.
-#[derive(Default)]
-struct Fake {
-    start: Value,
-    post: Option<Result<Value, TeamFailure>>,
-    done: Option<TeamFailure>,
-    transcript: Value,
-    read: Value,
-    sent: Mutex<Vec<(String, Value)>>,
-}
-
-#[async_trait]
-impl TeamClient for Fake {
-    async fn start(
-        &self,
-        body: &Value,
-        _: (&str, &str),
-        _: &CancellationToken,
-    ) -> Result<Value, TeamFailure> {
-        self.sent
-            .lock()
-            .map_err(|_| TeamFailure::new("lock", "lock"))?
-            .push(("start".into(), body.clone()));
-        Ok(self.start.clone())
-    }
-    async fn post(
-        &self,
-        body: &Value,
-        _: (&str, &str),
-        _: &CancellationToken,
-    ) -> Result<Value, TeamFailure> {
-        self.sent
-            .lock()
-            .map_err(|_| TeamFailure::new("lock", "lock"))?
-            .push(("post".into(), body.clone()));
-        self.post.clone().unwrap_or_else(|| Ok(json!({"seq": 7})))
-    }
-    async fn take_files(
-        &self,
-        body: &Value,
-        _: (&str, &str),
-        _: &CancellationToken,
-    ) -> Result<Value, TeamFailure> {
-        self.sent
-            .lock()
-            .map_err(|_| TeamFailure::new("lock", "lock"))?
-            .push(("files".into(), body.clone()));
-        Ok(self.start.clone())
-    }
-    async fn done(
-        &self,
-        body: &Value,
-        _: (&str, &str),
-        _: &CancellationToken,
-    ) -> Result<Value, TeamFailure> {
-        self.sent
-            .lock()
-            .map_err(|_| TeamFailure::new("lock", "lock"))?
-            .push(("done".into(), body.clone()));
-        self.done
-            .clone()
-            .map_or_else(|| Ok(json!({"team": {"state": "stopping"}})), Err)
-    }
-    async fn stop_member(
-        &self,
-        name: &str,
-        body: &Value,
-        _: (&str, &str),
-        _: &CancellationToken,
-    ) -> Result<Value, TeamFailure> {
-        self.sent
-            .lock()
-            .map_err(|_| TeamFailure::new("lock", "lock"))?
-            .push((format!("stop {name}"), body.clone()));
-        Ok(json!({"member": {"name": name, "state": "stopped"}}))
-    }
-    async fn transcript(
-        &self,
-        name: &str,
-        (since, limit): (Option<u64>, Option<u32>),
-        _: &str,
-        _: &CancellationToken,
-    ) -> Result<Value, TeamFailure> {
-        self.sent
-            .lock()
-            .map_err(|_| TeamFailure::new("lock", "lock"))?
-            .push((
-                format!("transcript {name}"),
-                json!({"since": since, "limit": limit}),
-            ));
-        Ok(self.transcript.clone())
-    }
-    async fn read(
-        &self,
-        (limit, wait): (Option<u32>, Option<u32>),
-        _: (&str, &str),
-        _: &CancellationToken,
-    ) -> Result<ReadAnswer, TeamFailure> {
-        self.sent
-            .lock()
-            .map_err(|_| TeamFailure::new("lock", "lock"))?
-            .push(("read".into(), json!({"limit": limit, "wait": wait})));
-        Ok(self.read.clone())
-    }
-}
-
-fn offered(tools: &[Arc<dyn Tool>]) -> Vec<String> {
-    let mut names: Vec<String> = tools
-        .iter()
-        .filter(|tool| tool.offered())
-        .map(|tool| tool.spec().name.as_str().to_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-fn named<'a>(tools: &'a [Arc<dyn Tool>], name: &str) -> Result<&'a Arc<dyn Tool>, String> {
-    tools
-        .iter()
-        .find(|tool| tool.spec().name.as_str() == name)
-        .ok_or_else(|| format!("no {name}"))
-}
 
 #[test]
 fn tool_u_037_each_role_is_offered_its_tools_and_every_schema_is_strict() {
@@ -353,7 +230,9 @@ async fn tool_u_037_a_read_marks_each_message_and_a_hint_ends_the_turn() -> Test
         read.contains("seq=\"6\" type=\"unknown\""),
         "an unknown type is a marked raw block"
     );
-    assert!(read.ends_with("Another task is waiting for a slot: end your turn now; you'll be woken by the next message."));
+    assert!(read.ends_with(
+        "Another task is waiting to start: end your turn now; you'll be woken by the next message."
+    ));
     // A member waits 30 seconds by default, and with nothing new is told to end its turn.
     let quiet = Arc::new(Fake {
         read: json!({"messages": [], "last_seq": 6, "more": false}),

@@ -2,10 +2,12 @@
 //! as after every upgrade, instead of being refused; the build's end lets it go by itself (GW-I-745 to GW-I-748). On an
 //! installation of microVMs alone the environments stay offered meanwhile (GW-I-750). The fixture's engine builds
 //! nothing, so the tests say when a build begins and ends.
+//! A helper of a team that waits so is told as such to its person and its lead (GW-I-757).
 #[path = "support/fixture.rs"]
 mod support;
 
 use async_trait::async_trait;
+use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgPool};
 use std::{
@@ -531,6 +533,90 @@ async fn gw_i_749_a_press_on_the_files_during_a_build_is_answered_at_once_and_st
             "no start that can only fail"
         );
         Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-757
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_757_a_helper_whose_environment_is_built_says_so_to_its_person_and_its_lead(
+    pool: PgPool,
+) -> TestResult {
+    let config = format!(
+        "[agent_teams]\nenabled=true\n{}",
+        alone("slots=4\nper_user=4")
+    );
+    support::run_configured(pool, None, &config, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        choose(f, "firecracker").await?;
+        let lead = f.conversation(owner.id).await?;
+        let _runtime = f.runtime(&lead).await?;
+        f.gateway
+            .events()
+            .append(&lead.id, support::started(1, "r-1")?)
+            .await?;
+        // The lead runs already; its environment's file system is made anew, and a helper needs that one.
+        let image = image(f, &lead.id).await?;
+        f.gateway.microvm_build(&image, MicrovmBuild::Begun);
+        let token = f.backend.token(&lead.id).ok_or("lead runtime")?;
+        let request = f
+            .client
+            .post(f.url("/runtime/teams/members"))
+            .bearer_auth(token.expose_secret())
+            .header("idempotency-key", "r-1:c-1")
+            .header("x-tqa-run-id", "r-1")
+            .json(
+                &json!({"role": "editor", "workspace": "own_copy", "brief": {
+                    "objective": "Check the draft.", "output": "Notes.", "boundaries": "Read only."
+                }}),
+            );
+        let (status, body) = support::send_retrying(request).await?;
+        assert_eq!(status, 201, "{body}");
+        let id: ConversationId = body["member"]["conversation"]
+            .as_str()
+            .ok_or("id")?
+            .parse()?;
+        let path = format!("/api/v1/conversations/{}/team", lead.id);
+        let helper = tokio::time::timeout(support::liveness(), async {
+            loop {
+                let team: Value = f.get(&path, &cookie).await?.json().await?;
+                let helper = team["helpers"][0].clone();
+                if helper["state"] == "queued" {
+                    return Ok::<_, Box<dyn std::error::Error>>(helper);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .map_err(|_| "the helper never stood in the line")??;
+        assert_eq!(helper["reason"], "environment_build", "{helper}");
+        assert!(helper["position"].is_null(), "nobody is ahead: {helper}");
+        let name = helper["name"].as_str().ok_or("name")?;
+        let transcript: Value = f
+            .client
+            .get(f.url(&format!("/runtime/teams/members/{name}/transcript")))
+            .bearer_auth(token.expose_secret())
+            .header("x-tqa-run-id", "r-1")
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        assert_eq!(transcript["now"]["reason"], "environment_build");
+        // Both answers' description names it, so whoever reads the contract knows it.
+        let contract = include_str!("../openapi.json");
+        let reasons: Vec<&str> = contract
+            .lines()
+            .filter(|line| line.contains("While queued: "))
+            .collect();
+        assert_eq!(reasons.len(), 2, "{reasons:?}");
+        for line in reasons {
+            assert!(line.contains("environment_build"), "{line}");
+        }
+        assert_eq!(f.backend.creates_of(&id), 0, "no start was tried");
+        f.gateway.microvm_build(&image, MicrovmBuild::Built);
+        until_created(f, &id).await
     })
     .await
 }

@@ -375,7 +375,12 @@ impl SandboxManager {
     ) -> Result<(), GatewayError> {
         tracing::warn!(conversation_id = %id, "retiring a sandbox whose run did not stop over its quota");
         self.mark_closing(id).await?;
-        self.retire(id, slot, super::Teardown::Quota).await?;
+        // None replaces it here; its watchers' turn starts one once there is room (GW-I-833).
+        let end = crate::watchers::SandboxEnd::Quota;
+        let watched = self.watched(id, None, end).await;
+        let retired = self.retire(id, slot, super::Teardown::Quota).await;
+        self.tell_watched(watched);
+        retired?;
         self.state_notice(id, tqa_types::SandboxState::Failed)
     }
 

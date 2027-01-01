@@ -506,10 +506,31 @@ async fn gw_i_664_a_left_out_part_is_named_and_not_sent(pool: PgPool) -> TestRes
 
 /// How many events were read since the database began to count.
 async fn rows_read(f: &Fixture) -> Fallible<i64> {
-    // What each connection has counted is told once it is idle for a moment.
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    // A connection that told its counts within the last second tells the next ones only once it was idle for ten: each is asked
+    // to tell at once. Its answer comes after it told. A connection still in use is waited for.
+    let mut held = Vec::new();
+    for _ in 0..200 {
+        while let Some(connection) = f.pool.try_acquire() {
+            held.push(connection);
+        }
+        if held.len() == usize::try_from(f.pool.size())? {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        held.len(),
+        usize::try_from(f.pool.size())?,
+        "a connection stayed in use"
+    );
+    for connection in &mut held {
+        sqlx::query("SELECT pg_stat_force_next_flush()")
+            .execute(&mut **connection)
+            .await?;
+    }
+    let first = held.first_mut().ok_or("no connection")?;
     Ok(sqlx::query_scalar("SELECT coalesce(idx_tup_fetch, 0) + seq_tup_read FROM pg_stat_user_tables WHERE relname = 'events'")
-        .fetch_one(&f.pool)
+        .fetch_one(&mut **first)
         .await?)
 }
 
@@ -549,8 +570,8 @@ async fn gw_i_665_the_last_turns_of_a_long_task_cost_little(pool: PgPool) -> Tes
         let answer = turns(f, &cookie, &id, "before=50001&limit=30").await?;
         assert_eq!(number(&answer, "from"), 48_501);
         let read = rows_read(f).await? - before;
-        // 1,500 events of its own, 1,000 messages, and the ends of runs.
-        assert!(read < 4_000, "{read} rows for thirty turns of 90,000 events");
+        // 1,500 events of its own, 1,000 messages, and the ends of runs; fewer would mean that the count came too early.
+        assert!((1_500..4_000).contains(&read), "{read} rows for thirty turns of 90,000 events");
         Ok(())
     })
     .await

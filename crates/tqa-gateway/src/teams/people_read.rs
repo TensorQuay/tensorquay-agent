@@ -140,7 +140,8 @@ struct Helper {
     state: &'static str,
     /// Its person's Stop helper would stop it now (`place_shape::can_stop`).
     can_stop: bool,
-    position: Option<u32>,
+    #[serde(flatten)]
+    wait: super::place_shape::Wait,
     tokens: i64,
     /// Part of `tokens` is the relay's estimate: a step cancelled before its server reported usage.
     tokens_estimated: bool,
@@ -201,10 +202,12 @@ pub(super) async fn team(
     let mut helpers = Vec::with_capacity(rows.len());
     for row in rows {
         let state_word = super::place_shape::helper_state(&row.state);
-        let position = if state_word == "queued" {
-            queue_position(state, row.conversation).await
+        let wait = if state_word == "queued" {
+            queue_wait(state, row.conversation)
+                .await
+                .unwrap_or_default()
         } else {
-            None
+            super::place_shape::Wait::default()
         };
         helpers.push(Helper {
             conversation: row.conversation,
@@ -213,7 +216,7 @@ pub(super) async fn team(
             workspace: row.workspace,
             state: state_word,
             can_stop: super::place_shape::can_stop(running, &row.state, row.failed_run),
-            position,
+            wait,
             tokens: row.tokens,
             tokens_estimated: row.tokens_estimated,
             activity: row.activity,
@@ -364,11 +367,20 @@ async fn read_team(
     Ok((question, helpers))
 }
 
-/// A queued helper's place in the slot queue, counted from 1; none when it isn't waiting for a slot.
-async fn queue_position(state: &State, conversation: Uuid) -> Option<u32> {
+/// A queued helper's current wait. It may already have left the queue since we read its state.
+pub(super) async fn queue_wait(
+    state: &State,
+    conversation: Uuid,
+) -> Option<super::place_shape::Wait> {
     let id: ConversationId = conversation.to_string().parse().ok()?;
-    let position = state.manager.queue_position(&id).await.ok()??;
-    super::place_shape::slot_place(position)
+    if let Some(position) = state.manager.queue_position(&id).await.ok()? {
+        return Some(position.into());
+    }
+    // Out of the line with its sandbox on the way: a page that read no reason said that it waits for a slot (GW-I-759).
+    crate::screen::running(state, &id)
+        .await
+        .ok()?
+        .then_some(super::place_shape::Wait::STARTING)
 }
 
 /// The helper's current step and its open tool call, from its run's events; none while no run is active.

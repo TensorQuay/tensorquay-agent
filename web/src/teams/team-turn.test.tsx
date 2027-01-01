@@ -5,7 +5,7 @@ import { english } from "../i18n/translate";
 import type { Team } from "../protocol/generated/api";
 import { ready } from "../test/frames";
 import { apply, emptyTranscript } from "../transcript/reducer";
-import { RunStatus } from "../transcript/RunStatus";
+import { RunSentence, RunStatus } from "../transcript/RunStatus";
 
 import { teamView } from "./binding";
 import { helperStateWords } from "./team-words";
@@ -18,6 +18,54 @@ const waiting = apply(emptyTranscript(), {
   ...ready,
   sandbox: { backend: "docker", state: "queued" },
   queue: { ahead: 0, reason: "workspace" },
+});
+
+// WEB-U-840: the helper's page already gets the reason in its own queue, independently of the team read.
+describe("WEB-U-840 a helper's own run status", () => {
+  it.each([
+    ["desktop_sessions", /waiting for a free desktop/i],
+    ["own_limit", /waiting for one of your own tasks/i],
+    ["own_sandbox", /Starting…/],
+    ["workspace", /waiting for its turn on the lead's files/i],
+    ["slot", /waiting for a free slot/i],
+  ] as const)("explains %s", (reason, words) => {
+    const queued = apply(emptyTranscript(), {
+      ...ready,
+      sandbox: { backend: "docker", state: "queued" },
+      queue: { ahead: 0, reason },
+    });
+    render(<RunStatus transcript={queued} team="member" />);
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+});
+
+// WEB-U-923: the task's own sentence promises "your message", and a helper has none from the person: its page says what the list
+// of helpers says.
+describe("WEB-U-923 a helper's own page while its environment is being prepared", () => {
+  const preparing = apply(emptyTranscript(), {
+    ...ready,
+    sandbox: { backend: "firecracker", state: "queued" },
+    queue: { ahead: 0, reason: "environment_build" },
+  });
+
+  it("says so in the header and on the page, and promises no message", () => {
+    const { container, rerender } = render(
+      <RunStatus transcript={preparing} team="member" />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Preparing its environment…",
+    );
+    expect(container).not.toHaveTextContent(/your message/i);
+    rerender(<RunSentence transcript={preparing} team="member" />);
+    expect(container.textContent).toBe("Preparing its environment…");
+  });
+
+  it("keeps the task's sentence for a lead, whose message does wait", () => {
+    render(<RunStatus transcript={preparing} team="lead" />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Your message goes as soon as it's ready/,
+    );
+  });
 });
 
 describe("WEB-U-393 a team's turn on the lead's files, in words", () => {

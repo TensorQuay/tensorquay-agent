@@ -6,7 +6,9 @@ import { newActionKey } from "../api/action-key";
 import { ApiError } from "../api/error";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey, Translate } from "../i18n/translate";
+import { isUnlimited, UNLIMITED_TOKENS } from "../teams/unlimited";
 import { Button } from "../ui/Button";
+import { CheckRow } from "../ui/CheckRow";
 import { Dialog } from "../ui/Dialog";
 import { FormRefusal } from "../ui/FormRefusal";
 import { Input } from "../ui/Input";
@@ -15,6 +17,7 @@ import { Select } from "../ui/Select";
 import type { Limit, LimitsApi } from "./admin/limits";
 import {
   APPLIES,
+  canBeUnlimited,
   display,
   DURATIONS,
   durationUnit,
@@ -61,11 +64,17 @@ function useLimitSave({ item, all, api, onSaved, onReload }: FormProps) {
   const scale = scaleOf(unit);
   const decimals = scale > step;
   const [current, setCurrent] = useState(item);
-  const [text, setText] = useState(String(item.value / scale));
+  // Unlimited is a tick, never its number: under it stands the default, ready for whoever takes the tick away.
+  const typedFor = (from: Limit, unitScale: number) => {
+    const value = isUnlimited(from.value) ? from.default : from.value;
+    return isUnlimited(value) ? "" : String(value / unitScale);
+  };
+  const [unlimited, setUnlimited] = useState(isUnlimited(item.value));
+  const [text, setText] = useState(typedFor(item, scale));
   const [problem, setProblem] = useState<MessageKey | null>(null);
   const [stale, setStale] = useState(false);
   const [pending, setPending] = useState(false);
-  const ceiling = hasCeiling(current.max);
+  const ceiling = hasCeiling(current.max) && !canBeUnlimited(current);
   // The range in the unit edited, to two decimals at most and never beyond the gateway's bounds.
   const min = Math.ceil((current.min / scale) * 100 - 1e-6) / 100;
   const max = ceiling
@@ -76,7 +85,9 @@ function useLimitSave({ item, all, api, onSaved, onReload }: FormProps) {
     const pattern = decimals ? /^\d+(\.\d+)?$/ : /^\d+$/;
     const typed = pattern.test(text.trim()) ? Number(text.trim()) : NaN;
     // The gateway's unit: memory in whole MiB, CPU in whole millicores.
-    const value = Math.round((typed * scale) / step) * step;
+    const value = unlimited
+      ? UNLIMITED_TOKENS
+      : Math.round((typed * scale) / step) * step;
     if (
       !Number.isSafeInteger(value) ||
       value < current.min ||
@@ -116,7 +127,8 @@ function useLimitSave({ item, all, api, onSaved, onReload }: FormProps) {
       const freshUnit = durationUnit(fresh.value);
       setCurrent(fresh);
       setUnit(freshUnit);
-      setText(String(fresh.value / scaleOf(freshUnit)));
+      setUnlimited(isUnlimited(fresh.value));
+      setText(typedFor(fresh, scaleOf(freshUnit)));
     }
     setProblem(null);
     setStale(false);
@@ -141,6 +153,11 @@ function useLimitSave({ item, all, api, onSaved, onReload }: FormProps) {
     decimals,
     text,
     setText,
+    unlimited,
+    setUnlimited: (on: boolean) => {
+      setUnlimited(on);
+      setProblem(null);
+    },
     problem,
     stale,
     pending,
@@ -207,8 +224,11 @@ export function LimitForm(props: FormProps) {
             {...(ceiling ? { max: form.max } : {})}
             step={form.decimals ? "any" : 1}
             value={form.text}
+            disabled={form.unlimited}
             onChange={(event) => form.setText(event.target.value)}
-            aria-describedby={rangeSaid ? undefined : "limit-range"}
+            aria-describedby={
+              rangeSaid || form.unlimited ? undefined : "limit-range"
+            }
             {...(form.problem ? { error: t(form.problem, range) } : {})}
           />
           {/* A unit change converts the number, and the range below follows it (WEB-U-041). */}
@@ -226,7 +246,20 @@ export function LimitForm(props: FormProps) {
             </Select>
           )}
         </div>
-        {!rangeSaid && (
+        {canBeUnlimited(form.current) && (
+          <CheckRow
+            label={t("limits.unlimited")}
+            checked={form.unlimited}
+            onChange={(event) => form.setUnlimited(event.target.checked)}
+            aria-describedby={form.unlimited ? "limit-unlimited" : undefined}
+          />
+        )}
+        {form.unlimited && (
+          <p id="limit-unlimited" className="type-small muted">
+            {t("limits.unlimitedHint")}
+          </p>
+        )}
+        {!rangeSaid && !form.unlimited && (
           <p id="limit-range" className="type-small muted">
             {t(ceiling ? "limits.rangeHint" : "limits.rangeHintFrom", range)}
           </p>

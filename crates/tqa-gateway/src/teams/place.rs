@@ -76,7 +76,7 @@ async fn places(state: &State, ids: &[Uuid]) -> Result<HashMap<Uuid, TeamPlace>,
     }
     let members = sqlx::query!(
         "SELECT m.conversation_id AS task, t.id, t.state, t.round, t.lead_conversation, c.title AS \"title?\", m.name, \
-         m.state AS helper_state, m.failed_run FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id \
+         m.workspace, m.state AS helper_state, m.failed_run FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id \
          JOIN conversations c ON c.id = t.lead_conversation WHERE m.conversation_id = ANY($1) \
          AND c.state <> 'deleted'",
         ids
@@ -95,6 +95,7 @@ async fn places(state: &State, ids: &[Uuid]) -> Result<HashMap<Uuid, TeamPlace>,
                     title: Some(Title { title: row.title }),
                 },
                 name: Some(row.name),
+                workspace: Some(row.workspace),
                 helper_state: Some(helper_state(&row.helper_state)),
                 can_stop: Some(stoppable),
                 round: count(i64::from(row.round)),

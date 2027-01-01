@@ -49,9 +49,13 @@ number again.
   slot, or for its turn on the lead's files), a quiet "Brief from the lead" line shows where a waiting message would,
   with no Cancel; the brief itself shows once it starts.
 
-A helper's state is one of **Working…**, **Waiting for the lead**, **Waiting for a slot**, **Stuck**, **Done**,
-**Stopped** or **Failed**. The lead task is told when a helper stops without reporting, gets stuck or fails, and decides
-what to do next.
+A helper's page and **All helpers** say **Own copy** or **On the lead's files** when known. An independent copy
+lets helpers edit files in parallel, but each helper that needs a Desktop still needs a free Desktop session.
+
+A helper's state is one of **Working…**, **Waiting for the lead**, **Waiting for a slot**, **Preparing its
+environment…**, **Starting…**, **Stuck**, **Done**, **Stopped** or **Failed**. When a helper waits for something
+else, it says that instead: a free Desktop, its turn on the lead's files, or one of your own tasks to finish. The lead
+task is told when a helper stops without reporting, gets stuck or fails, and decides what to do next.
 
 A helper shows **Failed** when its work stopped with an error, or when its environment stopped again and again (five
 times within ten minutes) and the installation stopped replacing it; the lead's row in the sidebar then ends, for

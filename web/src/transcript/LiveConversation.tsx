@@ -889,6 +889,11 @@ export function LiveConversation({
           {...state}
           stored={conversation.run_status}
           storedAt={storedAt}
+          team={
+            conversation.team?.state === "running"
+              ? conversation.team.role
+              : null
+          }
         />
         <CannotRun code={conversation.cannot_run} />
         <PanelBoundary>

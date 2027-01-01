@@ -20751,6 +20751,18 @@
                           ],
                           "description": "The team view's word for the helper's state."
                         },
+                        "position": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "description": "Its one-based place in the slot queue, null when it has no slot position."
+                        },
+                        "reason": {
+                          "type": "string",
+                          "description": "While queued: slot, workspace, own_sandbox, desktop_sessions, own_limit or environment_build; starting once it has its place. Treat an unknown reason as absent."
+                        },
                         "step": {
                           "type": "integer",
                           "minimum": 1
@@ -25796,7 +25808,12 @@
           },
           "watching": {
             "type": "boolean",
-            "description": "One of the task's watchers runs in it: it stays until its watchers have ended, whatever the limits say, so stops_at is null; stoppable, and its watchers end with it."
+            "description": "One of the task's watchers runs in it: it stays until its watchers have ended, whatever the limits say, so stops_at is null; stoppable: its task is then told, and starts its watchers again."
+          },
+          "watchers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of the task's watchers run in it. Their commands are the task's own and aren't said here."
           },
           "size": {
             "$ref": "#/components/schemas/AdminSandboxSize"
@@ -25852,6 +25869,7 @@
           "stops_at",
           "kept_on",
           "watching",
+          "watchers",
           "size",
           "usage",
           "can_stop",
@@ -32288,6 +32306,14 @@
             "type": "string",
             "description": "A member's name (its own person only)."
           },
+          "workspace": {
+            "type": "string",
+            "enum": [
+              "own_copy",
+              "my_files"
+            ],
+            "description": "Whose files a helper works on (its own person only). Omitted when unknown."
+          },
           "helper_state": {
             "type": "string",
             "enum": [
@@ -32647,7 +32673,11 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Its place in the queue while queued."
+            "description": "Its one-based place in the slot queue, null when it has no slot position."
+          },
+          "reason": {
+            "type": "string",
+            "description": "While queued: slot, workspace, own_sandbox, desktop_sessions, own_limit or environment_build; starting once it has its place. Treat an unknown reason as absent."
           },
           "tokens": {
             "type": "integer",

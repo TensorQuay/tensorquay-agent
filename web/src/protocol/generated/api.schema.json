@@ -3916,6 +3916,13 @@
         "name": {
           "type": "string"
         },
+        "workspace": {
+          "type": "string",
+          "enum": [
+            "own_copy",
+            "my_files"
+          ]
+        },
         "helper_state": {
           "type": "string",
           "enum": [
@@ -4263,6 +4270,9 @@
             "null"
           ],
           "minimum": 1
+        },
+        "reason": {
+          "type": "string"
         },
         "tokens": {
           "type": "integer",

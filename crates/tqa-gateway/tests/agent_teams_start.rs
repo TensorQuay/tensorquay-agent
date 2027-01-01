@@ -187,6 +187,7 @@ async fn gw_i_106_the_first_start_makes_the_team_and_a_member_task(pool: PgPool)
         assert_eq!(uuid(&second["member"]["workspace_id"])?, lead_workspace);
         // It waits for the lead's sandbox to hand over the files, and the answer says so.
         assert_eq!(second["member"]["state"], "queued");
+        assert_eq!(second["member"]["reason"], "workspace");
         assert!(second["member"].get("consistent").is_none(), "no copy, nothing to call consistent");
         assert!(second["seq"].as_i64() > Some(seq));
         Ok(())
@@ -750,4 +751,92 @@ async fn gw_i_203_the_administrators_settings_apply_to_the_next_helper_and_team(
         Ok(())
     }))
     .await
+}
+
+// TEST: GW-I-852
+/// Tokens per team at Unlimited: a lead that alone spends past what was the whole budget goes on, nobody is told of 80 %, and
+/// the two helpers that waited meanwhile start.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_852_an_unlimited_team_outlives_its_leads_spend(pool: PgPool) -> TestResult {
+    use tqa_testkit::{FakeModelServer, Script, Scripted};
+    const SPENT: i64 = 2_500_000;
+    let script = Script::new(vec![
+        Scripted::Text("done".into()),
+        Scripted::Usage(tqa_llm::Usage {
+            prompt_tokens: 2_490_000,
+            completion_tokens: 10_000,
+            cached_tokens: None,
+            reasoning_tokens: None,
+        }),
+    ]);
+    let model =
+        FakeModelServer::start(vec![script; 2], std::sync::Arc::new(tqa_llm::TokioSleeper)).await?;
+    let routes = tqa_llm::Registry::from_toml(&format!(
+        "[[routes]]\nname='local'\nprotocol='openai_chat'\nbase_url='{}'\nmodel='m'\nauth={{kind='none'}}\nstream_usage=true",
+        model.base_url()
+    ))?;
+    let result = Box::pin(support::run_configured(pool, Some(routes), &config(""), async |f| {
+        let (_, admin) = f.admin().await?;
+        set_limit(f, &admin, "agent_teams.token_budget", 1_000_000_000_000_000).await?;
+        let (person, _) = f.member("owner@example.invalid").await?;
+        let lead = task(f, person.id).await?;
+        let mut waiting = Vec::new();
+        for (key, role) in [("s-1", "first"), ("s-2", "second")] {
+            let (status, started) = start(f, &lead.token, key, &brief(role)).await?;
+            assert_eq!(status, 201, "{started}");
+            waiting.push(started["member"]["conversation"].as_str().ok_or("conversation")?.parse()?);
+        }
+        let ask = async |token: &str| -> Result<u16> {
+            let answer = f
+                .client
+                .post(f.url("/relay/r/local/chat/completions"))
+                .bearer_auth(token)
+                .json(&json!({"model":"m","messages":[{"role":"user","content":"hi"}],"stream":true}))
+                .send()
+                .await?;
+            let status = answer.status().as_u16();
+            answer.bytes().await?;
+            Ok(status)
+        };
+        let spent = async |least: i64| -> Result<(i64, String)> {
+            tokio::time::timeout(support::liveness(), async {
+                loop {
+                    let team: (i64, String) = sqlx::query_as(
+                        "SELECT spent_tokens, state FROM agent_teams WHERE lead_conversation = $1",
+                    )
+                    .bind(lead.id)
+                    .fetch_one(&f.pool)
+                    .await?;
+                    if team.0 >= least {
+                        return Ok(team);
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await?
+        };
+        assert_eq!(ask(&lead.token).await?, 200);
+        assert_eq!(spent(SPENT).await?, (SPENT, "running".to_owned()));
+        // Both start, and a helper's own call is answered too.
+        let first = connected(f, &waiting[0]).await?;
+        let _second = connected(f, &waiting[1]).await?;
+        assert_eq!(ask(&first.token).await?, 200);
+        assert_eq!(spent(2 * SPENT).await?, (2 * SPENT, "running".to_owned()));
+        let ended: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM agent_team_members WHERE state IN ('stopped', 'failed')",
+        )
+        .fetch_one(&f.pool)
+        .await?;
+        let told: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM channel_messages WHERE type = 'notice' AND body->>'kind' LIKE 'budget%'",
+        )
+        .fetch_one(&f.pool)
+        .await?;
+        assert_eq!((ended, told), (0, 0));
+        Ok(())
+    }))
+    .await;
+    model.shutdown().await?;
+    result
 }

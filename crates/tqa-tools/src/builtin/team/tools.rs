@@ -275,7 +275,7 @@ impl Start {
                 answer["seq"]
             )
         });
-        if let Some(waits) = super::watched::waits(name, &answer) {
+        if let Some(waits) = super::watched::at_start(name, &answer) {
             text.push(' ');
             text.push_str(&waits);
         }
@@ -785,7 +785,7 @@ fn now_line(name: &str, now: &Value) -> Option<String> {
         }
         ("working", None) => format!("{name} is working: starting its next step."),
         ("waiting_lead", _) => format!("{name} is waiting for a message from you."),
-        ("queued", _) => format!("{name} is queued: it starts when a slot frees."),
+        ("queued", _) => super::watched::queued(name, now),
         ("stuck", _) => format!("{name} is stuck: its run can't go on."),
         ("done", _) => format!("{name} has finished."),
         ("stopped", _) => format!("{name} was stopped."),
@@ -912,7 +912,7 @@ fn render(answer: &Value, member: bool) -> Result<ToolOutput, ToolError> {
     let mut text = blocks(&messages)?;
     let next = match answer["hint"]["kind"].as_str() {
         Some("yield_slot") => {
-            "Another task is waiting for a slot: end your turn now; you'll be woken by the next message.".to_owned()
+            "Another task is waiting to start: end your turn now; you'll be woken by the next message.".to_owned()
         }
         Some("yield_files") => {
             let member = answer["hint"]["member"].as_str().unwrap_or("of yours");

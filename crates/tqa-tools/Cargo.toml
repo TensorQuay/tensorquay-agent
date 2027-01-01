@@ -47,7 +47,7 @@ miniz_oxide = "0.9"
 # The computer tool's accessibility path (ADR-0039 slice 2, amended 18 Oct 2026): AT-SPI over the session's
 # accessibility bus through our own proxies, in pure Rust, with tokio. zbus 6 holds the names and wire format that
 # zbus 5 took from three crates now unmaintained (ADR-0017 point 10).
-zbus = { version = "~6.10", default-features = false, features = ["tokio", "proxy"] }
+zbus = { version = "~6.12", default-features = false, features = ["tokio", "proxy"] }
 
 [dev-dependencies]
 tqa-testkit = { version = "0.1.0", path = "../tqa-testkit" }

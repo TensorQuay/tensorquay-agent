@@ -688,6 +688,30 @@ describe("WEB-U-239 a helper's header says each thing once", () => {
     expect(leadLink.closest("p")).toHaveTextContent(/· researcher$/);
   });
 
+  it.each([
+    ["own_copy", /own copy/i],
+    ["my_files", /on the lead's files/i],
+    [undefined, null],
+  ] as const)(
+    "WEB-U-841 shows the helper's workspace mode only when supplied (%s)",
+    async (mode, words) => {
+      const member = helper("Report on Q3", copy.id);
+      // An older response may omit the mode. Neither a workspace name nor its kind is sufficient evidence.
+      const place = { ...member.team!, ...(mode ? { workspace: mode } : {}) };
+      const files =
+        mode === "my_files"
+          ? workspace({ name: "Q3 data", kind: "standard" })
+          : copy;
+      show({ ...member, workspace_id: files.id, team: place }, [files]);
+      await live();
+      await screen.findByRole("link", { name: "Report on Q3" });
+      if (words) expect(screen.getByText(words)).toBeVisible();
+      else
+        expect(screen.queryByText(/own copy|on the lead's files/i)).toBeNull();
+      expect(screen.queryByText(/^In researcher/)).toBeNull();
+    },
+  );
+
   it("doesn't say the helper's own copy again, but names any other workspace", async () => {
     show(helper("Report on Q3", copy.id), [copy]);
     await live();
@@ -719,6 +743,27 @@ describe("WEB-U-388 a helper's first turn waiting to go", () => {
     },
   });
   const OBJECTIVE = "Find the Q3 revenue by region.";
+
+  // WEB-U-923 on the whole page: the sentence stood there too, and nothing told it whose page it was.
+  it("WEB-U-923 promises no message while the helper's environment is being prepared", async () => {
+    show(helper);
+    const stream = Stream.opened[0];
+    await act(async () => {
+      stream?.open();
+      stream?.send({
+        ...ready,
+        sandbox: { backend: "firecracker", state: "queued" },
+        queue: { ahead: 0, reason: "environment_build" },
+      });
+      await Promise.resolve();
+    });
+    expect(
+      await screen.findByText("Preparing its environment…", {
+        selector: ".run-sentence",
+      }),
+    ).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/your message goes/i);
+  });
 
   it("says Brief from the lead while it waits, then shows the card alone once it goes", async () => {
     briefWaiting = true;

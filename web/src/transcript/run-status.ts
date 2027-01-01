@@ -115,8 +115,10 @@ function queued(
   if (reason === "own_sandbox") return t("run.starting");
   // Places may be free: the person's own tasks fill their limit (WEB-U-795). No place in line, since none is ahead.
   if (reason === "own_limit") return t("run.ownLimit");
-  // Its environment is being built for microVMs, after an upgrade say: the message goes by itself (WEB-U-912).
-  if (reason === "environment_build") return t("run.preparing");
+  // Its environment is being built for microVMs, after an upgrade say: the message goes by itself (WEB-U-912). A helper has
+  // none from the person that waits: its page says what the list of helpers says (WEB-U-923).
+  if (reason === "environment_build")
+    return t(team === "member" ? "team.helperPreparing" : "run.preparing");
   // Desktop waiters have their own place in line (the gateway's desktop_positions), said as the slot's is.
   if (reason === "desktop_sessions")
     return queue && queue.ahead > 0

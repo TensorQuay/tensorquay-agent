@@ -241,6 +241,7 @@
     "team.helpersCount": "{count, plural, one {# helper} other {# helpers}}",
     "team.failedCount": "{count} failed",
     "team.stuckCount": "{count} stuck",
+    "team.helperPreparing": "Preparing its environment…",
     "time.justNow": "just now",
     "common.close": "Close",
     "common.actions": "Actions",
