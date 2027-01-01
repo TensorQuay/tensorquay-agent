@@ -3318,6 +3318,8 @@
     "sandboxes.stopTitle": "หยุดแซนด์บ็อกซ์ของ {email} หรือไม่",
     "sandboxes.stopOwnTitle": "หยุดแซนด์บ็อกซ์ของคุณหรือไม่",
     "sandboxes.stopBody": "งานจะเก็บไฟล์และประวัติไว้ ข้อความถัดไปจะเริ่มแซนด์บ็อกซ์ใหม่ และเจ้าของจะเห็นหมายเหตุในงาน",
+    "sandboxes.stopBodyWatching": "งานจะเก็บไฟล์และประวัติไว้ และเจ้าของจะเห็นหมายเหตุในงาน",
+    "sandboxes.stopWatchers": "{count, plural, other {ตัวเฝ้าดู # ตัวของงานจะเริ่มใหม่เองในแซนด์บ็อกซ์ใหม่}}",
     "sandboxes.stopKeptOn": "ระบบจะคงสถานะทำงานไว้: เจ้าของเลือกให้ทำงานต่อ",
     "sandboxes.stopKeptSignIn": "การเข้าสู่ระบบเดสก์ท็อปจะสิ้นสุดพร้อมกับการหยุดใช้งาน",
     "sandboxes.stopConfirm": "หยุดแซนด์บ็อกซ์",
@@ -3341,7 +3343,7 @@
     "health.openSandboxes": "เปิดแซนด์บ็อกซ์",
     "health.hours": "{count, plural, other {# ชม.}}",
     "health.minutes": "{count, plural, other {# นาที}}",
-    "screen.noticeSandboxStopped": "ผู้ดูแลระบบหยุดแซนด์บ็อกซ์ของงานนี้ จะเริ่มอีกครั้งเมื่อคุณส่งข้อความ",
+    "screen.noticeSandboxStopped": "ผู้ดูแลระบบหยุดแซนด์บ็อกซ์ของงานนี้ จะเริ่มอีกครั้งเมื่อมีข้อความถัดไป",
     "page.notLive": "หน้านี้โหลดไม่เสร็จ",
     "page.notLiveReload": "รีโหลดหน้านี้",
     "page.notLiveNewTab": "ถ้ายังโหลดไม่ได้ ให้ปิดแท็บนี้แล้วเปิดที่อยู่นี้อีกครั้ง"

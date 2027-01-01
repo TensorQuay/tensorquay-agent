@@ -3311,6 +3311,8 @@
     "sandboxes.stopTitle": "¿Detener el sandbox de {email}?",
     "sandboxes.stopOwnTitle": "¿Detener tu sandbox?",
     "sandboxes.stopBody": "La tarea conserva sus archivos y su historial. Su próximo mensaje inicia un nuevo sandbox, y su propietario ve una nota en la tarea.",
+    "sandboxes.stopBodyWatching": "La tarea conserva sus archivos y su historial, y su propietario ve una nota en la tarea.",
+    "sandboxes.stopWatchers": "{count, plural, one {Su observador se inicia de nuevo por sí solo en un nuevo sandbox.} other {Sus # observadores se inician de nuevo por sí solos en un nuevo sandbox.}}",
     "sandboxes.stopKeptOn": "Se mantiene encendido: su propietario eligió mantenerlo en ejecución.",
     "sandboxes.stopKeptSignIn": "La sesión de inicio de su escritorio termina con él.",
     "sandboxes.stopConfirm": "Detener sandbox",
@@ -3332,7 +3334,7 @@
     "health.sandboxesNoVolumes": "Los volúmenes no se cuentan: los espacios de trabajo son carpetas en el host, no volúmenes.",
     "health.sandboxesUnknown": "No se sabe hasta que se resuelva el problema de arriba.",
     "health.openSandboxes": "Abrir Sandboxes",
-    "screen.noticeSandboxStopped": "Un administrador detuvo el sandbox de esta tarea. Se inicia de nuevo cuando envías un mensaje.",
+    "screen.noticeSandboxStopped": "Un administrador detuvo el sandbox de esta tarea. Se inicia de nuevo con el próximo mensaje.",
     "page.notLive": "Esta página no terminó de cargarse.",
     "page.notLiveReload": "Recargar la página.",
     "page.notLiveNewTab": "Si sigue sin cargarse, cierra esta pestaña y vuelve a abrir la dirección."

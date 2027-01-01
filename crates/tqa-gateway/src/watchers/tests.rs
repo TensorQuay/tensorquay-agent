@@ -102,6 +102,26 @@ fn gw_u_254_a_sandbox_s_end_names_its_watchers_and_why() {
         sandbox_ended(&[("w1", "x")], SandboxEnd::Restart)
             .contains("was gone when the gateway started again")
     );
+    // TEST: GW-U-362
+    for (end, why) in [
+        (SandboxEnd::Administrator, "was stopped by an administrator"),
+        (
+            SandboxEnd::Environment,
+            "ended as the task's environment was changed",
+        ),
+        (
+            SandboxEnd::Quota,
+            "was ended as its workspace is over its quota",
+        ),
+    ] {
+        let said = sandbox_ended(&[("w1", "x")], end);
+        assert!(
+            said.starts_with(&format!(
+                "Your watcher w1 ended: its sandbox {why}, which stopped every watcher in it"
+            )),
+            "{said}"
+        );
+    }
     let long = "é".repeat(600);
     let said = sandbox_ended(&[("w1", &long)], SandboxEnd::Lost);
     assert!(

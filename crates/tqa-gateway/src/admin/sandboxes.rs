@@ -98,6 +98,9 @@ pub(crate) struct Item {
     /// One of its task's watchers runs in it: nothing but a person, its agent or an administrator ends it, so it has no
     /// `stops_at` (ADR-0042, amended 25 Dec 2026; GW-I-605).
     watching: bool,
+    /// How many of them, for the question before a Stop: its task is told, and starts them again (WEB-U-935). Their
+    /// commands are the task's own, never said here.
+    watchers: usize,
     size: Size,
     usage: Option<Usage>,
     can_stop: bool,
@@ -134,6 +137,7 @@ impl Item {
             stops_at,
             kept_on: false,
             watching: false,
+            watchers: 0,
             size: Size {
                 cpu_millicores: None,
                 memory_bytes: None,
@@ -290,7 +294,6 @@ fn after(query: Option<&str>) -> Result<Option<String>, GatewayError> {
 }
 
 /// One running sandbox as the store holds it, with its owner, environment and whether work is going or waiting.
-#[expect(clippy::struct_excessive_bools, reason = "the item's fields as read")]
 struct Row {
     conversation_id: uuid::Uuid,
     state: State,
@@ -310,7 +313,8 @@ struct Row {
     desktop: bool,
     /// Pinned, or a Desktop whose sign-in is kept: it stops at its lifetime, not after its idle window.
     kept_on: bool,
-    watching: bool,
+    /// How many of its watchers run.
+    watchers: usize,
     work_waiting: bool,
     backend: String,
 }
@@ -359,7 +363,7 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
             display_name: row.display_name,
             desktop: row.desktop,
             kept_on: row.pinned || (row.keep_sign_in && row.desktop),
-            watching: false,
+            watchers: 0,
             work_waiting: row.work_waiting,
             backend: row.backend,
         })
@@ -372,7 +376,9 @@ async fn read_rows(state: &Shared, max_live: i64) -> Result<(Vec<Row>, i64), Gat
         .await?;
         transaction.commit().await?;
         for row in &mut rows {
-            row.watching = crate::watchers::watching(&state.pool, row.conversation_id).await?;
+            row.watchers = crate::watchers::running(&state.pool, row.conversation_id)
+                .await?
+                .len();
         }
         Ok((rows, waiting))
     })
@@ -427,9 +433,10 @@ fn item(
             limits.idle_seconds,
             limits.max_lifetime_seconds,
         )
-        .filter(|_| !row.watching),
+        .filter(|_| row.watchers == 0),
         kept_on,
-        watching: row.watching,
+        watching: row.watchers > 0,
+        watchers: row.watchers,
         size,
         usage,
         can_stop: stop_refusal.is_none(),

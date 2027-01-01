@@ -24503,7 +24503,12 @@
           },
           "watching": {
             "type": "boolean",
-            "description": "One of the task's watchers runs in it: it stays until its watchers have ended, whatever the limits say, so stops_at is null; stoppable, and its watchers end with it."
+            "description": "One of the task's watchers runs in it: it stays until its watchers have ended, whatever the limits say, so stops_at is null; stoppable: its task is then told, and starts its watchers again."
+          },
+          "watchers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of the task's watchers run in it. Their commands are the task's own and aren't said here."
           },
           "size": {
             "$ref": "#/components/schemas/AdminSandboxSize"
@@ -24559,6 +24564,7 @@
           "stops_at",
           "kept_on",
           "watching",
+          "watchers",
           "size",
           "usage",
           "can_stop",

@@ -3319,6 +3319,8 @@
     "sandboxes.stopTitle": "Dừng hộp cát của {email}?",
     "sandboxes.stopOwnTitle": "Dừng hộp cát của bạn?",
     "sandboxes.stopBody": "Tác vụ giữ nguyên tệp và lịch sử. Tin nhắn tiếp theo sẽ khởi động hộp cát mới, và chủ sở hữu thấy một ghi chú trong tác vụ.",
+    "sandboxes.stopBodyWatching": "Tác vụ giữ nguyên tệp và lịch sử, và chủ sở hữu thấy một ghi chú trong tác vụ.",
+    "sandboxes.stopWatchers": "{count, plural, other {# trình theo dõi của nó tự khởi động lại trong hộp cát mới.}}",
     "sandboxes.stopKeptOn": "Nó được giữ bật: chủ sở hữu đã chọn giữ nó chạy.",
     "sandboxes.stopKeptSignIn": "Phiên đăng nhập máy để bàn của nó sẽ kết thúc cùng với nó.",
     "sandboxes.stopConfirm": "Dừng hộp cát",
@@ -3342,7 +3344,7 @@
     "health.openSandboxes": "Mở Hộp cát",
     "health.hours": "{count, plural, other {# h}}",
     "health.minutes": "{count, plural, other {# phút}}",
-    "screen.noticeSandboxStopped": "Một quản trị viên đã dừng hộp cát của tác vụ này. Nó khởi động lại khi bạn gửi tin nhắn.",
+    "screen.noticeSandboxStopped": "Một quản trị viên đã dừng hộp cát của tác vụ này. Nó khởi động lại với tin nhắn tiếp theo.",
     "page.notLive": "Trang này chưa tải xong.",
     "page.notLiveReload": "Tải lại trang.",
     "page.notLiveNewTab": "Nếu trang vẫn không tải được, hãy đóng thẻ này và mở lại địa chỉ."

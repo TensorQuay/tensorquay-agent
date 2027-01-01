@@ -1683,6 +1683,8 @@
     "sandboxes.stopTitle": "Stop {email}'s sandbox?",
     "sandboxes.stopOwnTitle": "Stop your sandbox?",
     "sandboxes.stopBody": "The task keeps its files and history. Its next message starts a new sandbox, and its owner sees a note in the task.",
+    "sandboxes.stopBodyWatching": "The task keeps its files and history, and its owner sees a note in the task.",
+    "sandboxes.stopWatchers": "{count, plural, one {Its watcher starts again by itself in a new sandbox.} other {Its # watchers start again by themselves in a new sandbox.}}",
     "sandboxes.stopKeptOn": "It is kept on: its owner chose to keep it running.",
     "sandboxes.stopKeptSignIn": "Its desktop sign-in ends with it.",
     "sandboxes.stopConfirm": "Stop sandbox",

@@ -160,7 +160,12 @@ fn told_ended(state: &Arc<State>, ended: &Ended) {
         return;
     };
     let limit = state.config.tasks.watcher_wakes_per_hour;
-    let text = match admit(&ended.conversation, limit, Instant::now()) {
+    let admitted = match admit(&ended.conversation, limit, Instant::now()) {
+        // Ended by a person's hand, so no loop comes of it: dropped, it left the task without its watchers (GW-I-834).
+        Admit::Limit | Admit::Drop if limit > 0 && ended.end.by_hand() => Admit::Wake,
+        admitted => admitted,
+    };
+    let text = match admitted {
         Admit::Wake => {
             let watchers: Vec<(&str, &str)> = ended
                 .watchers

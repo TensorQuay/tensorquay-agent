@@ -2,6 +2,8 @@
 //! workspace waits until the watcher has ended, however long, as nothing but a stop ends a watcher (GW-I-605); before, a
 //! message to the other task ended the watcher's sandbox at once, and told nobody. What still ends such a sandbox past
 //! its lifetime: the watcher's stop, a delete, an administrator, another environment, a person switched off.
+//! GW-I-830, GW-I-831: after an administrator's stop or another environment the task can go on, so it is told once, as
+//! after a lost sandbox, and starts its watchers again in the new one. A deleted task and a person switched off aren't.
 #[path = "support/fixture.rs"]
 mod support;
 
@@ -427,8 +429,9 @@ async fn ends(
     Ok(())
 }
 
-/// A member's sandbox nine lifetimes old, its watcher running, ended by `end`: it goes, and its task is told nothing.
-async fn ended_past_its_lifetime(pool: PgPool, end: End) -> TestResult {
+/// A member's sandbox nine lifetimes old, its watcher running, ended by `end`: it goes, and its task is told once with
+/// `why` when it can go on, else nothing.
+async fn ended_past_its_lifetime(pool: PgPool, end: End, why: Option<&str>) -> TestResult {
     support::run_configured(pool, None, TWO_ENVIRONMENTS, async |f| {
         let (_, admin) = f.admin().await?;
         let (person, cookie) = f.member("watches@example.invalid").await?;
@@ -446,8 +449,32 @@ async fn ended_past_its_lifetime(pool: PgPool, end: End) -> TestResult {
             Ok(!has_sandbox(f, &task.id).await?)
         })
         .await?;
+        let Some(why) = why else {
+            tokio::time::sleep(QUIET).await;
+            assert_eq!(told(f, &task.id).await?, 0, "{end:?}");
+            return Ok(());
+        };
+        until("its task is told", async || {
+            Ok(told(f, &task.id).await? == 1)
+        })
+        .await?;
+        until("a new sandbox starts for it", async || {
+            has_sandbox(f, &task.id).await
+        })
+        .await?;
+        let mut next = f.runtime_of_sandbox(&task.id).await?;
+        let text = tokio::time::timeout(support::liveness(), given(&mut next)).await??;
+        assert!(text.starts_with("Your watcher w1 ended: "), "{text}");
+        for said in [
+            why,
+            "w1 ran `tail -f chat.log`",
+            "start it again with tqa-watch",
+        ] {
+            assert!(text.contains(said), "{said} in {text}");
+        }
+        // The new one has no watcher yet: nothing more is told, however long it lives.
         tokio::time::sleep(QUIET).await;
-        assert_eq!(told(f, &task.id).await?, 0, "{end:?}");
+        assert_eq!(told(f, &task.id).await?, 1, "{end:?}: told once");
         Ok(())
     })
     .await
@@ -457,26 +484,127 @@ async fn ended_past_its_lifetime(pool: PgPool, end: End) -> TestResult {
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_606_a_delete_ends_it(pool: PgPool) -> TestResult {
-    ended_past_its_lifetime(pool, End::Delete).await
+    ended_past_its_lifetime(pool, End::Delete, None).await
 }
 
-// TEST: GW-I-606
+// TEST: GW-I-830
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_606_an_administrator_ends_it(pool: PgPool) -> TestResult {
-    ended_past_its_lifetime(pool, End::Administrator).await
+async fn gw_i_830_an_administrator_s_stop_wakes_the_task_to_start_it_again(
+    pool: PgPool,
+) -> TestResult {
+    let why = Some("was stopped by an administrator");
+    ended_past_its_lifetime(pool, End::Administrator, why).await
 }
 
-// TEST: GW-I-606
+// TEST: GW-I-831
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_606_another_environment_ends_it(pool: PgPool) -> TestResult {
-    ended_past_its_lifetime(pool, End::Environment).await
+async fn gw_i_831_another_environment_wakes_the_task_to_start_it_again(pool: PgPool) -> TestResult {
+    let why = Some("ended as the task's environment was changed");
+    ended_past_its_lifetime(pool, End::Environment, why).await
 }
 
 // TEST: GW-I-606
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
 async fn gw_i_606_switching_its_person_off_ends_it(pool: PgPool) -> TestResult {
-    ended_past_its_lifetime(pool, End::SwitchedOff).await
+    ended_past_its_lifetime(pool, End::SwitchedOff, None).await
+}
+
+// TEST: GW-I-832
+/// Told once and never in a loop: where the environment can't start after an administrator's stop, its task has the one
+/// turn, and no other comes of it.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_832_an_environment_that_can_t_start_is_told_once(pool: PgPool) -> TestResult {
+    support::run_configured(pool, None, TWO_ENVIRONMENTS, async |f| {
+        let (_, admin) = f.admin().await?;
+        let (person, cookie) = f.member("watches@example.invalid").await?;
+        let task = f.conversation(person.id).await?;
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&now_at(1, watcher())?).await?;
+        f.until_sequence(&task.id, 1).await?;
+        f.backend.fail_create.store(true, Ordering::SeqCst);
+        let who = (admin.as_str(), cookie.as_str());
+        ends(f, who, person.id, task.id.as_str(), End::Administrator).await?;
+        until("its task is told", async || {
+            Ok(told(f, &task.id).await? == 1)
+        })
+        .await?;
+        tokio::time::sleep(QUIET * 2).await;
+        assert_eq!(told(f, &task.id).await?, 1, "told once");
+        assert!(!has_sandbox(f, &task.id).await?);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-834
+/// The hour's wakes used up, an administrator's stop still wakes the task: a person ended that sandbox by hand, so no loop
+/// comes of it, and dropped like a report, it left the task without its watcher for good.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_834_a_person_s_end_is_told_past_the_hour_s_wakes(pool: PgPool) -> TestResult {
+    let config = format!("{TWO_ENVIRONMENTS}\n[tasks]\nwatcher_wakes_per_hour=1");
+    support::run_configured(pool, None, &config, async |f| {
+        let (_, admin) = f.admin().await?;
+        let (person, cookie) = f.member("watches@example.invalid").await?;
+        let task = f.conversation(person.id).await?;
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&now_at(1, watcher())?).await?;
+        // A run in progress keeps every turn waiting, so that they can be counted.
+        runtime.send(&now_at(2, ran("r-1")?)?).await?;
+        for seq in [3, 4] {
+            let woke = Event::WatcherWoke {
+                watcher: "w1".into(),
+                lines: vec!["news".into()],
+                left_out: 0,
+                exit: None,
+            };
+            runtime.send_live(&now_at(seq, woke)?).await?;
+        }
+        until("the hour's wake, and the word of its limit", async || {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM idempotency WHERE conversation_id=$1 AND key LIKE 'watcher-wake:%'",
+            )
+            .bind(Uuid::parse_str(task.id.as_str())?)
+            .fetch_one(&f.pool)
+            .await?;
+            Ok(waiting == 2)
+        })
+        .await?;
+        runtime.send(&now_at(5, done("r-1")?)?).await?;
+        // Nobody can stop a sandbox with messages waiting: each turn runs its course first.
+        let mut seq = 5;
+        while let Some(frame) = runtime.try_action(QUIET).await? {
+            if let ClientFrame::UserMessage { .. } = frame {
+                let run = format!("r-{}", seq + 1);
+                runtime.send(&now_at(seq + 1, ran(&run)?)?).await?;
+                runtime.send(&now_at(seq + 2, done(&run)?)?).await?;
+                seq += 2;
+            }
+        }
+        assert!(seq > 5, "no turn came");
+        f.until_sequence(&task.id, seq).await?;
+        let who = (admin.as_str(), cookie.as_str());
+        ends(f, who, person.id, task.id.as_str(), End::Administrator).await?;
+        until("its task is told", async || {
+            Ok(told(f, &task.id).await? == 1)
+        })
+        .await
+    })
+    .await
+}
+
+fn ran(run: &str) -> Result<Event> {
+    Ok(Event::RunStarted {
+        run_id: run.parse()?,
+    })
+}
+
+fn done(run: &str) -> Result<Event> {
+    Ok(Event::RunCompleted {
+        run_id: run.parse()?,
+    })
 }

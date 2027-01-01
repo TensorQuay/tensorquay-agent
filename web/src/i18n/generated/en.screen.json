@@ -110,6 +110,6 @@
     "tool.computerScreenshotLimit": "No more pictures this run: the screenshot limit was reached",
     "tool.computerActionLimit": "No more desktop actions this run: the action limit was reached",
     "tool.computerScreenshotTooLarge": "No picture this time: the screen was too detailed to send",
-    "screen.noticeSandboxStopped": "An administrator stopped this task's sandbox. It starts again when you send a message."
+    "screen.noticeSandboxStopped": "An administrator stopped this task's sandbox. It starts again with the next message."
   }
 }

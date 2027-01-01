@@ -87,7 +87,7 @@ test("WEB-E2E-129 stops an idle sandbox from its row, and a working one is refus
     name: "Stop ben@example.org's sandbox?",
   });
   await expect(dialog).toContainText(
-    "The task keeps its files and history. Its next message starts a new sandbox, and its owner sees a note in the task.",
+    "The task keeps its files and history, and its owner sees a note in the task. Its watcher starts again by itself in a new sandbox.",
   );
   await axe(page);
   await dialog.getByRole("button", { name: "Stop sandbox" }).click();

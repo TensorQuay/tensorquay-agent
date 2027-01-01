@@ -88,6 +88,19 @@ pub(crate) enum SandboxEnd {
     Lost,
     /// The gateway started again and it was gone (a restart of the host or the gateway).
     Restart,
+    /// An administrator stopped it from the Sandboxes page (GW-I-830).
+    Administrator,
+    /// The task's environment was changed (GW-I-831).
+    Environment,
+    /// Its run didn't stop over the workspace's quota (GW-I-833).
+    Quota,
+}
+
+impl SandboxEnd {
+    /// A person did it, on a page: never the sandbox's or a watcher's own doing.
+    pub(super) const fn by_hand(self) -> bool {
+        matches!(self, Self::Administrator | Self::Environment)
+    }
 }
 
 /// A sandbox that ended under running watchers, each `(id, command)` (the owner's decision of 14 Dec 2026): which ran,
@@ -97,6 +110,9 @@ pub(crate) fn sandbox_ended(watchers: &[(&str, &str)], end: SandboxEnd) -> Strin
         SandboxEnd::Lifetime => "reached the installation's lifetime limit for a sandbox",
         SandboxEnd::Lost => "stopped unexpectedly",
         SandboxEnd::Restart => "was gone when the gateway started again after a restart",
+        SandboxEnd::Administrator => "was stopped by an administrator",
+        SandboxEnd::Environment => "ended as the task's environment was changed",
+        SandboxEnd::Quota => "was ended as its workspace is over its quota",
     };
     let first = watchers.first().map_or("", |(id, _)| *id);
     let listed: Vec<String> = watchers

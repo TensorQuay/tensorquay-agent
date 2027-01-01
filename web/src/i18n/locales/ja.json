@@ -3316,6 +3316,8 @@
     "sandboxes.stopTitle": "{email} のサンドボックスを停止しますか？",
     "sandboxes.stopOwnTitle": "自分のサンドボックスを停止しますか？",
     "sandboxes.stopBody": "タスクのファイルと履歴は残ります。次のメッセージで新しいサンドボックスが起動し、所有者はタスク内で説明を見ます。",
+    "sandboxes.stopBodyWatching": "タスクのファイルと履歴は残り、所有者はタスク内で説明を見ます。",
+    "sandboxes.stopWatchers": "{count, plural, other {# 個のウォッチャーが新しいサンドボックスで自動的に再開します。}}",
     "sandboxes.stopKeptOn": "常時実行に設定されています。所有者が実行を継続するよう選択しています。",
     "sandboxes.stopKeptSignIn": "デスクトップのサインインもこれと同時に終了します。",
     "sandboxes.stopConfirm": "サンドボックスを停止",
@@ -3339,7 +3341,7 @@
     "health.openSandboxes": "サンドボックスを開く",
     "health.hours": "{count, plural, other {# 時間}}",
     "health.minutes": "{count, plural, other {# 分}}",
-    "screen.noticeSandboxStopped": "管理者がこのタスクのサンドボックスを停止しました。メッセージを送ると再起動します。",
+    "screen.noticeSandboxStopped": "管理者がこのタスクのサンドボックスを停止しました。次のメッセージで再起動します。",
     "page.notLive": "このページの読み込みが完了しませんでした。",
     "page.notLiveReload": "ページを再読み込み。",
     "page.notLiveNewTab": "それでも読み込めない場合は、このタブを閉じて、もう一度アドレスを開いてください。"

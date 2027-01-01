@@ -34,16 +34,15 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
   screen: `grep`, `sed`, `awk`, `jq` and most programs in C or Perl. Such a watcher runs, and its task hears nothing. The agent
   is told this when it starts one; Python is set up for it already.
 - A task runs at most 3 watchers at once. A watcher runs until it ends by itself, or you or the agent stop it, for days if
-  need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task or changing its
-  environment stops them, and an administrator can stop the sandbox.
+  need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task stops them for good.
 - While a watcher runs, its task also keeps its workspace. Another task on the same workspace waits until the watchers have
   ended, so start such a task on a workspace of its own, or stop the watchers first. The same holds in a team: helpers that work on the
   lead's own files wait while the lead watches. Helpers with their own copy don't.
   The lead is told as it starts such a helper, and can give the helper a copy, or stop its watchers if their work is done.
-- When the sandbox ends while watchers run, because it stopped unexpectedly or was gone
-  after a restart of the server's computer, the task wakes once with a message from the first of them saying which watchers stopped and why.
-  The agent starts again the ones it still needs, so a task keeps watching across a new sandbox. After **Stop
-  watchers**, a delete or a change of environment nothing wakes the task.
+- When the sandbox ends while watchers run, the task wakes once with a message from the first of them saying which watchers
+  stopped and why, and the agent starts them again in a new sandbox. So it is when the sandbox stopped unexpectedly or was
+  gone after a restart of the server's computer, when an administrator stopped it, when you changed the task's environment,
+  and when it was ended as its workspace is over its quota. After **Stop watchers** or a delete nothing wakes the task.
 - Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is
   told once, and later wakes are dropped until the hour has passed.
 

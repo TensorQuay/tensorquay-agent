@@ -7,6 +7,22 @@ use std::{
 };
 use tqa_types::ConversationId;
 
+/// What the task of a sandbox ended for `why` is told if watchers ran in it, so that its agent starts them again: an end
+/// after which the task can go on. Not its person's own Stop, a delete, or a person who may no longer work there; the
+/// lifetime, a loss, the quota and a start without the sandbox are told where they are found.
+const fn watchers_told(why: super::Teardown) -> Option<crate::watchers::SandboxEnd> {
+    use super::Teardown;
+    use crate::watchers::SandboxEnd;
+    match why {
+        // A watcher whose start was still on its way as the sandbox was marked ends with it (GW-I-606). So does one
+        // whose task's tools changed (GW-I-482).
+        Teardown::HandOver | Teardown::Eviction | Teardown::RuntimeUpdate => Some(SandboxEnd::Lost),
+        Teardown::Administrator => Some(SandboxEnd::Administrator),
+        Teardown::EnvironmentSwitch => Some(SandboxEnd::Environment),
+        _ => None,
+    }
+}
+
 impl SandboxManager {
     pub(crate) fn schedule(self: &Arc<Self>, id: &ConversationId) -> Result<(), GatewayError> {
         let slot = self.slot(id)?;
@@ -459,17 +475,9 @@ impl SandboxManager {
             self.end_refused(id, slot, why).await?;
             return Ok(true);
         }
-        // A watcher whose start was still on its way as the sandbox was marked ends with it: its task is woken to start it
-        // again, as after any end that isn't its person's (GW-I-606). So is the task whose tools changed under one
-        // (GW-I-482).
-        let watched = if matches!(
-            why,
-            super::Teardown::HandOver | super::Teardown::Eviction | super::Teardown::RuntimeUpdate
-        ) {
-            self.watched(id, Some(sandbox), crate::watchers::SandboxEnd::Lost)
-                .await
-        } else {
-            None
+        let watched = match watchers_told(why) {
+            Some(end) => self.watched(id, Some(sandbox), end).await,
+            None => None,
         };
         let retired = self.retire(id, slot, why).await;
         self.tell_watched(watched);

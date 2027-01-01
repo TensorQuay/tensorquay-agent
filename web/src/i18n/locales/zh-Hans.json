@@ -3325,6 +3325,8 @@
     "sandboxes.stopTitle": "停止 {email} 的沙箱？",
     "sandboxes.stopOwnTitle": "停止你的沙箱？",
     "sandboxes.stopBody": "任务会保留其文件和历史。下一条消息会启动新的沙箱，所有者会在任务中看到一条说明。",
+    "sandboxes.stopBodyWatching": "任务会保留其文件和历史，所有者会在任务中看到一条说明。",
+    "sandboxes.stopWatchers": "{count, plural, =1 {它的监视器会在新的沙箱中自行重新启动。} other {它的 # 个监视器会在新的沙箱中自行重新启动。}}",
     "sandboxes.stopKeptOn": "它被保持运行：所有者选择了让它一直运行。",
     "sandboxes.stopKeptSignIn": "它的桌面登录会随之结束。",
     "sandboxes.stopConfirm": "停止沙箱",
@@ -3348,7 +3350,7 @@
     "health.openSandboxes": "打开沙箱",
     "health.hours": "{count, plural, other {# 小时}}",
     "health.minutes": "{count, plural, other {# 分钟}}",
-    "screen.noticeSandboxStopped": "管理员停止了此任务的沙箱。你发送消息时它会重新启动。",
+    "screen.noticeSandboxStopped": "管理员停止了此任务的沙箱。有下一条消息时它会重新启动。",
     "page.notLive": "此页面未加载完成。",
     "page.notLiveReload": "重新加载页面。",
     "page.notLiveNewTab": "如果仍然无法加载，请关闭此标签页，然后重新打开该地址。"

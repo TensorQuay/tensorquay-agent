@@ -213,6 +213,63 @@ async fn gw_i_090_a_runtime_that_does_not_stop_loses_its_sandbox_without_a_repla
     .await
 }
 
+// TEST: GW-I-833
+/// The sandbox that goes as its run didn't stop over the quota had a watcher: its task is told once why, and by whom it
+/// starts again.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_833_a_watcher_that_went_with_an_over_quota_sandbox_is_told(
+    pool: PgPool,
+) -> TestResult {
+    support::run_configured(
+        pool,
+        None,
+        "[workspaces]\nquota_bytes=1048576\n[limits]\nio_timeout=2\n",
+        async |f| {
+            let (id, _, mut runtime, _stream, workspace) = running(f, |_, _| Ok(())).await?;
+            runtime
+                .send(&ServerFrame::Event {
+                    seq: 2.into(),
+                    run_id: None,
+                    step: None,
+                    ts: time::OffsetDateTime::now_utc()
+                        .format(&time::format_description::well_known::Rfc3339)?,
+                    event: tqa_types::Event::WatcherStarted {
+                        watcher: "w1".into(),
+                        command: "tail -f chat.log".into(),
+                    },
+                })
+                .await?;
+            f.until_sequence(&id, 2).await?;
+            sparse(&workspace.join("big.bin"), 300 * MIB)?;
+            assert!(cancel(&mut runtime, support::liveness()).await?.is_some());
+            f.until_released(&id).await?;
+            let deadline = tokio::time::Instant::now() + support::liveness();
+            let frame: Vec<u8> = loop {
+                let told: Option<Vec<u8>> = sqlx::query_scalar(
+                    "SELECT queued_frame FROM idempotency WHERE conversation_id=$1 AND key LIKE 'watchers-ended:%'",
+                )
+                .bind(uuid::Uuid::parse_str(id.as_str())?)
+                .fetch_optional(&f.pool)
+                .await?
+                .flatten();
+                if let Some(told) = told {
+                    break told;
+                }
+                if tokio::time::Instant::now() > deadline {
+                    return Err("its task was never told".into());
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            };
+            let text = String::from_utf8(frame)?;
+            assert!(text.contains("was ended as its workspace is over its quota"), "{text}");
+            assert!(text.contains("w1 ran `tail -f chat.log`"), "{text}");
+            Ok(())
+        },
+    )
+    .await
+}
+
 // TEST: GW-I-091
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]

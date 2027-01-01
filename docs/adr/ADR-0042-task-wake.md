@@ -97,8 +97,10 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    as running, even where the record stays for the replacement (a loss, a gateway start): the record's
    `watchers_after` (migration 0113) moves to the journal's last sequence. A watcher stopped later in a new sandbox
    under the same id never withdraws this turn (review of #272). The agent starts again what it still needs:
-   nothing restarts a watcher by itself, so none outlives what its agent wants. The person's Stop, a delete and an
-   environment switch wake nothing. Still not built: an end notice in the transcript for such a watcher (its start
+   nothing restarts a watcher by itself, so none outlives what its agent wants. The person's Stop and a delete
+   wake nothing. An administrator's stop, a changed environment and a workspace over its quota wake it too (amended on 1 January
+   2027, the Product Owner's decision: a watcher isn't to stop against its person's will; before, those ended it and nobody was
+   told; GW-I-830 to GW-I-833). One turn goes for each sandbox that ended, whether or not the next one can start. Still not built: an end notice in the transcript for such a watcher (its start
    stays without an end; the header, the idle check and eviction read only the current sandbox).
 
 ### What the agent receives

@@ -30,7 +30,7 @@ export function screenNoticeWords(
     case "screen.sign_in_released":
       return t("screen.noticeSignInReleased");
     // An administrator stopped the task's sandbox from the Sandboxes page (the design note of 17 Nov 2026): the task
-    // keeps its files, and its next message starts a new one.
+    // keeps its files, and the next message starts a new one: its person's, or a watcher's that ended with it (WEB-U-936).
     case "sandbox.stopped":
       return t("screen.noticeSandboxStopped");
     // It clears the browser only; whether it couldn't or never confirmed, its sign-ins may remain (WEB-U-259).
