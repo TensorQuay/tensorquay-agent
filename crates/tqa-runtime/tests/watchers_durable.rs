@@ -101,6 +101,30 @@ async fn launched(
     Ok((f, name, task))
 }
 
+// TEST: RT-I-137
+/// A Python watcher that prints without a flush wakes its task while it runs: its output goes through a pipe, where
+/// Python held it back until 8 KiB were full, so such a watcher ran and its task heard nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn rt_i_137_a_python_watcher_s_plain_print_arrives_while_it_runs() -> TestResult {
+    let (f, name, (shutdown, task)) = launched("python", vec![answer()]).await?;
+    let started = ask(
+        &name,
+        Request::Start {
+            command: "python3 -c 'import time; print(\"New message\"); time.sleep(60)'".into(),
+        },
+    )
+    .await?;
+    assert_eq!(started.id.as_deref(), Some("w1"), "{started:?}");
+    eventually("the plain print's wake", || {
+        wakes(&f).contains(&("w1".to_owned(), vec!["New message".to_owned()]))
+    })
+    .await?;
+    assert_eq!(ended(&f, "w1"), None, "it still runs");
+    shutdown.cancel();
+    task.await??;
+    Ok(())
+}
+
 // TEST: RT-I-080
 /// A line printed while the link is down wakes the task once the runtime is linked again.
 #[tokio::test(flavor = "multi_thread")]

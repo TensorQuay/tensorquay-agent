@@ -30,6 +30,9 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
   task's environment can't start, a report isn't sent, and the task says so.
 - A watcher that prints a lot doesn't flood its task: it wakes it once in 10 seconds at most, with up to 20 lines, and says
   how many more were left out. So let it print only what matters, and keep the rest in a file.
+- Each line must leave the program at once. Many programs hold their output back while it goes to another program and not to a
+  screen: `grep`, `sed`, `awk`, `jq` and most programs in C or Perl. Such a watcher runs, and its task hears nothing. The agent
+  is told this when it starts one; Python is set up for it already.
 - A task runs at most 3 watchers at once. A watcher runs until it ends by itself, or you or the agent stop it, for days if
   need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task or changing its
   environment stops them, and an administrator can stop the sandbox.

@@ -98,6 +98,15 @@ fn rt_i_076_tqa_watch_says_what_happened() {
     ] {
         assert!(started.contains(said), "{said} in {started}");
     }
+    // TEST: RT-I-136
+    // What makes a watcher deaf or dumb without a word: a saved key that ends with the run, and output held back.
+    for said in [
+        "A saved key works only while you answer, so this watcher can't use one",
+        "Each line must leave at once: many programs hold their output back when it isn't a terminal \
+         (grep --line-buffered, sed -u, jq --unbuffered, awk -W interactive, perl $|=1; else stdbuf -oL, or flush after each line)",
+    ] {
+        assert!(started.contains(said), "{said} in {started}");
+    }
     let list = Request::List {};
     let none = Reply {
         ok: true,
