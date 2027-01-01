@@ -5,10 +5,12 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ## 18.6.7 (1 January 2027)
 
-A fix release for everyone on 18.6.6 who works with agent teams or with watchers. A team's helper says what it really waits for,
-to its person and to the lead agent. And a watcher that ended because an administrator stopped its environment, or because you
-changed the task's environment, is no longer gone in silence: the agent is told and starts it again. No database migration and no
-protocol change (revision 18, as in 18.6.6). The [upgrade notes](deploy/README.md) say what a task gets with its next environment.
+A fix release for everyone on 18.6.6 who works with agent teams or with watchers. A team's helper says what it really
+waits for, to its person and to the lead agent, and the tokens of a team can be Unlimited, the one new choice here.
+And a watcher that ended because an administrator stopped its environment, or because you changed the task's
+environment, is no longer gone in silence: the agent is told and starts it again. No database migration and no
+protocol change (revision 18, as in 18.6.6). The [upgrade notes](deploy/README.md) say what a task gets with its next
+environment.
 
 Known limits, beside those of 18.6.5 below:
 
@@ -18,6 +20,14 @@ Known limits, beside those of 18.6.5 below:
   the agent is at work on an answer.
 - After 60 reports in an hour the next ones are dropped until the hour has passed, and a crash in that time is told to nobody.
 - A saved key works only while the agent answers, so a watcher can't use one. The agent is told so when it starts a watcher.
+
+### Added
+
+- **Tokens per team can be Unlimited (GW-I-852, WEB-U-951, WEB-U-952).** A lead task and its helpers stop once they have used this
+  budget, and a long piece of work could use it up before its helpers had begun. Under **Settings** › **Limits**, **Tokens per
+  team** now takes any number from 10,000 up, or **Unlimited**; the default stays 2,000,000. A change applies to the next team a
+  lead starts. The team's time, being idle and a person stopping it still end it. A version that doesn't know Unlimited,
+  such as 18.6.6, lowers it to 100,000,000 tokens when it starts.
 
 ### Fixed
 

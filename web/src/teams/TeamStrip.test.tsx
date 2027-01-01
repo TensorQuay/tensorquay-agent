@@ -182,3 +182,26 @@ describe("WEB-U-505 the strip names the round from round 2 on", () => {
     ).not.toHaveTextContent(/Round/);
   });
 });
+
+// WEB-U-952 (18.6.7)
+describe("WEB-U-952 an unlimited team's strip", () => {
+  it("has the tokens used and no meter, on a wide screen and a phone", () => {
+    render(
+      <TeamStrip
+        team={{
+          ...team([helper("Researcher", "working")]),
+          budget: { tokens: 1_000_000_000_000_000, spent: 12_345 },
+        }}
+        now={NOW}
+        onAll={vi.fn()}
+      />,
+    );
+    const strip = screen.getByRole("region", { name: "Helpers" });
+    expect(
+      within(strip).getByText("12 345 tokens used · 1 h 12 min left"),
+    ).toBeVisible();
+    expect(within(strip).queryByRole("meter")).toBeNull();
+    expect(strip).toHaveTextContent("1 helper · 12 345 tokens used");
+    expect(strip).not.toHaveTextContent(/%|000 000/);
+  });
+});

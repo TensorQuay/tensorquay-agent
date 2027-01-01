@@ -10,6 +10,8 @@
     "limits.teamsEnabled": "Tasks may lead helpers",
     "limits.maxMembers": "Helpers per lead task",
     "limits.tokenBudget": "Tokens per team",
+    "limits.unlimited": "Unlimited",
+    "limits.unlimitedHint": "Tokens no longer end a team. Its time, being idle and a person stopping it still do.",
     "limits.deadline": "Time per team",
     "limits.memberIdle": "Tell the lead a helper is idle after",
     "limits.memberStuck": "Tell the lead a helper is stuck after",

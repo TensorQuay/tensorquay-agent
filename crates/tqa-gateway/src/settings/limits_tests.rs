@@ -282,7 +282,8 @@ fn gw_u_131_an_administrator_s_team_limits_have_the_contract_s_bounds() {
     let expected = [
         // 4 slots... here 8 slots and a per-user cap of 4: three helpers beside the lead.
         (LimitKey::TeamMaxMembers, 1, 3),
-        (LimitKey::TeamTokenBudget, 10_000, 100_000_000),
+        // The most is what Unlimited is stored as (GW-I-852).
+        (LimitKey::TeamTokenBudget, 10_000, 1_000_000_000_000_000),
         (LimitKey::TeamDeadlineMinutes, 5, 1_440),
         (LimitKey::MemberIdleMinutes, 1, 1_440),
         (LimitKey::MemberStuckMinutes, 1, 1_440),

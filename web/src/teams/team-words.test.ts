@@ -169,3 +169,35 @@ describe("WEB-U-924 a helper that has its place and starts", () => {
     ).toEqual({ words: "Starting…", tone: "muted" });
   });
 });
+
+// WEB-U-952 (18.6.7): a team whose Tokens per team is Unlimited has no share to show: what it used, in tokens, and its time.
+describe("WEB-U-952 an unlimited team's words", () => {
+  const budget = { tokens: 1_000_000_000_000_000, spent: 12_345 };
+
+  it("says the tokens used and the time left, never a percent", () => {
+    const now = Date.parse("2026-10-02T10:00:00Z");
+    const line = budgetLine(
+      { budget, deadlineAt: "2026-10-02T11:12:00Z" },
+      now,
+      english,
+    );
+    expect(line.short).toBe("12\u202f345 tokens used · 1 h 12 min left");
+    expect(line.percent).toBeNull();
+    expect(line.exact).toMatch(/^12\u202f345 tokens used · Ends at /);
+    expect(budgetLine({ budget, deadlineAt: null }, now, english).exact).toBe(
+      "12\u202f345 tokens used",
+    );
+  });
+
+  it("says how it ended and the tokens used", () => {
+    const ended = (stopReason: string) =>
+      endedLine({ state: "ended", stopReason, budget }, english);
+    expect(ended("done")).toEqual({
+      short: "Finished · 12\u202f345 tokens used",
+      exact: "12\u202f345 tokens used",
+    });
+    expect(ended("deadline")?.short).toBe(
+      "Out of time · 12\u202f345 tokens used",
+    );
+  });
+});

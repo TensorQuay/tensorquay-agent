@@ -419,7 +419,7 @@ async fn gw_i_203_team_limits_are_listed_bounded_and_ordered_while_agent_teams_a
                     "agent_teams.token_budget",
                     2_000_000,
                     10_000,
-                    100_000_000,
+                    1_000_000_000_000_000_u64,
                     "tokens",
                     "next_team",
                 ),
@@ -495,11 +495,51 @@ async fn gw_i_203_team_limits_are_listed_bounded_and_ordered_while_agent_teams_a
                     "{key}"
                 );
             }
+            // Any budget from the floor up, Unlimited with it, and nothing above that (GW-I-852).
+            let budget = "agent_teams.token_budget";
+            for (version, value) in [(1, 1_000_000_000_u64), (2, 1_000_000_000_000_000)] {
+                let (status, body) = set(f, &cookie, budget, json!(value), version).await?;
+                assert_eq!((status, &body["value"]), (200, &json!(value)), "{body}");
+            }
+            let (status, body) =
+                set(f, &cookie, budget, json!(1_000_000_000_000_001_u64), 3).await?;
+            assert_eq!(
+                (status, detail(&body)),
+                (400, (json!("value"), json!("limit_out_of_range")))
+            );
             // Lowering the admission limits is never refused for the helper cap: the effective cap drops instead.
             let (status, body) = set(f, &cookie, "admission.per_user", json!(2), 1).await?;
             assert_eq!(status, 200, "{body}");
             Ok(())
         },
     )
+    .await
+}
+
+// TEST: GW-I-853
+/// A budget that only a newer version allows, as Unlimited is for the versions before it: the gateway starts, lowers it to its own
+/// most, and the page's list says what it was.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_853_a_budget_above_this_versions_most_is_lowered_to_it(pool: PgPool) -> TestResult {
+    let file =
+        "[sandbox]\nmax_live=8\n[admission]\nslots=6\nper_user=3\n[agent_teams]\nenabled=true";
+    support::run_restarting_with(pool, None, file, async |f| {
+        let (_, cookie) = f.admin().await?;
+        let key = "agent_teams.token_budget";
+        let most = limit(f, &cookie, key).await?["max"].clone();
+        sqlx::query("UPDATE settings SET value = 2000000000000000, last_set_by = 'admin' WHERE key = $1 AND user_id IS NULL")
+            .bind(key)
+            .execute(&f.pool)
+            .await?;
+        f.restart().await?;
+        let found = limit(f, &cookie, key).await?;
+        assert_eq!(
+            (&found["value"], &found["clamped_from"]),
+            (&most, &json!(2_000_000_000_000_000_u64)),
+            "{found}"
+        );
+        Ok(())
+    })
     .await
 }

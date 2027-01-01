@@ -877,3 +877,83 @@ describe("WEB-U-801 the notes on Limits", () => {
     }
   });
 });
+
+// WEB-U-951 (18.6.7): Tokens per team can be Unlimited: a tick beside the number, in words wherever it is shown. What it is
+// stored as, a very long number, is never on the page.
+describe("WEB-U-951 Tokens per team can be Unlimited", () => {
+  const UNLIMITED = 1_000_000_000_000_000;
+  const budget = () => screen.getByRole("row", { name: /Tokens per team/ });
+  const tick = () =>
+    within(dialog()).getByRole("checkbox", { name: "Unlimited" });
+  const number = () => within(dialog()).getByRole("spinbutton");
+
+  it("is ticked, saved and shown as Unlimited, and goes back to a number", async () => {
+    const fake = fakeLimits({ limits: TEAM_LIMITS });
+    show(fake.api);
+    await screen.findByRole("heading", { name: "Helpers" });
+    edit("Tokens per team");
+    expect(tick()).not.toBeChecked();
+    expect(within(dialog()).getByText("At least 10000.")).toBeVisible();
+    fireEvent.click(tick());
+    expect(number()).toBeDisabled();
+    expect(tick()).toHaveAccessibleDescription(
+      "Tokens no longer end a team. Its time, being idle and a person stopping it still do.",
+    );
+    expect(dialog()).toHaveTextContent(
+      "a team already running keeps its budget and time",
+    );
+    save();
+    expect(
+      await screen.findByText("Saved Tokens per team: Unlimited."),
+    ).toBeVisible();
+    expect(fake.writes.at(-1)).toMatchObject({ value: UNLIMITED });
+    expect(budget()).toHaveTextContent("Unlimited");
+    expect(document.body).not.toHaveTextContent(/000.000.000/);
+    // Opened again: ticked, with the default ready for whoever takes the tick away.
+    edit("Tokens per team");
+    expect(tick()).toBeChecked();
+    expect(number()).toHaveValue(2_000_000);
+    fireEvent.click(tick());
+    expect(number()).toBeEnabled();
+    enter("1000000000");
+    save();
+    await screen.findByText(/^Saved Tokens per team: 1(\D000){3} tokens\.$/);
+    expect(fake.writes.at(-1)).toMatchObject({ value: 1_000_000_000 });
+  });
+
+  it("still refuses a number under the floor, and offers no tick on another limit", async () => {
+    const fake = fakeLimits({ limits: TEAM_LIMITS });
+    show(fake.api);
+    await screen.findByRole("heading", { name: "Helpers" });
+    edit("Tokens per team");
+    enter("9999");
+    save();
+    expect(
+      await within(dialog()).findByText(
+        "Enter a whole number of at least 10000.",
+      ),
+    ).toBeVisible();
+    expect(fake.writes).toHaveLength(0);
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    edit("Time per team");
+    expect(within(dialog()).queryByRole("checkbox")).toBeNull();
+  });
+
+  it("has no tick where the gateway's most is a number", async () => {
+    show(
+      fakeLimits({
+        limits: TEAM_LIMITS.map((item) =>
+          item.key === "agent_teams.token_budget"
+            ? { ...item, max: 100_000_000 }
+            : item,
+        ),
+      }).api,
+    );
+    await screen.findByRole("heading", { name: "Helpers" });
+    edit("Tokens per team");
+    expect(within(dialog()).queryByRole("checkbox")).toBeNull();
+    expect(
+      within(dialog()).getByText("From 10000 to 100000000."),
+    ).toBeVisible();
+  });
+});

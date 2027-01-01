@@ -1133,7 +1133,7 @@ any task's, and the lead gets its `member_deleted` notice.
 | Key | Unit | Applies | Bounds (file default) |
 |---|---|---|---|
 | `agent_teams.max_members` | `helpers` | `next_member` | 1–8, and never above `admission.slots - 1` or `admission.per_user - 1` (3) |
-| `agent_teams.token_budget` | `tokens` | `next_team` | 10,000–100,000,000 (2,000,000) |
+| `agent_teams.token_budget` | `tokens` | `next_team` | 10,000–1,000,000,000,000,000 (2,000,000); the most is what the page's Unlimited is stored as (18.6.7; before, 100,000,000) |
 | `agent_teams.deadline_minutes` | `minutes` | `next_team` | 5–1,440 (120) |
 | `agent_teams.member_idle_minutes` | `minutes` | `next_check` | 1–1,440 (10) |
 | `agent_teams.member_stuck_minutes` | `minutes` | `next_check` | 1–1,440 (15) |
