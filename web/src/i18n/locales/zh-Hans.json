@@ -907,6 +907,8 @@
     "team.memberGone": "{name} 已经完成了。",
     "team.answerLater": "团队今天的消息已满。请稍后再试。",
     "team.helperOf": "{lead} 的助手 · {name}",
+    "team.ownCopy": "独立副本",
+    "team.onLeadFiles": "使用主任务的文件",
     "team.answerAlready": "这个问题已经有人回答了。",
     "team.answerStopped": "团队已停止，主任务不会收到这个回答。",
     "team.answerUnknown": "这个问题已不再等待回答。",

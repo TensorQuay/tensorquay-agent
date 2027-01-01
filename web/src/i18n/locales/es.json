@@ -907,6 +907,8 @@
     "team.memberGone": "{name} ya había terminado.",
     "team.answerLater": "Los mensajes del equipo están llenos para hoy. Inténtalo de nuevo más tarde.",
     "team.helperOf": "Asistente de {lead} · {name}",
+    "team.ownCopy": "Copia propia",
+    "team.onLeadFiles": "En los archivos del líder",
     "team.answerAlready": "Esta pregunta ya fue respondida.",
     "team.answerStopped": "El equipo se ha detenido, por lo que el líder no recibirá esta respuesta.",
     "team.answerUnknown": "Esta pregunta ya no está abierta.",

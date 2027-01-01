@@ -19781,6 +19781,18 @@
                           ],
                           "description": "The team view's word for the helper's state."
                         },
+                        "position": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "description": "Its one-based place in the slot queue, null when it has no slot position."
+                        },
+                        "reason": {
+                          "type": "string",
+                          "description": "While queued: slot, workspace, own_sandbox, desktop_sessions or own_limit; starting once it has its place. Treat an unknown reason as absent."
+                        },
                         "step": {
                           "type": "integer",
                           "minimum": 1
@@ -30873,6 +30885,14 @@
             "type": "string",
             "description": "A member's name (its own person only)."
           },
+          "workspace": {
+            "type": "string",
+            "enum": [
+              "own_copy",
+              "my_files"
+            ],
+            "description": "Whose files a helper works on (its own person only). Omitted when unknown."
+          },
           "helper_state": {
             "type": "string",
             "enum": [
@@ -31232,7 +31252,11 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Its place in the queue while queued."
+            "description": "Its one-based place in the slot queue, null when it has no slot position."
+          },
+          "reason": {
+            "type": "string",
+            "description": "While queued: slot, workspace, own_sandbox, desktop_sessions or own_limit; starting once it has its place. Treat an unknown reason as absent."
           },
           "tokens": {
             "type": "integer",

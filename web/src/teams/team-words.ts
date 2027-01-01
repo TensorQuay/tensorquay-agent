@@ -18,28 +18,52 @@ const STATES: Readonly<Record<HelperState, { key: MessageKey; tone: Tone }>> = {
   unknown: { key: "team.helperUnknown", tone: "muted" },
 };
 
+export function helperWorkspaceWords(
+  workspace: HelperView["workspace"],
+  t: Translate,
+) {
+  if (workspace === "own_copy") return t("team.ownCopy");
+  if (workspace === "my_files") return t("team.onLeadFiles");
+  return null;
+}
+
 /** A helper's state in words and its tone (UI-GUIDELINES §13b); never a blank, whatever the gateway sent. */
 export function helperStateWords(
-  helper: Pick<HelperView, "state" | "position" | "workspace">,
+  helper: Pick<HelperView, "state" | "position" | "reason" | "workspace">,
   t: Translate,
 ): { words: string; tone: Tone } {
-  const known = STATES[helper.state] ?? STATES.unknown;
-  // On the lead's files with no place in the slot queue, it waits its turn on them, not for a slot (WEB-U-393).
-  if (
-    helper.state === "queued" &&
-    helper.position === undefined &&
-    helper.workspace === "my_files"
-  )
-    return { words: t("run.teamTurnHelper"), tone: known.tone };
-  // `position` is its place in the slot queue counted from 1 (ADR-0034 S6): 1 is next, nothing ahead.
-  if (helper.state === "queued" && helper.position !== undefined)
+  const { key, tone } = STATES[helper.state] ?? STATES.unknown;
+  if (helper.state !== "queued") return { words: t(key), tone };
+  switch (helper.reason) {
+    case "desktop_sessions":
+      return { words: t("run.desktopSessions"), tone };
+    case "own_limit":
+      return { words: t("run.ownLimit"), tone };
+    case "own_sandbox":
+    // It has its place, and its first turn is on its way (WEB-U-924).
+    case "starting":
+      return { words: t("run.starting"), tone };
+    case "workspace":
+      return {
+        words: t(
+          helper.workspace === "my_files"
+            ? "run.teamTurnHelper"
+            : "run.workspace",
+        ),
+        tone,
+      };
+  }
+  // A missing or unfamiliar reason uses the older server's position and workspace (WEB-U-393).
+  if (helper.position !== undefined)
     return {
       words: t("team.helperQueuedPlace", {
         ahead: Math.max(helper.position - 1, 0),
       }),
-      tone: known.tone,
+      tone,
     };
-  return { words: t(known.key), tone: known.tone };
+  if (helper.reason !== "slot" && helper.workspace === "my_files")
+    return { words: t("run.teamTurnHelper"), tone };
+  return { words: t(key), tone };
 }
 
 const MINUTE_MS = 60_000;

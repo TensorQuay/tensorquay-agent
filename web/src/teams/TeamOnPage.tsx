@@ -18,7 +18,7 @@ import { endView, messageView, teamView } from "./binding";
 import { stopTeam } from "./requests";
 import { StopHelperDialog, StopTeamDialog } from "./StopDialogs";
 import type { HelperView } from "./team-view";
-import { budgetLine, endedLine } from "./team-words";
+import { budgetLine, endedLine, helperWorkspaceWords } from "./team-words";
 import { TeamEndNote } from "./TeamEndNote";
 import { type LineHelper, TeamMessageLine } from "./TeamMessageLine";
 import { TeamStrip } from "./TeamStrip";
@@ -189,26 +189,35 @@ export function StopTeam({
 }
 
 /**
- * A helper's place, under its bar (WEB-U-223): "Helper of {lead} · {name}", the lead linked. One line at every width:
- * the lead's title (often its whole first message) is cut with "…" and whole in its tooltip, while the words around it
+ * A helper's place, under its bar (WEB-U-223): "Helper of {lead} · {name}", the lead linked, and under it whose files
+ * the helper uses, when that is known (WEB-U-841). The first is one line at every width: the lead's title (often its
+ * whole first message) is cut with "…" and whole in its tooltip, while the words around it
  * and the helper's name stay (WEB-U-239).
  */
 export function HelperOf({ team }: { team: ConversationTeam }) {
   const t = useT();
   if (team.role !== "member" || !team.lead) return null;
+  const workspace = helperWorkspaceWords(team.workspace, t);
   const lead = team.lead.title ?? t("task.untitled");
   const [before, after] = t("team.helperOf", {
     lead: LEAD_MARK,
     name: team.name ?? "",
   }).split(LEAD_MARK);
   return (
-    <p className="helper-of type-small muted">
-      {before && <span className="helper-of-words">{before}</span>}
-      <Link href={`/c/${team.lead.id}`} className="helper-of-lead" title={lead}>
-        {lead}
-      </Link>
-      {after && <span className="helper-of-words">{after}</span>}
-    </p>
+    <>
+      <p className="helper-of type-small muted">
+        {before && <span className="helper-of-words">{before}</span>}
+        <Link
+          href={`/c/${team.lead.id}`}
+          className="helper-of-lead"
+          title={lead}
+        >
+          {lead}
+        </Link>
+        {after && <span className="helper-of-words">{after}</span>}
+      </p>
+      {workspace && <span className="type-small muted">{workspace}</span>}
+    </>
   );
 }
 /** Where the lead's link goes in the sentence, whatever the language's word order. */

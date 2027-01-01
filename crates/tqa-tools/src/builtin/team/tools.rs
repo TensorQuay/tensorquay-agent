@@ -275,7 +275,7 @@ impl Start {
                 answer["seq"]
             )
         });
-        if let Some(waits) = super::watched::waits(name, &answer) {
+        if let Some(waits) = super::watched::at_start(name, &answer) {
             text.push(' ');
             text.push_str(&waits);
         }
@@ -785,7 +785,7 @@ fn now_line(name: &str, now: &Value) -> Option<String> {
         }
         ("working", None) => format!("{name} is working: starting its next step."),
         ("waiting_lead", _) => format!("{name} is waiting for a message from you."),
-        ("queued", _) => format!("{name} is queued: it starts when a slot frees."),
+        ("queued", _) => super::watched::queued(name, now),
         ("stuck", _) => format!("{name} is stuck: its run can't go on."),
         ("done", _) => format!("{name} has finished."),
         ("stopped", _) => format!("{name} was stopped."),

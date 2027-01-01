@@ -492,6 +492,20 @@ impl SandboxManager {
         Ok(())
     }
 
+    /// The last published wait, without a database lookup (also used just before cancelling a queued helper).
+    pub(crate) fn published_position(
+        &self,
+        id: &ConversationId,
+    ) -> Result<Option<QueuePosition>, GatewayError> {
+        Ok(self
+            .admission
+            .published
+            .lock()
+            .map_err(|_| GatewayError::StoreUnavailable)?
+            .get(id)
+            .copied())
+    }
+
     /// The position of a waiting conversation, for a stream that opens now.
     ///
     /// # Errors
@@ -501,21 +515,16 @@ impl SandboxManager {
         id: &ConversationId,
     ) -> Result<Option<QueuePosition>, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
-        if let Some(position) = self
-            .admission
-            .published
-            .lock()
-            .map_err(|_| GatewayError::StoreUnavailable)?
-            .get(id)
-        {
-            return Ok(Some(*position));
+        if let Some(position) = self.published_position(id)? {
+            return Ok(Some(position));
         }
         let engines = self.enabled_engines();
         let per_user = self.services.settings.current().limits.per_user;
-        let waiting = self
+        let (waiting, desktops) = self
             .bounded(async {
                 let mut connection = self.services.pool.acquire().await?;
-                self.waiting(&mut connection, &engines, per_user).await
+                let waiting = self.waiting(&mut connection, &engines, per_user).await?;
+                Ok((waiting, count_live(&mut connection, None, true).await?))
             })
             .await?;
         let Some((ahead, entry)) = waiting
@@ -534,6 +543,10 @@ impl SandboxManager {
                 workspace_position()
             } else if entry.live >= i64::from(limits.per_user) {
                 own_limit_position(ahead)
+            } else if entry.desktop && desktops >= i64::from(limits.desktop_max_sessions) {
+                // As the pass says it, before the first one has (GW-I-758): behind the Desktop tasks only.
+                let before = waiting.iter().zip(0..ahead);
+                desktop_position(before.filter(|(entry, _)| entry.desktop).count())
             } else {
                 slot_position(ahead)
             },
@@ -843,10 +856,15 @@ fn own_limit_position(ahead: u32) -> Option<QueuePosition> {
 
 /// Waiting for a free Desktop under `desktop.max_sessions` (ADR-0039), each behind the desktop tasks before it.
 fn desktop_positions(waiting: &[Uuid]) -> impl Iterator<Item = (Uuid, QueuePosition)> + '_ {
-    waiting.iter().zip(0_u32..).filter_map(|(id, ahead)| {
-        let position = QueuePosition::new(ahead.min(tqa_types::MAX_QUEUE_AHEAD)).ok()?;
-        Some((*id, position.with_reason(QueueReason::DesktopSessions)))
-    })
+    let places = waiting.iter().enumerate();
+    places.filter_map(|(ahead, id)| Some((*id, desktop_position(ahead)?)))
+}
+
+fn desktop_position(ahead: usize) -> Option<QueuePosition> {
+    let ahead = u32::try_from(ahead).unwrap_or(u32::MAX);
+    QueuePosition::new(ahead.min(tqa_types::MAX_QUEUE_AHEAD))
+        .ok()
+        .map(|position| position.with_reason(QueueReason::DesktopSessions))
 }
 
 /// Waiting for the workspace: next as soon as its holder is gone.

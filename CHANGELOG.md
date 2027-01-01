@@ -7,6 +7,14 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ### Fixed
 
+- **A helper that waits says what it waits for, and a free Desktop no longer reads as a free slot (GW-U-340, GW-I-670 to GW-I-673,
+  GW-I-758, GW-I-759, TOOL-U-190, WEB-U-840, WEB-U-841, WEB-U-924;
+  [#344](https://github.com/TensorQuay/tensorquay-agent/issues/344),
+  [#346](https://github.com/TensorQuay/tensorquay-agent/pull/346) by @francis-pro-ai).** A team's helpers showed "Waiting for a
+  slot" whatever they waited for, so its person raised the limit for slots and nothing changed. Now the helper's page, **All
+  helpers** and the lead agent say it: a free Desktop, its turn on the lead's files, or one of your own tasks. A helper that has
+  its place says that it starts. You also see whose files each helper uses. If a helper is stopped at the helpers' share of the
+  team's budget before it starts, the lead is told what it was waiting for.
 - **A fetched page can't hide terminal commands in a link's address (TOOL-U-194, RUSTSEC-2026-0736).** The library that turns a web
   page into text (html2text, now 0.17.5) passed control characters in a link's address on. They went to the agent's model and the
   task's page, neither of which is a terminal. They are now percent-coded; ordinary addresses are listed as before.
