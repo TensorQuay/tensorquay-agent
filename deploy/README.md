@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.6.6 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.6.7 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -510,7 +510,7 @@ release made it":
 must have added no migration. Then leave out steps 3 and 4. A setting the earlier release doesn't know has to go first, or
 its gateway doesn't start:
 
-- **From 18.6.6 to 18.6.5 or 18.6.4, or from any of them to 18.6.3** there is none.
+- **From 18.6.7 to 18.6.6, 18.6.5 or 18.6.4, or from any of them to 18.6.3** there is none.
 - **From 18.6.3 or later to a release before 18.6.3** it is the section `[server]` in `gateway.toml`, if you named
   a proxy there. Take the whole section out before the earlier gateway starts; with it, that gateway's log says "server:
   unknown field". Without it, everyone who comes through the proxy shares one limit for sign-ins again.
@@ -1114,6 +1114,15 @@ Not removed: environments you built yourself (`tqa-env:…`), and two general im
 database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
+
+### 18.6.7: what a team's helper waits for, and watchers that an administrator's Stop ended
+No migration. If you come from a release before 18.6.6, read the notes below too.
+
+- **Most of it works at once.** Load the pages again that were open during the upgrade: until then they show the earlier words.
+- **A Python watcher's plain `print`, and what the agent is told when it starts a watcher,** come with a task's next environment.
+  A watcher that runs during the upgrade goes on in the environment it has.
+- **To go back to 18.6.6** you need no restore: see "Without restoring the database" under
+  [Upgrading to a new release](#upgrading-to-a-new-release).
 
 ### 18.6.6: a task in a microVM is not switched to a Desktop
 No migration, no new setting. If you come from a release before 18.6.5, read the notes below too.

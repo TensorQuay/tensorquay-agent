@@ -3,7 +3,21 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.6.7 (1 January 2027)
+
+A fix release for everyone on 18.6.6 who works with agent teams or with watchers. A team's helper says what it really waits for,
+to its person and to the lead agent. And a watcher that ended because an administrator stopped its environment, or because you
+changed the task's environment, is no longer gone in silence: the agent is told and starts it again. No database migration and no
+protocol change (revision 18, as in 18.6.6). The [upgrade notes](deploy/README.md) say what a task gets with its next environment.
+
+Known limits, beside those of 18.6.5 below:
+
+- It is the agent that starts a watcher again, not the server. If the model can't be reached at that moment, the watcher stays off
+  until the task goes on.
+- When an environment ends suddenly, what its watcher printed in the last moments can be lost: up to ten seconds, and longer while
+  the agent is at work on an answer.
+- After 60 reports in an hour the next ones are dropped until the hour has passed, and a crash in that time is told to nobody.
+- A saved key works only while the agent answers, so a watcher can't use one. The agent is told so when it starts a watcher.
 
 ### Fixed
 
