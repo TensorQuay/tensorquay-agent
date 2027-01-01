@@ -3321,7 +3321,7 @@
     "sandboxes.stopOwnTitle": "내 샌드박스를 중지할까요?",
     "sandboxes.stopBody": "작업의 파일과 기록은 유지됩니다. 다음 메시지에서 새 샌드박스가 시작되고, 소유자는 작업에서 안내를 봅니다.",
     "sandboxes.stopBodyWatching": "작업의 파일과 기록은 유지되고, 소유자는 작업에서 안내를 봅니다.",
-    "sandboxes.stopWatchers": "{count, plural, other {감시자 #개가 새 샌드박스에서 저절로 다시 시작됩니다.}}",
+    "sandboxes.stopWatchers": "{count, plural, other {에이전트가 알림을 받고 새 샌드박스에서 감시자 #개를 다시 시작합니다.}}",
     "sandboxes.stopKeptOn": "계속 실행 중입니다. 소유자가 계속 실행하도록 설정했습니다.",
     "sandboxes.stopKeptSignIn": "데스크톱 로그인도 함께 종료됩니다.",
     "sandboxes.stopConfirm": "샌드박스 중지",

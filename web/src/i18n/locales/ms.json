@@ -3317,7 +3317,7 @@
     "sandboxes.stopOwnTitle": "Hentikan kotak pasir anda?",
     "sandboxes.stopBody": "Tugas mengekalkan fail dan sejarahnya. Mesej seterusnya memulakan kotak pasir baharu, dan pemiliknya melihat nota dalam tugas.",
     "sandboxes.stopBodyWatching": "Tugas mengekalkan fail dan sejarahnya, dan pemiliknya melihat nota dalam tugas.",
-    "sandboxes.stopWatchers": "{count, plural, other {# pemerhatinya bermula semula dengan sendirinya dalam kotak pasir baharu.}}",
+    "sandboxes.stopWatchers": "{count, plural, other {Ejennya diberitahu, lalu memulakan semula # pemerhatinya dalam kotak pasir baharu.}}",
     "sandboxes.stopKeptOn": "Ia dikekalkan: pemiliknya memilih untuk membiarkannya berjalan.",
     "sandboxes.stopKeptSignIn": "Log masuk meja kerjanya berakhir bersamanya.",
     "sandboxes.stopConfirm": "Hentikan kotak pasir",

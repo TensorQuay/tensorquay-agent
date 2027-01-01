@@ -3312,7 +3312,7 @@
     "sandboxes.stopOwnTitle": "Arrêter votre bac à sable\u202f?",
     "sandboxes.stopBody": "La tâche garde ses fichiers et son historique. Son prochain message démarre un nouveau bac à sable, et son propriétaire voit une note dans la tâche.",
     "sandboxes.stopBodyWatching": "La tâche garde ses fichiers et son historique, et son propriétaire voit une note dans la tâche.",
-    "sandboxes.stopWatchers": "{count, plural, one {Son observateur redémarre de lui-même dans un nouveau bac à sable.} other {Ses # observateurs redémarrent d’eux-mêmes dans un nouveau bac à sable.}}",
+    "sandboxes.stopWatchers": "{count, plural, one {Son agent en est informé et relance son observateur dans un nouveau bac à sable.} other {Son agent en est informé et relance ses # observateurs dans un nouveau bac à sable.}}",
     "sandboxes.stopKeptOn": "Il est maintenu actif\u00a0: son propriétaire a choisi de le laisser en cours d’exécution.",
     "sandboxes.stopKeptSignIn": "La connexion à son bureau se termine avec lui.",
     "sandboxes.stopConfirm": "Arrêter le bac à sable",

@@ -582,8 +582,8 @@ describe("WEB-U-487 Stop now: the menu, the confirm and every result's words", (
 
   // WEB-U-935 (18.7.1): a Stop ended the watchers without a word. They come back, and the question says so first.
   it.each([
-    [1, "Its watcher starts again by itself in a new sandbox."],
-    [2, "Its 2 watchers start again by themselves in a new sandbox."],
+    [1, "Its agent is told, and starts its watcher again in a new sandbox."],
+    [2, "Its agent is told, and starts its 2 watchers again in a new sandbox."],
   ])("says that its %i watchers start again", async (watchers, said) => {
     const watching = { ...IDLE, watching: true, watchers, stops_at: null };
     show(fake([listing({ items: [WORKING, watching] })]));

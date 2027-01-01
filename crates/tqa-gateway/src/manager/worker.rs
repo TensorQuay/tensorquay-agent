@@ -19,7 +19,24 @@ const fn watchers_told(why: super::Teardown) -> Option<crate::watchers::SandboxE
         Teardown::HandOver | Teardown::Eviction | Teardown::RuntimeUpdate => Some(SandboxEnd::Lost),
         Teardown::Administrator => Some(SandboxEnd::Administrator),
         Teardown::EnvironmentSwitch => Some(SandboxEnd::Environment),
-        _ => None,
+        // No `_` here: a new kind of end compiles only once somebody has decided what its watchers' task is told.
+        Teardown::WorkspaceDeleted // its files are gone
+        | Teardown::TaskDeleted // nobody is left to tell
+        | Teardown::WorkspaceAccess // its person may no longer work there
+        | Teardown::PersonOff // its person is switched off
+        | Teardown::TeamStopped // it never had a turn, so no watcher
+        | Teardown::StartFailed // it never ran
+        | Teardown::Stray // no task's any more
+        | Teardown::Idle // a running watcher keeps it from being idle
+        | Teardown::Lifetime // told where the lifetime ends it
+        | Teardown::LifetimeBusy // the same
+        | Teardown::Lost // told as the loss is noticed
+        | Teardown::RepeatedLoss // told at each loss before
+        | Teardown::Reconcile // told at the gateway's start
+        | Teardown::Quota // told where the quota ends it
+        | Teardown::Unconfirmed // decided when its destroy was first asked
+        | Teardown::Retry // the same
+        | Teardown::Refused => None, // not told yet: its runtime is too old, or its engine is gone
     }
 }
 

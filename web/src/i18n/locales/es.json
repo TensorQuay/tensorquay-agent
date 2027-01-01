@@ -3312,7 +3312,7 @@
     "sandboxes.stopOwnTitle": "¿Detener tu sandbox?",
     "sandboxes.stopBody": "La tarea conserva sus archivos y su historial. Su próximo mensaje inicia un nuevo sandbox, y su propietario ve una nota en la tarea.",
     "sandboxes.stopBodyWatching": "La tarea conserva sus archivos y su historial, y su propietario ve una nota en la tarea.",
-    "sandboxes.stopWatchers": "{count, plural, one {Su observador se inicia de nuevo por sí solo en un nuevo sandbox.} other {Sus # observadores se inician de nuevo por sí solos en un nuevo sandbox.}}",
+    "sandboxes.stopWatchers": "{count, plural, one {Se avisa a su agente, que vuelve a iniciar su observador en un nuevo sandbox.} other {Se avisa a su agente, que vuelve a iniciar sus # observadores en un nuevo sandbox.}}",
     "sandboxes.stopKeptOn": "Se mantiene encendido: su propietario eligió mantenerlo en ejecución.",
     "sandboxes.stopKeptSignIn": "La sesión de inicio de su escritorio termina con él.",
     "sandboxes.stopConfirm": "Detener sandbox",

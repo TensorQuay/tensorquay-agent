@@ -3320,7 +3320,7 @@
     "sandboxes.stopOwnTitle": "Dừng hộp cát của bạn?",
     "sandboxes.stopBody": "Tác vụ giữ nguyên tệp và lịch sử. Tin nhắn tiếp theo sẽ khởi động hộp cát mới, và chủ sở hữu thấy một ghi chú trong tác vụ.",
     "sandboxes.stopBodyWatching": "Tác vụ giữ nguyên tệp và lịch sử, và chủ sở hữu thấy một ghi chú trong tác vụ.",
-    "sandboxes.stopWatchers": "{count, plural, other {# trình theo dõi của nó tự khởi động lại trong hộp cát mới.}}",
+    "sandboxes.stopWatchers": "{count, plural, other {Tác nhân của nó được báo và khởi động lại # trình theo dõi trong hộp cát mới.}}",
     "sandboxes.stopKeptOn": "Nó được giữ bật: chủ sở hữu đã chọn giữ nó chạy.",
     "sandboxes.stopKeptSignIn": "Phiên đăng nhập máy để bàn của nó sẽ kết thúc cùng với nó.",
     "sandboxes.stopConfirm": "Dừng hộp cát",
