@@ -50,13 +50,12 @@ pub(super) fn queued(name: &str, member: &Value) -> String {
 fn wait_words(member: &Value) -> Option<&'static str> {
     match member["reason"].as_str()? {
         "desktop_sessions" => Some("is queued: waiting for a free Desktop."),
-        // Another task of its person may hold a helper's own copy: then ending the lead's turn frees nothing.
+        // Another task of its person may hold a helper's own copy, and the lead's own watcher its files: no word here that
+        // ending the lead's turn is enough.
         "workspace" if member["workspace"] == "my_files" => {
             Some("is queued: waiting for its turn on your files.")
         }
-        "workspace" => Some(
-            "is queued: waiting for its turn on the files it works on. If those are yours, it starts once your turn ends.",
-        ),
+        "workspace" => Some("is queued: waiting for its turn on the files it works on."),
         "own_sandbox" => Some(
             "is starting: another idle environment of the same person closes first to make room.",
         ),

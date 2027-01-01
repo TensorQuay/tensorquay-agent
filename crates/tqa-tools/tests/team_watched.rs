@@ -147,7 +147,7 @@ async fn tool_u_190_the_lead_reads_each_known_wait() -> TestResult {
         ("slot", "editor is queued: waiting for a free slot."),
         (
             "workspace",
-            "editor is queued: waiting for its turn on the files it works on. If those are yours, it starts once your turn ends.",
+            "editor is queued: waiting for its turn on the files it works on.",
         ),
         (
             "own_limit",
