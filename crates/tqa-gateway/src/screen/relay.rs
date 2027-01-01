@@ -128,7 +128,7 @@ async fn refusal(state: &State, user: &User, id: &ConversationId) -> Option<(u16
 /// Whether the task's desktop is running: its runtime's link is up, or its sandbox is starting or live. The link alone
 /// can't say: it is down for a moment while the runtime redials (within seconds of a gateway restart), and a viewer that
 /// came first was told the desktop wasn't running, which the page doesn't retry by itself (WEB-E2E-073, GW-I-274).
-async fn running(state: &State, id: &ConversationId) -> Result<bool, GatewayError> {
+pub(crate) async fn running(state: &State, id: &ConversationId) -> Result<bool, GatewayError> {
     if state.links.connected(id) {
         return Ok(true);
     }

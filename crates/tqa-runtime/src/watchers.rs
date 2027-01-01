@@ -14,6 +14,9 @@ use tokio::{
 pub(crate) const MAX_WATCHERS: usize = 3;
 /// The least time between two wakes of one watcher: what it prints meanwhile goes together in the next.
 pub(crate) const WAKE_GAP: Duration = Duration::from_secs(10);
+/// How long a wake waits after the first line that waits for it: a report of several lines comes in several pieces, a moment
+/// apart, from a program whose every line leaves by itself (RT-I-156).
+const SETTLE: Duration = Duration::from_millis(300);
 /// The most lines in one wake; the rest are counted, never sent.
 pub(crate) const WAKE_LINES: usize = 20;
 /// The most bytes of lines in one wake.
@@ -524,10 +527,13 @@ impl Lines {
     }
 }
 
-/// One watcher's wakes: the first line at once, then one wake a gap, each within [`WAKE_LINES`] and [`WAKE_BYTES`].
+/// One watcher's wakes: each [`SETTLE`] after the first line that waits, one a gap at most, within [`WAKE_LINES`] and
+/// [`WAKE_BYTES`].
 struct Pacer {
     gap: Duration,
     last: Option<Instant>,
+    /// When the first line that waits came; later ones don't put the wake off.
+    since: Option<Instant>,
     waiting: Vec<String>,
     bytes: usize,
     left_out: u32,
@@ -538,6 +544,7 @@ impl Pacer {
         Self {
             gap,
             last: None,
+            since: None,
             waiting: Vec::new(),
             bytes: 0,
             left_out: 0,
@@ -545,6 +552,7 @@ impl Pacer {
     }
 
     fn push(&mut self, line: String) {
+        self.since.get_or_insert_with(Instant::now);
         if self.waiting.len() < WAKE_LINES && self.bytes + line.len() <= WAKE_BYTES {
             self.bytes += line.len();
             self.waiting.push(line);
@@ -555,20 +563,20 @@ impl Pacer {
 
     /// When the next wake is due, if anything waits.
     fn due_at(&self) -> Option<Instant> {
-        if self.waiting.is_empty() && self.left_out == 0 {
-            return None;
-        }
-        Some(self.last.map_or_else(Instant::now, |last| last + self.gap))
+        let settled = self.since? + SETTLE;
+        Some(
+            self.last
+                .map_or(settled, |last| settled.max(last + self.gap)),
+        )
     }
 
-    /// The wake due at `now`, or anything waiting when `all`: due once a gap passed since the last, the first at once.
+    /// The wake due at `now`, or anything waiting when `all`.
     fn take(&mut self, now: Instant, all: bool) -> Option<(Vec<String>, u32)> {
-        if self.waiting.is_empty() && self.left_out == 0 {
+        let due = self.due_at()?;
+        if !all && now < due {
             return None;
         }
-        if !all && self.last.is_some_and(|last| now < last + self.gap) {
-            return None;
-        }
+        self.since = None;
         self.last = Some(now);
         self.bytes = 0;
         Some((

@@ -3,10 +3,42 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.6.7 (1 January 2027)
+
+A fix release for everyone on 18.6.6 who works with agent teams or with watchers. A team's helper says what it really
+waits for, to its person and to the lead agent, and the tokens of a team can be Unlimited, the one new choice here.
+And a watcher that ended because an administrator stopped its environment, or because you changed the task's
+environment, is no longer gone in silence: the agent is told and starts it again. No database migration and no
+protocol change (revision 18, as in 18.6.6). The [upgrade notes](deploy/README.md) say what a task gets with its next
+environment.
+
+Known limits, beside those of 18.6.5 below:
+
+- It is the agent that starts a watcher again, not the server. If the model can't be reached at that moment, the watcher stays off
+  until the task goes on.
+- When an environment ends suddenly, what its watcher printed in the last moments can be lost: up to ten seconds, and longer while
+  the agent is at work on an answer.
+- After 60 reports in an hour the next ones are dropped until the hour has passed, and a crash in that time is told to nobody.
+- A saved key works only while the agent answers, so a watcher can't use one. The agent is told so when it starts a watcher.
+
+### Added
+
+- **Tokens per team can be Unlimited (GW-I-852, WEB-U-951, WEB-U-952).** A lead task and its helpers stop once they have used this
+  budget, and a long piece of work could use it up before its helpers had begun. Under **Settings** › **Limits**, **Tokens per
+  team** now takes any number from 10,000 up, or **Unlimited**; the default stays 2,000,000. A change applies to the next team a
+  lead starts. The team's time, being idle and a person stopping it still end it. A version that doesn't know Unlimited,
+  such as 18.6.6, lowers it to 100,000,000 tokens when it starts.
 
 ### Fixed
 
+- **A helper that waits says what it waits for, and a free Desktop no longer reads as a free slot (GW-U-340, GW-I-670 to GW-I-673,
+  GW-I-758, GW-I-759, TOOL-U-190, WEB-U-840, WEB-U-841, WEB-U-924;
+  [#344](https://github.com/TensorQuay/tensorquay-agent/issues/344),
+  [#346](https://github.com/TensorQuay/tensorquay-agent/pull/346) by @francis-pro-ai).** A team's helpers showed "Waiting for a
+  slot" whatever they waited for, so its person raised the limit for slots and nothing changed. Now the helper's page, **All
+  helpers** and the lead agent say it: a free Desktop, its turn on the lead's files, or one of your own tasks. A helper that has
+  its place says that it starts. You also see whose files each helper uses. If a helper is stopped at the helpers' share of the
+  team's budget before it starts, the lead is told what it was waiting for.
 - **A fetched page can't hide terminal commands in a link's address (TOOL-U-194, RUSTSEC-2026-0736).** The library that turns a web
   page into text (html2text, now 0.17.5) passed control characters in a link's address on. They went to the agent's model and the
   task's page, neither of which is a terminal. They are now percent-coded; ordinary addresses are listed as before.
@@ -14,7 +46,22 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
   on the Desktop could cut the agent off that way from what windows say about their buttons and text, until the environment
   started anew, or make the agent's process use far too much memory. Such a message is now ignored, and the agent goes on reading.
   Only tasks with a Desktop are concerned, and only programs in the task's own environment could do it. Published on
-  29 December 2026; `zbus` is 6.10.0 now.
+  29 December 2026.
+- **The library behind that reading is up to date (RUSTSEC-2026-0752).** `zbus` is 6.12.0 now.
+- **A watcher that an administrator's Stop or a changed environment ended is started again by the agent
+  (GW-I-830 to GW-I-835).** Before, such an end stopped the task's watchers and nobody was told. The same goes for the rare case that an environment ends as
+  its workspace is over its quota. Now the task wakes once, hears which
+  watchers ended and why, and its agent starts them again in a new environment. An end by a person's hand is told even when the
+  hour's wakes are used up, and an end that uses up the last of them says both. The question before an administrator's Stop says how
+  many watchers run.
+- **A watcher written in Python wakes its task at once (TOOL-U-198).** Its plain `print` was held back until 8 KiB were full, so the
+  watcher ran and the task heard nothing. For other programs that hold their output back, the agent is told what to do when it
+  starts a watcher, and that a saved key doesn't work in one.
+- **A watcher's report of several lines arrives whole (RT-I-156).** The task could be woken with the first line alone and get the
+  rest ten seconds later. A wake now waits 0.3 seconds for the lines that belong to it.
+- **A second tab no longer says "Done" while your message waits (WEB-U-878, WEB-U-954).** A page opened while the task's environment
+  started again could say so until the task's long history was there: for a moment, and for some seconds on a slow computer. Now it
+  says "Starting…", as the page that sent the message does. Nothing was ever lost.
 
 ## 18.6.6 (30 December 2026)
 

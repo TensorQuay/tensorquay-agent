@@ -22,6 +22,7 @@ export function teamView(team: Team): TeamView {
       name: helper.name,
       state: helper.state,
       position: helper.position ?? undefined,
+      reason: helper.reason,
       workspace: helper.workspace,
       lastMessage: helper.last_message
         ? {

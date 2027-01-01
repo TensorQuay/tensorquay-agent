@@ -55,6 +55,7 @@ function row(
     stops_at: "2026-11-17T01:30:00Z",
     kept_on: false,
     watching: false,
+    watchers: 0,
     size: { cpu_millicores: 2000, memory_bytes: 4 * GIB, pids: 512 },
     usage: { cpu_millicores: 200, memory_bytes: 0.4 * GIB, pids: 7 },
     can_stop: true,
@@ -577,6 +578,23 @@ describe("WEB-U-487 Stop now: the menu, the confirm and every result's words", (
     expect(screen.queryByRole("dialog")).toBeNull();
     // The list is read again; the stopped row is gone.
     expect(api.sandboxes).toHaveBeenCalledTimes(2);
+  });
+
+  // WEB-U-935 (18.6.7): a Stop ended the watchers without a word. They come back, and the question says so first.
+  it.each([
+    [1, "Its agent is told, and starts its watcher again in a new sandbox."],
+    [2, "Its agent is told, and starts its 2 watchers again in a new sandbox."],
+  ])("says that its %i watchers start again", async (watchers, said) => {
+    const watching = { ...IDLE, watching: true, watchers, stops_at: null };
+    show(fake([listing({ items: [WORKING, watching] })]));
+    fireEvent.click(await openStop("ben@example.org", 1));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Stop ben@example.org's sandbox?",
+    });
+    expect(dialog).toHaveTextContent(
+      `The task keeps its files and history, and its owner sees a note in the task. ${said}`,
+    );
+    expect(dialog).not.toHaveTextContent("Its next message");
   });
 
   it("warns on a kept-on Desktop, your own named as yours", async () => {

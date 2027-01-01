@@ -11,7 +11,12 @@ import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
 
 import type { HelperView } from "./team-view";
-import { helperDoing, helperShare, helperStateWords } from "./team-words";
+import {
+  helperDoing,
+  helperShare,
+  helperStateWords,
+  helperWorkspaceWords,
+} from "./team-words";
 import "./catalogue";
 
 /**
@@ -47,6 +52,7 @@ export function AllHelpers({
       <ul className="helpers-list">
         {helpers.map((helper) => {
           const state = helperStateWords(helper, t);
+          const workspace = helperWorkspaceWords(helper.workspace, t);
           const doing = now === undefined ? null : helperDoing(helper, now, t);
           const share = helperShare(helper, spent);
           const last = helper.lastMessage;
@@ -58,6 +64,7 @@ export function AllHelpers({
             <li key={helper.conversation} className="helpers-row">
               <div className="helpers-row-text">
                 <p className="type-body-strong">{helper.name}</p>
+                {workspace && <p className="type-small muted">{workspace}</p>}
                 <p className="type-small" data-tone={state.tone}>
                   {state.words}
                 </p>

@@ -36,6 +36,9 @@ pub enum TeamPlace {
         /// The helper's name (its own person only).
         #[serde(skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        /// Whose files the helper works on (its own person only).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        workspace: Option<String>,
         /// The helper's state (its own person only).
         #[serde(skip_serializing_if = "Option::is_none")]
         helper_state: Option<&'static str>,
@@ -109,6 +112,7 @@ impl TeamPlace {
                     title: None,
                 },
                 name: None,
+                workspace: None,
                 helper_state: None,
                 can_stop: None,
                 round,
@@ -154,6 +158,42 @@ pub(crate) fn attention(team_running: bool, stuck: u32, failed: u32) -> Attentio
         Attention {
             stuck: 0,
             failed: 0,
+        }
+    }
+}
+
+/// The reason and the slot number must come from the same admission observation.
+#[derive(Default, Serialize)]
+pub(super) struct Wait {
+    position: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<WaitReason>,
+}
+
+/// Why a queued helper has no turn yet.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum WaitReason {
+    /// It has its place and its sandbox starts: it left the line, and its first turn hasn't begun (GW-I-759).
+    Starting,
+    /// What it waits for in the line.
+    #[serde(untagged)]
+    Line(tqa_types::QueueReason),
+}
+
+impl Wait {
+    /// A helper that has its place and no turn yet.
+    pub(super) const STARTING: Self = Self {
+        position: None,
+        reason: Some(WaitReason::Starting),
+    };
+}
+
+impl From<tqa_types::QueuePosition> for Wait {
+    fn from(position: tqa_types::QueuePosition) -> Self {
+        Self {
+            position: slot_place(position),
+            reason: position.reason().map(WaitReason::Line),
         }
     }
 }

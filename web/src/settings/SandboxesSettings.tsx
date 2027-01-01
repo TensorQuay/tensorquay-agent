@@ -295,7 +295,10 @@ function Sandboxes({
           onConfirm={() => stop.mutate(stopping)}
           onClose={() => setStopping(null)}
         >
-          {t("sandboxes.stopBody")}
+          {/* Its watchers start the new sandbox themselves, with no message of its owner's (WEB-U-935). */}
+          {stopping.watchers > 0
+            ? `${t("sandboxes.stopBodyWatching")} ${t("sandboxes.stopWatchers", { count: stopping.watchers })}`
+            : t("sandboxes.stopBody")}
           {stopping.kept_on ? ` ${t("sandboxes.stopKeptOn")}` : ""}
           {stopping.kept_on && stopping.environment.desktop
             ? ` ${t("sandboxes.stopKeptSignIn")}`

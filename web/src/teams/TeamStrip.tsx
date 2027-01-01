@@ -28,6 +28,8 @@ export function TeamStrip({
 }) {
   const t = useT();
   const budget = budgetLine(team, now, t);
+  // The phone's line has no room for the time left.
+  const used = budgetLine({ ...team, deadlineAt: null }, now, t).short;
   // An ended team says how it ended, with no time left to count and no meter (a UX review before 17.0).
   const ended = endedLine(team, t);
   // From round 2 on the strip names the round (ADR-0034's rounds amendment A5); the first says nothing of rounds.
@@ -83,16 +85,18 @@ export function TeamStrip({
         ) : (
           <span className="helpers-budget muted" title={budget.exact}>
             <span>{budget.short}</span>
-            <span
-              className="helpers-meter"
-              role="meter"
-              aria-label={t("team.budgetMeter")}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={budget.percent}
-            >
-              <span style={{ inlineSize: `${budget.percent}%` }} />
-            </span>
+            {budget.percent !== null && (
+              <span
+                className="helpers-meter"
+                role="meter"
+                aria-label={t("team.budgetMeter")}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={budget.percent}
+              >
+                <span style={{ inlineSize: `${budget.percent}%` }} />
+              </span>
+            )}
           </span>
         )}
         {/* §13b: the strip's "All helpers" opens the sheet whatever the count; "+N" is a second way in. */}
@@ -109,8 +113,7 @@ export function TeamStrip({
           {round && `${round} · `}
           {t("team.narrow", {
             count: team.helpers.length,
-            budget:
-              ended?.short ?? t("team.budgetUsed", { percent: budget.percent }),
+            budget: ended?.short ?? used,
           })}
         </span>
         <span aria-hidden="true"> ▸</span>

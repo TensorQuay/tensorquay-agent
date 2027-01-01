@@ -218,6 +218,17 @@ async fn gw_i_605_a_start_of_the_gateway_leaves_a_watchers_sandbox(pool: PgPool)
     .await
 }
 
+/// The administrators' list's one row.
+async fn listed(
+    f: &Fixture,
+    cookie: &str,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let path = "/api/v1/admin/sandboxes";
+    let (status, body) = support::call(f, Method::GET, path, cookie, (None, None)).await?;
+    assert_eq!(status, 200, "{body}");
+    Ok(body["items"][0].clone())
+}
+
 // TEST: GW-I-605
 /// The administrators' page says of such a sandbox that a watcher runs and names no time at which it stops; an
 /// administrator can still stop it.
@@ -228,27 +239,44 @@ async fn gw_i_605_the_sandboxes_page_names_no_end_for_it(pool: PgPool) -> TestRe
         let (user, cookie) = f.admin().await?;
         let task = f.conversation(user.id).await?;
         let mut runtime = f.runtime(&task).await?;
-        let listing = async || -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-            let (status, body) = support::call(
-                f,
-                Method::GET,
-                "/api/v1/admin/sandboxes",
-                &cookie,
-                (None, None),
-            )
-            .await?;
-            assert_eq!(status, 200, "{body}");
-            Ok(body["items"][0].clone())
-        };
-        let before = listing().await?;
+        let before = listed(f, &cookie).await?;
         assert_eq!(before["watching"], false, "{before}");
         assert!(before["stops_at"].is_string(), "{before}");
         runtime.send(&started(1, "w1")?).await?;
         f.until_sequence(&task.id, 1).await?;
-        let row = listing().await?;
+        let row = listed(f, &cookie).await?;
         assert_eq!(row["watching"], true, "{row}");
+        assert_eq!(row["watchers"], 1, "{row}");
         assert!(row["stops_at"].is_null(), "{row}");
         assert_eq!(row["can_stop"], true, "{row}");
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-857
+/// Where watchers wake no task, nobody is told of a Stop and nothing starts them again: the list names none for the
+/// question before it, which would promise both, and still says that the sandbox watches.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_857_with_wakes_off_the_list_promises_no_new_start(pool: PgPool) -> TestResult {
+    let config = format!("{CONFIG}\n[tasks]\nwatcher_wakes_per_hour=0");
+    support::run_configured(pool, None, &config, async |f| {
+        let (user, cookie) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1")?).await?;
+        f.until_sequence(&task.id, 1).await?;
+        let row = listed(f, &cookie).await?;
+        assert_eq!(row["watching"], true, "{row}");
+        assert!(row["stops_at"].is_null(), "{row}");
+        assert_eq!(row["watchers"], 0, "{row}");
+        let stop = format!("/api/v1/admin/sandboxes/{}/stop", task.id);
+        let body = (Some(serde_json::json!({})), Some("stop"));
+        let (status, answer) = support::call(f, Method::POST, &stop, &cookie, body).await?;
+        assert!((200..300).contains(&status), "{status} {answer}");
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(told(f, &task.id).await?, 0, "nobody is told");
         Ok(())
     })
     .await

@@ -68,8 +68,11 @@ environment: no title, no message, no file, and no row links to a task.
 
 **Stop now**, in a row's ⋯ menu, asks once ("Stop ben@example.org's sandbox?") and then stops an idle sandbox: the task
 keeps its files and history, its next message starts a new sandbox, and its owner sees "An administrator stopped this
-task's sandbox. It starts again when you send a message." in the task. A kept-on sandbox can be stopped, and the
-question says so; a Desktop keeping a sign-in loses it, and the question says that too. A working or starting sandbox,
+task's sandbox. It starts again with the next message." in the task. If watchers ran in it, the question says how many: the
+task is told, and its agent starts them again in a new sandbox, so such a Stop doesn't free the place for long. Where
+`watcher_wakes_per_hour` is 0, the task isn't told, nothing starts them again, and the question doesn't name them. To end
+them for good, the task's person chooses **Stop watchers** in the task, or you disable their account under
+**Settings** › **People**. A kept-on sandbox can be stopped, and the question says so; a Desktop keeping a sign-in loses it, and the question says that too. A working or starting sandbox,
 one a message is waiting for, and a desktop someone has taken over are never stopped: the menu item says why, and the
 gateway refuses the same way ("…'s sandbox is working now; it can't be stopped until the run ends."). When a sandbox
 changes between the page's read and your answer, the question says why and offers only **Close**, and the page reads

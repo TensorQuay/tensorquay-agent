@@ -903,3 +903,41 @@ async fn gw_i_641_the_runtime_s_word_after_the_task_was_told_tells_nothing_again
     })
     .await
 }
+
+// TEST: GW-I-835
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_835_a_crash_at_the_hour_s_limit_says_the_end_and_the_limit(
+    pool: PgPool,
+) -> TestResult {
+    let config = format!("{LIFETIME_CONFIG}\n[tasks]\nwatcher_wakes_per_hour=1");
+    support::run_configured(pool, None, &config, async |f| {
+        let (user, _) = f.admin().await?;
+        let task = f.conversation(user.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        runtime.send(&started(1, "w1", "tail -f chat.log")?).await?;
+        let woke = Event::WatcherWoke {
+            watcher: "w1".into(),
+            lines: vec!["news".into()],
+            left_out: 0,
+            exit: None,
+        };
+        runtime.send_live(&now_at(2, woke)?).await?;
+        let (_, origin) = next_turn(&mut runtime).await?;
+        assert_eq!(origin, Some(from("w1")), "the hour's one wake");
+        lose(f, runtime).await?;
+        let (text, _) = first_end_turn(f, &task.id).await?;
+        let limit = text.find("woke this task 1 times in the last hour");
+        assert!(
+            text.starts_with("Your watcher w1 ended: its sandbox stopped unexpectedly")
+                && text.contains("tail -f chat.log"),
+            "the end isn't said first: {text}"
+        );
+        assert!(limit.is_some(), "the limit isn't said: {text}");
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(end_turns(f, &task.id).await?.len(), 1, "one turn for both");
+        Ok(())
+    })
+    .await
+}

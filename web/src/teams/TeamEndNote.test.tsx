@@ -142,7 +142,7 @@ describe("WEB-U-394 a budget end and the budget notices say what happens next", 
       name: "The team ran out of budget before it finished.",
     });
     expect(card).toHaveTextContent(
-      "Send a message to carry on with what it handed back, or raise Tokens per team.",
+      "Send a message to carry on with what it handed back, or raise Tokens per team, up to Unlimited.",
     );
   });
 

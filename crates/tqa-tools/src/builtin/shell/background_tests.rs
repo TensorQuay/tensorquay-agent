@@ -34,10 +34,13 @@ async fn tool_u_166_a_watcher_gets_the_shell_s_environment_without_host_keys() -
     assert_eq!(plain.get("PATH"), std::env::var("PATH").ok().as_ref());
     for name in plain.keys() {
         assert!(
-            ["PATH", "LANG", "TERM", "TZ", "HOME"].contains(&name.as_str()),
+            ["PATH", "LANG", "TERM", "TZ", "HOME", "PYTHONUNBUFFERED"].contains(&name.as_str()),
             "{name} is the runtime's, not a watcher's"
         );
     }
+    // TEST: TOOL-U-198
+    // Python holds a pipe's output back until 8 KiB are full: a watcher's plain print never woke its task.
+    assert_eq!(plain.get("PYTHONUNBUFFERED").map(String::as_str), Some("1"));
     let proxy = crate::ProxyEndpoint::new("http://proxy.example:3128")?;
     let full = seen(&BackgroundEnvironment {
         home: "/workspace/.tqa/home".into(),

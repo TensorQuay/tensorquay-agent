@@ -7,6 +7,39 @@ use std::{
 };
 use tqa_types::ConversationId;
 
+/// What the task of a sandbox ended for `why` is told if watchers ran in it, so that its agent starts them again: an end
+/// after which the task can go on. Not its person's own Stop, a delete, or a person who may no longer work there; the
+/// lifetime, a loss, the quota and a start without the sandbox are told where they are found.
+const fn watchers_told(why: super::Teardown) -> Option<crate::watchers::SandboxEnd> {
+    use super::Teardown;
+    use crate::watchers::SandboxEnd;
+    match why {
+        // A watcher whose start was still on its way as the sandbox was marked ends with it (GW-I-606). So does one
+        // whose task's tools changed (GW-I-482).
+        Teardown::HandOver | Teardown::Eviction | Teardown::RuntimeUpdate => Some(SandboxEnd::Lost),
+        Teardown::Administrator => Some(SandboxEnd::Administrator),
+        Teardown::EnvironmentSwitch => Some(SandboxEnd::Environment),
+        // No `_` here: a new kind of end compiles only once somebody has decided what its watchers' task is told.
+        Teardown::WorkspaceDeleted // its files are gone
+        | Teardown::TaskDeleted // nobody is left to tell
+        | Teardown::WorkspaceAccess // its person may no longer work there
+        | Teardown::PersonOff // its person is switched off
+        | Teardown::TeamStopped // it never had a turn, so no watcher
+        | Teardown::StartFailed // it never ran
+        | Teardown::Stray // no task's any more
+        | Teardown::Idle // a running watcher keeps it from being idle
+        | Teardown::Lifetime // told where the lifetime ends it
+        | Teardown::LifetimeBusy // the same
+        | Teardown::Lost // told as the loss is noticed
+        | Teardown::RepeatedLoss // told at each loss before
+        | Teardown::Reconcile // told at the gateway's start
+        | Teardown::Quota // told where the quota ends it
+        | Teardown::Unconfirmed // decided when its destroy was first asked
+        | Teardown::Retry // the same
+        | Teardown::Refused => None, // not told yet: its runtime is too old, or its engine is gone
+    }
+}
+
 impl SandboxManager {
     pub(crate) fn schedule(self: &Arc<Self>, id: &ConversationId) -> Result<(), GatewayError> {
         let slot = self.slot(id)?;
@@ -459,17 +492,9 @@ impl SandboxManager {
             self.end_refused(id, slot, why).await?;
             return Ok(true);
         }
-        // A watcher whose start was still on its way as the sandbox was marked ends with it: its task is woken to start it
-        // again, as after any end that isn't its person's (GW-I-606). So is the task whose tools changed under one
-        // (GW-I-482).
-        let watched = if matches!(
-            why,
-            super::Teardown::HandOver | super::Teardown::Eviction | super::Teardown::RuntimeUpdate
-        ) {
-            self.watched(id, Some(sandbox), crate::watchers::SandboxEnd::Lost)
-                .await
-        } else {
-            None
+        let watched = match watchers_told(why) {
+            Some(end) => self.watched(id, Some(sandbox), end).await,
+            None => None,
         };
         let retired = self.retire(id, slot, why).await;
         self.tell_watched(watched);

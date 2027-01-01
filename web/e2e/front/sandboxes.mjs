@@ -39,6 +39,7 @@ const seed = [
     stop_refusal: "working",
     screen_held: false,
     watching: false,
+    watchers: 0,
     backend: "docker",
   },
   {
@@ -59,6 +60,7 @@ const seed = [
     stop_refusal: "starting",
     screen_held: false,
     watching: false,
+    watchers: 0,
     backend: "docker",
   },
   {
@@ -79,6 +81,7 @@ const seed = [
     stop_refusal: null,
     screen_held: false,
     watching: true,
+    watchers: 1,
     backend: "docker",
   },
   {
@@ -100,6 +103,7 @@ const seed = [
     stop_refusal: null,
     screen_held: false,
     watching: false,
+    watchers: 0,
     backend: "docker",
   },
 ];
@@ -260,6 +264,7 @@ export async function sandboxesRoute(url, method, key, request, answer) {
     stop_refusal: "stopping",
     screen_held: false,
     watching: false,
+    watchers: 0,
     backend: "docker",
     stops_at: null,
   });

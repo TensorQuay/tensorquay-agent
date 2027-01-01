@@ -3,6 +3,7 @@ import { formatNumber } from "../i18n/message";
 import type { MessageKey, Translate } from "../i18n/translate";
 
 import type { HelperState, HelperView, TeamView } from "./team-view";
+import { isUnlimited } from "./unlimited";
 import "./catalogue";
 
 export type { Tone } from "../conversations/lead-count";
@@ -18,28 +19,52 @@ const STATES: Readonly<Record<HelperState, { key: MessageKey; tone: Tone }>> = {
   unknown: { key: "team.helperUnknown", tone: "muted" },
 };
 
+export function helperWorkspaceWords(
+  workspace: HelperView["workspace"],
+  t: Translate,
+) {
+  if (workspace === "own_copy") return t("team.ownCopy");
+  if (workspace === "my_files") return t("team.onLeadFiles");
+  return null;
+}
+
 /** A helper's state in words and its tone (UI-GUIDELINES §13b); never a blank, whatever the gateway sent. */
 export function helperStateWords(
-  helper: Pick<HelperView, "state" | "position" | "workspace">,
+  helper: Pick<HelperView, "state" | "position" | "reason" | "workspace">,
   t: Translate,
 ): { words: string; tone: Tone } {
-  const known = STATES[helper.state] ?? STATES.unknown;
-  // On the lead's files with no place in the slot queue, it waits its turn on them, not for a slot (WEB-U-393).
-  if (
-    helper.state === "queued" &&
-    helper.position === undefined &&
-    helper.workspace === "my_files"
-  )
-    return { words: t("run.teamTurnHelper"), tone: known.tone };
-  // `position` is its place in the slot queue counted from 1 (ADR-0034 S6): 1 is next, nothing ahead.
-  if (helper.state === "queued" && helper.position !== undefined)
+  const { key, tone } = STATES[helper.state] ?? STATES.unknown;
+  if (helper.state !== "queued") return { words: t(key), tone };
+  switch (helper.reason) {
+    case "desktop_sessions":
+      return { words: t("run.desktopSessions"), tone };
+    case "own_limit":
+      return { words: t("run.ownLimit"), tone };
+    case "own_sandbox":
+    // It has its place, and its first turn is on its way (WEB-U-924).
+    case "starting":
+      return { words: t("run.starting"), tone };
+    case "workspace":
+      return {
+        words: t(
+          helper.workspace === "my_files"
+            ? "run.teamTurnHelper"
+            : "run.workspace",
+        ),
+        tone,
+      };
+  }
+  // A missing or unfamiliar reason uses the older server's position and workspace (WEB-U-393).
+  if (helper.position !== undefined)
     return {
       words: t("team.helperQueuedPlace", {
         ahead: Math.max(helper.position - 1, 0),
       }),
-      tone: known.tone,
+      tone,
     };
-  return { words: t(known.key), tone: known.tone };
+  if (helper.reason !== "slot" && helper.workspace === "my_files")
+    return { words: t("run.teamTurnHelper"), tone };
+  return { words: t(key), tone };
 }
 
 const MINUTE_MS = 60_000;
@@ -95,12 +120,6 @@ export function helperShare(
 }
 
 /**
- * The team's budget and time in one quiet line, and the exact figures for its tooltip and the All helpers sheet (§13b):
- * the share used to one decimal and the time the team ends, never tokens ("the word 'tokens' never appears"). Both
- * round down, so "100%" shows only once the budget is spent. The line's share stops at 100 %; the exact one may pass
- * it by the calls in flight (ADR-0034's S6 contract), which is true.
- */
-/**
  * How a team that no longer runs ended, in the strip's place for the budget and the time left (a UX review
  * before 17.0): an ended team has no time left to count, so it says how it ended and what share of the budget it used.
  * Null while it runs.
@@ -111,34 +130,55 @@ export function endedLine(
 ): { short: string; exact: string } | null {
   if (team.state === "running") return null;
   const { tokens, spent } = team.budget;
+  const unlimited = isUnlimited(tokens);
   const share = tokens > 0 ? (spent / tokens) * 100 : 100;
-  const exact = t("team.budgetExact", {
-    percent: formatNumber(Math.floor(share * 10) / 10, t.locale),
-  });
+  const exact = unlimited
+    ? t("team.tokensUsed", { count: spent })
+    : t("team.budgetExact", {
+        percent: formatNumber(Math.floor(share * 10) / 10, t.locale),
+      });
   if (team.state === "stopping")
     return { short: t("team.stripStopping"), exact };
   const short =
     team.stopReason === "budget"
       ? t("team.stripEndedBudget")
-      : t("team.stripEnded", {
-          reason: team.stopReason ?? "stopped",
-          percent: Math.min(100, Math.floor(share)),
-        });
+      : unlimited
+        ? t("team.stripEndedTokens", {
+            reason: team.stopReason ?? "stopped",
+            count: spent,
+          })
+        : t("team.stripEnded", {
+            reason: team.stopReason ?? "stopped",
+            percent: Math.min(100, Math.floor(share)),
+          });
   return { short, exact };
 }
 
+/**
+ * The team's budget and time in one quiet line, and the exact figures for its tooltip and the All helpers sheet (§13b):
+ * the share used to one decimal and the time the team ends, never tokens ("the word 'tokens' never appears"). Both
+ * round down, so "100%" shows only once the budget is spent. The line's share stops at 100 %; the exact one may pass
+ * it by the calls in flight (ADR-0034's S6 contract), which is true. An unlimited team has no share: the tokens used stand
+ * in its place, and no meter (18.6.7).
+ */
 export function budgetLine(
   team: Pick<TeamView, "budget" | "deadlineAt">,
   now: number,
   t: Translate,
-): { short: string; percent: number; exact: string } {
+): { short: string; percent: number | null; exact: string } {
   const { tokens, spent } = team.budget;
+  const unlimited = isUnlimited(tokens);
   const share = tokens > 0 ? (spent / tokens) * 100 : 100;
-  const percent = Math.min(100, Math.floor(share));
-  const used = t("team.budgetUsed", { percent });
-  const exactShare = t("team.budgetExact", {
-    percent: formatNumber(Math.floor(share * 10) / 10, t.locale),
-  });
+  const percent = unlimited ? null : Math.min(100, Math.floor(share));
+  const used =
+    percent === null
+      ? t("team.tokensUsed", { count: spent })
+      : t("team.budgetUsed", { percent });
+  const exactShare = unlimited
+    ? used
+    : t("team.budgetExact", {
+        percent: formatNumber(Math.floor(share * 10) / 10, t.locale),
+      });
   if (team.deadlineAt === null)
     return { short: used, percent, exact: exactShare };
   const ends = Date.parse(team.deadlineAt);
