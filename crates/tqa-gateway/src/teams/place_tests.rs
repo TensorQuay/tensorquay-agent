@@ -1,5 +1,7 @@
 //! GW-U-135: `Conversation.team` as the S6 contract shapes it, for the task's own person and for anyone else.
-use super::{Attention, Lead, TeamPlace, Title, attention, can_stop, helper_state, slot_place};
+use super::{
+    Attention, Lead, Start, TeamPlace, Title, attention, can_stop, helper_state, slot_place, start,
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -38,6 +40,7 @@ fn member() -> TeamPlace {
         workspace: Some("own_copy".into()),
         helper_state: Some("working"),
         can_stop: Some(true),
+        start: Some(Start::Copying),
         round: 2,
     }
 }
@@ -54,7 +57,8 @@ fn gw_u_135_the_own_person_gets_every_field() -> Result<(), serde_json::Error> {
     assert_eq!(
         serde_json::to_value(member().for_viewer(true))?,
         json!({"role": "member", "id": team, "state": "running", "lead": {"id": task, "title": "Report on Q3"},
-               "name": "researcher", "workspace": "own_copy", "helper_state": "working", "can_stop": true, "round": 2})
+               "name": "researcher", "workspace": "own_copy", "helper_state": "working", "can_stop": true, "start": "copying",
+               "round": 2})
     );
     // An untitled lead is null, not left out.
     let mut untitled = member();
@@ -101,6 +105,76 @@ fn gw_u_135_stored_helper_states_read_as_the_contracts() {
     ] {
         assert_eq!(helper_state(stored), shown, "{stored}");
     }
+}
+
+// TEST: GW-U-409
+/// Three pages of helpers that had done nothing all said "Ready. Send a message to begin", to one whose copy had failed, too.
+#[test]
+fn gw_u_409_a_helper_that_has_done_nothing_says_what_became_of_it() -> Result<(), serde_json::Error>
+{
+    let notice = |why: &str| format!("Helper researcher couldn't start: {why}.");
+    for (stored, files, why, said) in [
+        ("starting", "forking", None, Some("copying")),
+        ("starting", "failed", None, Some("copying")),
+        ("starting", "ready", None, Some("starting")),
+        ("queued", "ready", None, Some("starting")),
+        ("working", "ready", None, Some("starting")),
+        (
+            "failed",
+            "failed",
+            Some("the copy of the lead task's files couldn't be made"),
+            Some("copy_failed"),
+        ),
+        (
+            "failed",
+            "failed",
+            Some("the copy of the lead task's files couldn't be made; start it again"),
+            Some("copy_failed"),
+        ),
+        (
+            "failed",
+            "failed",
+            Some("the server restarted while the lead task's files were copied; start it again"),
+            Some("copy_restart"),
+        ),
+        (
+            "failed",
+            "failed",
+            Some(
+                "the lead task's files are too large for a copy; start it on the lead's own files",
+            ),
+            Some("copy_too_large"),
+        ),
+        (
+            "failed",
+            "ready",
+            Some("its brief couldn't reach it within 10 minutes"),
+            Some("no_brief"),
+        ),
+        // Words of another version, or none: what its files say.
+        (
+            "failed",
+            "failed",
+            Some("something new"),
+            Some("copy_failed"),
+        ),
+        ("failed", "ready", None, Some("no_brief")),
+        ("stopped", "ready", None, None),
+        ("stuck", "ready", None, None),
+        ("waiting", "ready", None, None),
+        ("done", "ready", None, None),
+    ] {
+        let found = start((stored, false), files, why.map(notice).as_deref());
+        assert_eq!(
+            serde_json::to_value(found)?,
+            json!(said),
+            "{stored} {files} {why:?}"
+        );
+    }
+    // Its environment didn't start: a message starts it, so nothing keeps its person from writing.
+    let environment = notice("its environment didn't start");
+    assert_eq!(start(("failed", true), "ready", Some(&environment)), None);
+    Ok(())
 }
 
 // TEST: GW-U-168

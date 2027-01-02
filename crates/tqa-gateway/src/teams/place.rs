@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 pub use super::place_shape::{Lead, TeamPlace, Title};
-use super::place_shape::{attention, can_stop, helper_state};
+use super::place_shape::{attention, can_stop, helper_state, start};
 use crate::{Conversation, GatewayError, app::State};
 
 /// Fills each task's `team` for `viewer`, in one read for all of them. Nothing is read while agent teams are off.
@@ -76,15 +76,29 @@ async fn places(state: &State, ids: &[Uuid]) -> Result<HashMap<Uuid, TeamPlace>,
     }
     let members = sqlx::query!(
         "SELECT m.conversation_id AS task, t.id, t.state, t.round, t.lead_conversation, c.title AS \"title?\", m.name, \
-         m.workspace, m.state AS helper_state, m.failed_run FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id \
-         JOIN conversations c ON c.id = t.lead_conversation WHERE m.conversation_id = ANY($1) \
-         AND c.state <> 'deleted'",
+         m.workspace, m.state AS helper_state, m.failed_run, w.state AS \"files?\", \
+         EXISTS (SELECT 1 FROM events e WHERE e.conversation_id = m.conversation_id) AS \"history!\", \
+         CASE WHEN m.state = 'failed' THEN (SELECT n.body->>'text' FROM channel_messages n WHERE n.channel_id = t.channel_id \
+          AND n.type = 'notice' AND n.body->>'kind' = 'member_failed' AND n.body->>'member' = m.name \
+          ORDER BY n.seq DESC LIMIT 1) END AS notice \
+         FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id \
+         JOIN conversations c ON c.id = t.lead_conversation JOIN conversations o ON o.id = m.conversation_id \
+         LEFT JOIN workspaces w ON w.id = o.workspace_id WHERE m.conversation_id = ANY($1) AND c.state <> 'deleted'",
         ids
     )
     .fetch_all(&mut *connection)
     .await?;
     for row in members {
         let stoppable = can_stop(row.state == "running", &row.helper_state, row.failed_run);
+        let start = (!row.history)
+            .then(|| {
+                start(
+                    (&row.helper_state, row.failed_run),
+                    row.files.as_deref().unwrap_or("ready"),
+                    row.notice.as_deref(),
+                )
+            })
+            .flatten();
         places.insert(
             row.task,
             TeamPlace::Member {
@@ -98,6 +112,7 @@ async fn places(state: &State, ids: &[Uuid]) -> Result<HashMap<Uuid, TeamPlace>,
                 workspace: Some(row.workspace),
                 helper_state: Some(helper_state(&row.helper_state)),
                 can_stop: Some(stoppable),
+                start,
                 round: count(i64::from(row.round)),
             },
         );

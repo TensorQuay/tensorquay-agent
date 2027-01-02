@@ -11,6 +11,7 @@ mod refused;
 pub(super) use refused::Refused;
 pub(super) mod request;
 mod screenshots;
+mod silent;
 mod sounds;
 mod states;
 mod swallowed;
@@ -96,7 +97,6 @@ impl Execution<'_> {
         state: &RunState,
         (subset, fallback): &(BTreeSet<String>, bool),
     ) -> Result<Option<BTreeSet<String>>, Stop> {
-        let mut empties = 0;
         // An answer that couldn't be read gets one more try, as a cut stream does; a second fails the run (CORE-E-040).
         let mut malformed = 0;
         let mut throttles = Throttles::default();
@@ -105,6 +105,10 @@ impl Execution<'_> {
         self.remaining_output()?;
         Box::pin(self.compact_if_needed(*attempt)).await?;
         while local_attempt < MODEL_ATTEMPTS {
+            // This attempt hasn't begun, so its number stays.
+            if self.leave_unheard().await? {
+                return Ok(None);
+            }
             local_attempt += 1;
             self.remaining_output()?;
             self.context.step = Some(step);
@@ -155,8 +159,7 @@ impl Execution<'_> {
             {
                 continue;
             }
-            empties += u32::from(empty);
-            if empty && empties >= self.empty_tries() {
+            if empty && self.last_empty_try(step) {
                 return Err(Stop::Failed(ErrorCode::ProviderError, self.empty_reason()));
             }
             self.malformed_again(&error, &mut malformed)?;
@@ -216,6 +219,15 @@ impl Execution<'_> {
             ));
         }
         if response.text.trim().is_empty() && response.tool_calls.is_empty() {
+            if self.silence_completes(&response, step) {
+                // Its thinking alone is no turn: a version before 18.7.1 would send it back so, and be refused (CORE-E-084).
+                let response = Completion {
+                    reasoning_state: Vec::new(),
+                    ..response
+                };
+                self.complete_model(&response, attempt, &meter).await?;
+                return Ok(Some(response));
+            }
             self.record_usage(&meter).await?;
             self.check_output(&response, &meter)?;
             return Ok(None);
@@ -252,6 +264,21 @@ impl Execution<'_> {
             .ok_or(CoreError::Internal("model attempt exhausted"))?;
         Ok(())
     }
+    /// Whether the step asks again after waiting for a busy server, which takes none of its tries; once the waiting is
+    /// over the run ends. A 503 to a request with files may be about them, so it goes the way of a failure (CORE-U-102).
+    async fn busy_again(&mut self, attempt: &mut u32, error: &LlmError) -> Result<bool, Stop> {
+        if self.held_media.may_be_why(error) {
+            return Ok(false);
+        }
+        match self.wait_for_busy(error, *attempt).await? {
+            None => Ok(false),
+            Some(Ok(())) => {
+                *attempt = next_attempt(*attempt)?;
+                Ok(true)
+            }
+            Some(Err(reason)) => Err(self.provider_failure(error, reason)),
+        }
+    }
     /// Reports a counted failed attempt, waits its delay and moves the attempt number on.
     async fn retry_after(
         &mut self,
@@ -277,7 +304,7 @@ impl Execution<'_> {
     /// then the record is emitted (after the wait, since nothing the runtime sends while its link is down reaches
     /// anyone before it is back) and the attempt number moves on, as the throttled path does. `route_attempts` asks it
     /// before the empty-reply accounting, the retry delay and the route switch, so a link outage never switches route
-    /// or spends a fallback (CORE-U-062).
+    /// or spends a fallback (CORE-U-062). A wait for a busy server gives its attempt back too (CORE-E-097).
     async fn link_back(
         &mut self,
         step: u32,
@@ -288,7 +315,9 @@ impl Execution<'_> {
         if empty {
             return Ok(false);
         }
-        if Box::pin(self.refused_for_length(step, attempt, error)).await? {
+        if self.busy_again(attempt, error).await?
+            || Box::pin(self.refused_for_length(step, attempt, error)).await?
+        {
             *local_attempt -= 1;
             return Ok(true);
         }
@@ -376,18 +405,8 @@ impl Execution<'_> {
         *attempt = next_attempt(*attempt)?;
         Ok(false)
     }
-    /// Why a second empty answer ends the run. On a text-protocol route it says what was seen: with thinking on, a
+    /// Why the last empty answer ends the run. On a text-protocol route it says what was seen: with thinking on, a
     /// server can drop the whole answer that follows the reasoning and return nothing (CORE-U-055, ADR-0007).
-    /// How many empty replies a step takes before it fails. A text-protocol route gets the step's whole attempt budget:
-    /// a server there drops a reply's text now and then, and on 28 Sep a retry got 13 of 21 back. A native-tool route
-    /// keeps a single retry.
-    fn empty_tries(&self) -> u32 {
-        if self.is_fallback() {
-            MODEL_ATTEMPTS
-        } else {
-            2
-        }
-    }
     fn empty_reason(&self) -> String {
         if self.is_fallback() {
             EMPTY_TEXT_PROTOCOL.into()
@@ -422,6 +441,9 @@ impl Execution<'_> {
         error: &LlmError,
         empty: bool,
     ) -> Result<Option<Duration>, Stop> {
+        if self.last_silent_try(error) {
+            return Ok(None);
+        }
         let policy = RetryPolicy::new(MODEL_ATTEMPTS, RETRY_BASE, RETRY_CAP, true)
             .map_err(|_| CoreError::Internal("invalid retry constants"))?;
         let mut jitter = self
@@ -430,7 +452,7 @@ impl Execution<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         // An empty completed response, and an answer that couldn't be read, are retried like an incomplete one (see
-        // `empty_tries`, CORE-E-040), with the same backoff.
+        // `last_empty_try`, CORE-E-040), with the same backoff.
         let incomplete = LlmError::StreamCut {
             partial: Box::default(),
         };
@@ -469,15 +491,13 @@ impl Execution<'_> {
         self.held_media.carried = carried;
         meter.estimated_images = Some(images);
         request.run_id.clone_from(&self.context.run_id);
-        let mut stream = self
-            .watch()
-            .wait(
-                self.provider()
-                    .complete(request, self.children.child_token()),
-            )
-            .await??;
+        let asked = self.runner.clock.now();
+        let provider = self.provider().clone();
+        let started = provider.complete(request, self.children.child_token());
+        let mut stream = self.answered(asked, started).await??;
         let mut assembler = StreamAssembler::new(StreamLimits::RECOMMENDED);
-        while let Some(chunk) = self.watch().wait(stream.next()).await? {
+        while let Some(chunk) = self.answered(asked, stream.next()).await? {
+            self.heard(asked, &chunk);
             let chunk = chunk?;
             assembler.push(&chunk)?;
             meter.observe(&chunk);

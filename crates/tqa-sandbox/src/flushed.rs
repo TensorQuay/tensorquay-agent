@@ -102,6 +102,8 @@ pub struct Together<'a, D> {
     /// The last file written since the last flush, and how much memory all of them take.
     last: Option<File>,
     held: u64,
+    /// A flush failed: what it held may be lost, and no later flush that goes well says otherwise.
+    lost: bool,
 }
 
 impl<'a, D: Disk> Together<'a, D> {
@@ -111,6 +113,7 @@ impl<'a, D: Disk> Together<'a, D> {
             disk,
             last: None,
             held: 0,
+            lost: false,
         }
     }
 
@@ -126,7 +129,8 @@ impl<'a, D: Disk> Together<'a, D> {
             if step < STEP {
                 break step;
             }
-            self.disk.flush(&out, copied, step)?;
+            let flushed = self.disk.flush(&out, copied, step);
+            self.noted(flushed)?;
             copied += step;
         };
         self.held += rest.next_multiple_of(PAGE).max(PAGE);
@@ -144,8 +148,23 @@ impl<'a, D: Disk> Together<'a, D> {
     pub fn finish(&mut self) -> io::Result<()> {
         self.held = 0;
         match self.last.take() {
-            Some(last) => self.disk.flush_all(&last),
+            Some(last) => {
+                let flushed = self.disk.flush_all(&last);
+                self.noted(flushed)
+            }
             None => Ok(()),
         }
+    }
+
+    /// Whether a flush has failed. It may have held files copied before, so the whole of what is written is in doubt, and
+    /// trying the last file again can't help.
+    #[must_use]
+    pub const fn lost(&self) -> bool {
+        self.lost
+    }
+
+    fn noted(&mut self, flushed: io::Result<()>) -> io::Result<()> {
+        self.lost |= flushed.is_err();
+        flushed
     }
 }

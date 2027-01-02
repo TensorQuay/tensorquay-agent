@@ -11,6 +11,8 @@
 //! - GW-I-696: a copy's outcome is stored in the end, whatever stands in its way: a store that is away, files that can't be
 //!   removed, a copy that can't begin.
 //! - GW-I-697: partial copies that can't be removed don't keep the server from starting.
+//! - GW-I-876, GW-I-877: a helper works without a file that can't be copied and reads which; a copy that fails otherwise says
+//!   what the lead can do.
 //!
 //! A copy that goes is held at its outcome: its files are there, and it keeps its place until the outcome is stored. One
 //! that hasn't begun has none. The holds stay well under the store's lock timeout.
@@ -586,6 +588,83 @@ async fn gw_i_668_a_helper_whose_files_are_too_large_for_a_copy_says_so(
         assert!(
             matches!(&told[..], [text] if text.ends_with(
                 "couldn't start: the lead task's files are too large for a copy; start it on the lead's own files."
+            )),
+            "{told:?}"
+        );
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-876
+/// A lead goes on working while its files are copied: one file that can't be read fails neither the copy nor the helper, whose
+/// first words say what its copy is without.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_876_a_helper_works_without_a_file_that_cant_be_copied_and_reads_which(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run_configured(pool, None, TEAMS, async |f| {
+        let lead = lead(f).await?;
+        let long = "n".repeat(250);
+        let of_the_lead = |name: &str| words(f, lead.files, Kind::Folder).with_file_name(name);
+        std::fs::write(of_the_lead(&long), WORDS)?;
+        std::fs::write(of_the_lead("closed.bin"), WORDS)?;
+        std::fs::set_permissions(
+            of_the_lead("closed.bin"),
+            std::fs::Permissions::from_mode(0o000),
+        )?;
+        let (helper, copy) = helper(f, &lead.token, "c-1").await?;
+        until("its first turn", async || {
+            Ok(first_turns(f, helper).await? == 1)
+        })
+        .await?;
+        assert_eq!(states(f, &[copy]).await?, ["ready"]);
+        for name in ["table.md", long.as_str()] {
+            let path = words(f, copy, Kind::Folder).with_file_name(name);
+            assert_eq!(std::fs::read_to_string(path)?, WORDS);
+        }
+        let task: tqa_types::ConversationId = helper.to_string().parse()?;
+        let mut runtime = f.runtime_for(&task).await?;
+        let tqa_types::ClientFrame::UserMessage { text, .. } = runtime.action().await? else {
+            return Err("not a message".into());
+        };
+        assert!(
+            text.ends_with(
+                " 1 file or folder of the lead's couldn't be copied and is missing or incomplete in your copy: \
+                 \"closed.bin\". Ask your lead if you need what is missing."
+            ),
+            "{text}"
+        );
+        assert!(told(f, lead.id).await?.is_empty());
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-877
+/// A copy that fails for a reason nobody knows more of says what the lead can do, as the others do.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_877_a_copy_that_fails_otherwise_says_what_the_lead_can_do(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run_configured(pool, None, TEAMS, async |f| {
+        let lead = lead(f).await?;
+        let folder = words(f, lead.files, Kind::Folder);
+        let folder = folder.parent().ok_or("a folder")?;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o000))?;
+        let (helper, _) = helper(f, &lead.token, "c-1").await?;
+        let failed = until("a helper that failed", async || {
+            Ok(member_state(f, helper).await? == "failed")
+        })
+        .await;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755))?;
+        failed?;
+        let told = told(f, lead.id).await?;
+        assert!(
+            matches!(&told[..], [text] if text.ends_with(
+                "couldn't start: the copy of the lead task's files couldn't be made; start it again, or on the lead's own files."
             )),
             "{told:?}"
         );

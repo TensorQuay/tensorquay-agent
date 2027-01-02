@@ -181,16 +181,20 @@ pub(crate) const RUNTIME_TOO_OLD: &str = "runtime_too_old";
 /// as dropped with that reason, held or not, so a page that reloads still shows "Not sent, because the environment
 /// couldn't start" with Send again, and a client that polls the list can send it again.
 pub(crate) fn start_failed(error: Option<&str>) -> bool {
-    matches!(
-        error,
-        Some(
-            "sandbox_failed"
-                | "runtime_start_failed"
-                | "decision_engine_unavailable"
-                | RUNTIME_TOO_OLD
-        )
-    )
+    error.is_some_and(|error| START_FAILED.contains(&error))
 }
+
+/// The cause stored with a turn that isn't tried again by itself: it reached a runtime and was given up
+/// (`manager::settle`), or its person lost the right to run it. No page shows it: read, it is no known cause of a start.
+pub(crate) const GIVEN_UP: &str = "given_up";
+
+/// The errors that [`start_failed`] knows.
+pub(crate) const START_FAILED: [&str; 4] = [
+    "sandbox_failed",
+    "runtime_start_failed",
+    "decision_engine_unavailable",
+    RUNTIME_TOO_OLD,
+];
 
 /// What is known beside a dropped message's stored reason, where its environment didn't start.
 fn cause(
@@ -298,6 +302,10 @@ pub(crate) struct Item {
     /// the gateway's sentence as the person's message; its owner may cancel it.
     #[serde(skip_serializing_if = "Option::is_none")]
     origin: Option<Box<tqa_types::TurnOrigin>>,
+    /// Dropped with an environment that didn't start, it goes again by itself (GW-I-849); never on one that was given up
+    /// (GW-I-862).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    goes_again: bool,
 }
 
 /// A watcher's reports that wait, beside the messages and never among them: a page of 18.6, left open over the upgrade, refuses
@@ -325,6 +333,10 @@ pub(crate) struct Listed {
         with = "time::serde::rfc3339::option"
     )]
     next_try_at: Option<time::OffsetDateTime>,
+    /// The gateway's own turns that wait for an environment, which didn't start: since when, and when it is tried again
+    /// (GW-I-846 to GW-I-849).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    starts_again: Option<super::started_again::Waiting>,
 }
 
 /// A dropped message's reason as its page is told it: one that a page of 18.6 knows, too. An environment too old for the
@@ -349,6 +361,7 @@ struct Row {
     execution_status: String,
     execution_error: Option<String>,
     execution_cause: Option<String>,
+    key: String,
     queued_frame: Option<Vec<u8>>,
     held: bool,
     /// Handed to a sandbox, and no run started since.
@@ -389,7 +402,7 @@ async fn read(
          FROM idempotency i WHERE i.conversation_id=$1 AND i.route=$2) \
          SELECT i.ordinal AS \"ordinal!\", i.user_id AS \"user_id!\", u.email::text AS \"email!\", i.created_at AS \"created_at!\", \
          i.updated_at AS \"updated_at!\", i.execution_status AS \"execution_status!\", i.execution_error, i.execution_cause, \
-         i.queued_frame, i.held AS \"held!\", i.handed AS \"handed!\" FROM mine i JOIN users u ON u.id=i.user_id \
+         i.key, i.queued_frame, i.held AS \"held!\", i.handed AS \"handed!\" FROM mine i JOIN users u ON u.id=i.user_id \
          WHERE (i.held OR i.handed OR i.execution_status IN ('queued','waiting') \
              OR (i.execution_status='failed' AND i.execution_error NOT IN ('run_failed','run_cancelled'))) \
          AND i.execution_status<>'cancelled' \
@@ -445,6 +458,14 @@ fn item(row: Row, untaken: bool, known: Option<tqa_types::StartCause>) -> Option
         "sending" | "delivered" => ("sent", Some(row.updated_at)),
         _ => ("dropped", None),
     };
+    let goes_again = super::started_again::goes_again(
+        &row.key,
+        &row.execution_status,
+        (
+            row.execution_error.as_deref(),
+            row.execution_cause.as_deref(),
+        ),
+    );
     // What is stored with it, or else what the gateway still knows of the task's last start.
     let why = row
         .execution_cause
@@ -476,6 +497,7 @@ fn item(row: Row, untaken: bool, known: Option<tqa_types::StartCause>) -> Option
         channel_wake,
         lead_brief: lead_brief.is_some(),
         origin,
+        goes_again,
     })
 }
 
@@ -499,12 +521,17 @@ pub(crate) async fn list(
 ) -> Result<Json<Listed>, GatewayError> {
     conversations::authorize(&state, &user, &id, false).await?;
     let conversation = conversations::uuid(&id)?;
-    let (read, next_try_at) = crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
-        let found = read(&state, &id, conversation).await?;
-        let next_try = crate::woken_again::next_try(&state, conversation).await?;
-        Ok((found, next_try))
-    })
-    .await?;
+    let (read, next_try_at, starts_again) =
+        crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
+            let found = read(&state, &id, conversation).await?;
+            let next_try = crate::woken_again::next_try(&state, conversation).await?;
+            let wakes = crate::woken_again::wakes(&state, conversation).await?;
+            let mut connection = state.pool.acquire().await?;
+            let starts_again =
+                super::started_again::waiting(&mut connection, conversation, &wakes).await?;
+            Ok((found, next_try, starts_again))
+        })
+        .await?;
     let known = state.manager.unsent_cause(conversation);
     let Read {
         rows,
@@ -529,6 +556,7 @@ pub(crate) async fn list(
             items: lines,
         }),
         next_try_at,
+        starts_again,
     }))
 }
 

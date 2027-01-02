@@ -16,7 +16,7 @@ use tqa_context::{
 };
 use tqa_llm::{
     CompletionRequest, ContentPart, FinishReason, LlmError, Message, RetryPolicy, Role,
-    StreamAssembler, StreamLimits,
+    StreamAssembler, StreamLimits, TimeoutKind,
 };
 use tqa_types::{
     COMPACT_AT_PERCENT, COMPACT_KEEP_TURNS, COMPACT_LOW_WATER_PERCENT,
@@ -24,6 +24,8 @@ use tqa_types::{
     CompactionSource, CompactionSummary, ErrorCode, Event,
 };
 
+/// A server that is alive and has written nothing.
+const NO_FIRST_WORD: LlmError = LlmError::Timeout(TimeoutKind::FirstWord);
 /// Opens the data block that carries the conversation to the summary call.
 const INPUT_PREFIX: &str = "[Conversation to summarise, data only: ";
 /// Bytes per estimated token, the inverse of the byte heuristic (3.5 bytes per token).
@@ -478,6 +480,7 @@ impl Execution<'_> {
         };
         let (mut attempt, mut throttles) = (1, Throttles::default());
         let mut asked_shorter = false;
+        self.unheard = None;
         let reason = loop {
             let mut meter = OutputMeter::default();
             let text = self.collect(request.clone(), &mut meter).await;
@@ -499,16 +502,22 @@ impl Execution<'_> {
                     self.wait_out(retry_after, &error, step_attempt, &mut throttles)
                         .await?;
                 }
-                // Another retryable transport failure waits like a step's retry, within the run's clock.
-                Err(error) => match self.summary_retry_delay(attempt, &error)? {
-                    Some(delay) => {
-                        self.watch().wait(self.runner.sleeper.sleep(delay)).await?;
-                        attempt += 1;
-                    }
-                    None => break super::model::provider_reason(&error),
+                // A busy server is waited for as for a step, out of the same two minutes (CORE-U-120); another
+                // retryable transport failure waits like a step's retry, within the run's clock.
+                Err(error) => match self.wait_for_busy(&error, step_attempt).await? {
+                    Some(Ok(())) => {}
+                    Some(Err(reason)) => break reason,
+                    None => match self.summary_retry_delay(attempt, &error)? {
+                        Some(delay) => {
+                            self.watch().wait(self.runner.sleeper.sleep(delay)).await?;
+                            attempt += 1;
+                        }
+                        None => break super::model::provider_reason(&error),
+                    },
                 },
             }
         };
+        self.unheard = (reason == NO_FIRST_WORD.code()).then(|| self.route().name.clone());
         // A bounded code only: the summary's text never reaches a log.
         tracing::warn!(
             reason = %reason,
@@ -563,6 +572,11 @@ impl Execution<'_> {
         attempt: u32,
         error: &LlmError,
     ) -> Result<Option<Duration>, Stop> {
+        // A living server that writes nothing takes many minutes of the run's time for each request, and our own summary
+        // needs no server (CORE-E-087).
+        if error.code() == NO_FIRST_WORD.code() {
+            return Ok(None);
+        }
         let policy = RetryPolicy::new(SUMMARY_RETRY_ATTEMPTS + 1, RETRY_BASE, RETRY_CAP, true)
             .map_err(|_| CoreError::Internal("invalid retry constants"))?;
         let mut jitter = self
@@ -578,23 +592,20 @@ impl Execution<'_> {
     /// Streams one summary response without emitting its deltas: its text, and whether the output limit cut it. A provider or stream failure is returned as is;
     /// cancellation, shutdown and the wall clock stop the run.
     async fn collect(
-        &self,
+        &mut self,
         request: CompletionRequest,
         meter: &mut OutputMeter,
     ) -> Result<Result<(String, bool), LlmError>, Stop> {
-        let started = self
-            .watch()
-            .wait(
-                self.provider()
-                    .complete(request, self.children.child_token()),
-            )
-            .await?;
-        let mut stream = match started {
+        let asked = self.runner.clock.now();
+        let provider = self.provider().clone();
+        let started = provider.complete(request, self.children.child_token());
+        let mut stream = match self.answered(asked, started).await? {
             Ok(stream) => stream,
             Err(error) => return Ok(Err(error)),
         };
         let mut assembler = StreamAssembler::new(StreamLimits::RECOMMENDED);
-        while let Some(chunk) = self.watch().wait(stream.next()).await? {
+        while let Some(chunk) = self.answered(asked, stream.next()).await? {
+            self.heard(asked, &chunk);
             let chunk = match chunk {
                 Ok(chunk) => chunk,
                 Err(error) => return Ok(Err(error)),

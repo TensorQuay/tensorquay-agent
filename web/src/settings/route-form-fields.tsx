@@ -28,6 +28,8 @@ export type Preset = {
     | "stream_usage"
     | "context_window"
     | "base_url"
+    /** How a Messages route asks for its server's cache (WEB-U-965). */
+    | "cache_hint"
     /** The server asks for a key and the route has none (WEB-U-792). */
     | "key"
     /** Asked for by a link (WEB-U-771): the switch takes the focus, and its value stays the person's. */

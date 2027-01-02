@@ -83,6 +83,8 @@ class Stream:
                 raise AssertionError("SSE record exceeded the protocol bound")
             if line.startswith(b"data:"):
                 frame = json.loads(line[5:])
+                if frame.get("type") == "alive":
+                    frame = None  # the sign of life of a quiet stream
             if line in (b"\n", b"\r\n") and frame is not None:
                 kind = frame.get("event", {}).get("type", frame.get("type"))
                 state = (frame.get("sandbox") or {}).get("state")

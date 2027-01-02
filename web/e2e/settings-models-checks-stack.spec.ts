@@ -213,3 +213,62 @@ test("WEB-E2E-154 a failing local route: the check's listening question, New tas
   }
   expect(removed, "the route this spec added, removed").toBe(204);
 });
+
+// TEST: WEB-E2E-398
+// A route's address without /v1 on the real stack (WEB-E2E-397 backs it up on the fake front; found on 31 Dec 2026 with an address
+// as other tools take it): the stack's own model server has its endpoints under /v1 only. The real gateway looks there once, with
+// the route's key; one click fills in the address, and the check then passes. The route ends as it began.
+test("WEB-E2E-398 an address without /v1 against a real server: the offered address works", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signedIn(page);
+  const whole = "http://fake-model:8080/v1";
+  const form = routePage(page);
+  const address = form.getByLabel("Address", { exact: true });
+  const edit = async () => {
+    await page.goto("/settings/models");
+    await page.getByRole("link", { name: "Edit route Fixture" }).click();
+    const change = form.getByRole("button", { name: "Change the address" });
+    await change.or(address).first().waitFor();
+    if (await change.isVisible()) await change.click();
+    await expect(address).toBeVisible();
+  };
+  const save = async () => {
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Saved route Fixture.")).toBeVisible();
+  };
+  await edit();
+  await expect(address).toHaveValue(whole);
+  try {
+    await address.fill("http://fake-model:8080");
+    await save();
+    const { result } = await runCheck(page, "Fixture");
+    await expect(result).toContainText(
+      "The check failed. The server has no endpoint for this route's protocol at this address.",
+    );
+    await expect(
+      result.getByText(
+        `The server has an endpoint for Chat Completions at ${whole}.`,
+      ),
+    ).toBeVisible();
+    await axe(page);
+    await result.getByRole("button", { name: `Use ${whole}` }).click();
+    await expect(address).toHaveValue(whole);
+    await expect(address).toBeFocused();
+    await save();
+    const again = await runCheck(page, "Fixture");
+    await expect(again.result).toContainText(
+      "Verified: this route works for tasks.",
+    );
+    await again.dialog.getByRole("button", { name: "Done" }).click();
+  } finally {
+    // The suite's other specs need the route: after a failure above it may still lack /v1.
+    await edit();
+    if ((await address.inputValue()) !== whole) {
+      await address.fill(whole);
+      await save();
+    }
+  }
+});

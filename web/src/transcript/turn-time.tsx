@@ -10,6 +10,7 @@ const TIME_MARK = "\u0000";
 /** How a run ended, in words that hold its time. */
 const ENDED = {
   completed: "turnTime.answered",
+  silent: "turnTime.finished",
   cancelled: "turnTime.stopped",
   failed: "turnTime.failed",
 } as const;
@@ -133,10 +134,13 @@ export function MessageTime({
 /** When and how a run ended, before its answer's summary (WEB-U-652); nothing while it goes. */
 export function RunEnded({
   status,
+  silent,
   at,
   now,
 }: {
   status: RunStatus;
+  /** It completed without an answer, so it doesn't say that it answered (WEB-U-955). */
+  silent: boolean;
   at: string | null;
   now: Date;
 }) {
@@ -147,9 +151,9 @@ export function RunEnded({
     (status !== "completed" && status !== "cancelled" && status !== "failed")
   )
     return null;
-  const [before, after] = t(ENDED[status], { time: TIME_MARK }).split(
-    TIME_MARK,
-  );
+  const [before, after] = t(ENDED[silent ? "silent" : status], {
+    time: TIME_MARK,
+  }).split(TIME_MARK);
   return (
     <p className="turn-ended type-label muted">
       {before}

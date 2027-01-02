@@ -3750,6 +3750,9 @@
                 "container_host": {
                   "type": "boolean"
                 },
+                "at_v1": {
+                  "type": "boolean"
+                },
                 "suggestion": {
                   "type": "object",
                   "additionalProperties": false,

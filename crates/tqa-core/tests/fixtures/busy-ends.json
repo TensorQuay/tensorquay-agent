@@ -1,0 +1,16 @@
+[
+  {
+    "type": "run.failed",
+    "reason": "rate_limited: asked to wait 600 s",
+    "code": "provider_error",
+    "provider_message": "The server is busy.",
+    "failure": "passing"
+  },
+  {
+    "type": "run.failed",
+    "reason": "rate_limited",
+    "code": "provider_error",
+    "provider_message": "The server is busy.",
+    "failure": "passing"
+  }
+]

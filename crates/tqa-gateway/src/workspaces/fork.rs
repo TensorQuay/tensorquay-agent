@@ -5,7 +5,7 @@
 //! workspace's block image, never mounted or read as a filesystem (ARCHITECTURE §4.5, §4.6).
 use super::{
     access,
-    copy::{self, CopyError, Limits},
+    copy::{self, Copied, CopyError, Limits},
     endpoints::{Workspace, fetch, id},
     image_copy, valid_name,
 };
@@ -209,7 +209,12 @@ async fn copied(
     backend: tqa_types::SandboxBackend,
 ) -> Option<u64> {
     let copied = if backend == tqa_types::SandboxBackend::Firecracker {
-        image_copied(state, (source, fork)).await?
+        image_copied(state, (source, fork)).await?.map(|made| {
+            made.map(|bytes| Copied {
+                bytes,
+                ..Copied::default()
+            })
+        })
     } else {
         let (from, to) = (
             state.storage.workspace_path(source),
@@ -222,7 +227,18 @@ async fn copied(
         tokio::task::spawn_blocking(move || copy::copy_tree(&from, &to, limits)).await
     };
     match copied {
-        Ok(Ok(bytes)) => Some(bytes),
+        Ok(Ok(Copied {
+            bytes,
+            left_out,
+            no_permissions,
+        })) => {
+            left_out.log(fork);
+            if no_permissions {
+                tracing::warn!(workspace_id = %fork, "a workspace's copy is on a disk that keeps no permissions");
+            }
+            super::left_out::note(fork, left_out);
+            Some(bytes)
+        }
         Ok(Err(error)) => {
             let reason = if matches!(error, CopyError::Exceeded) {
                 super::line::note_cut(fork, super::line::Cut::TooLarge);
@@ -230,7 +246,11 @@ async fn copied(
             } else {
                 "io"
             };
-            tracing::warn!(workspace_id = %fork, reason, "workspace fork failed");
+            let errno = match &error {
+                CopyError::Io(error) => error.raw_os_error(),
+                CopyError::Exceeded => None,
+            };
+            tracing::warn!(workspace_id = %fork, reason, errno, "workspace fork failed");
             None
         }
         Err(_) => None,

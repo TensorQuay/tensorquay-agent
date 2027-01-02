@@ -13,8 +13,9 @@ import { Dialog } from "../ui/Dialog";
 
 import type { ProbeResult, RouteProbe, RoutesApi } from "./admin/routes";
 import { failureKey, probeRefusal, STEPS, WARNINGS } from "./probe-copy";
-import { containerHostAddress } from "./route-local";
+import { containerHostAddress, versionedAddress } from "./route-local";
 import { PROTOCOL_NAMES } from "./RouteBasics";
+import { cacheOffer, CacheOffer, type Caching } from "./RouteCacheOffer";
 import type { Preset } from "./RouteForm";
 
 /**
@@ -76,6 +77,7 @@ export function RouteCheck({
   contextWindow = null,
   address = "",
   protocol,
+  caching,
   keyless = false,
   api,
   onClose,
@@ -98,6 +100,8 @@ export function RouteCheck({
   address?: string;
   /** The stored route's protocol: a missing endpoint names it and the others to try. */
   protocol?: Protocol | undefined;
+  /** How the stored route asks for its server's cache (WEB-U-965). */
+  caching?: Caching;
   /** The stored route sends no key: a server that asks for one refused no key of its (WEB-U-792). */
   keyless?: boolean;
   api: RoutesApi;
@@ -114,6 +118,12 @@ export function RouteCheck({
   version?: number | undefined;
 }) {
   const t = useT();
+  const offered = (result: ProbeResult) => cacheOffer(result, caching, keyless);
+  /** What the result says about the cache, heard with its verdict. */
+  const cacheWords = (result: ProbeResult) => {
+    const offer = offered(result);
+    return offer && t(offer.words);
+  };
   const [state, setState] = useState<State>({ kind: "ready" });
   // Once per opening: a ref, so React's development double effect never sends a second probe.
   const started = useRef(false);
@@ -177,6 +187,7 @@ export function RouteCheck({
                       shownLastLine(state.result, state.shownLast.wait, t),
                     verdict(state.result, keyless, t),
                     nextStep(state.result, { local, address, protocol }, t),
+                    cacheWords(state.result),
                   ]
                     .filter(Boolean)
                     .join(" "),
@@ -202,6 +213,7 @@ export function RouteCheck({
             address={address}
             protocol={protocol}
             keyless={keyless}
+            cache={offered(state.result)}
             onSuggest={onSuggest}
           />
         )}
@@ -255,10 +267,12 @@ function CheckResult({
   address,
   protocol,
   keyless,
+  cache,
   onSuggest,
 }: {
   result: ProbeResult;
   keyless: boolean;
+  cache: ReturnType<typeof cacheOffer>;
   /** A local model's timeout has its own next step: it may be busy or slow on this machine (WEB-U-264). */
   local: boolean;
   maxOutput: number | null;
@@ -381,7 +395,11 @@ function CheckResult({
         )}
       {/* No endpoint for the route's protocol: the address, or another protocol (WEB-U-287). */}
       {failure?.code === "endpoint_missing" && protocol && (
-        <EndpointMissing protocol={protocol} />
+        <EndpointMissing
+          protocol={protocol}
+          offered={failure.at_v1 ? versionedAddress(address) : null}
+          onSuggest={onSuggest}
+        />
       )}
       {/* A timeout says what to do next (a first-hour check before 17.0; WEB-U-264). */}
       {failure?.code === "timeout" && (
@@ -442,6 +460,7 @@ function CheckResult({
       {failure?.suggestion && failure.code !== "context_too_small" && (
         <Suggestion suggestion={failure.suggestion} onSuggest={onSuggest} />
       )}
+      {cache && <CacheOffer offer={cache} onSuggest={onSuggest} />}
       {failure && (failure.status !== null || failure.excerpt) && (
         <div className="stack">
           <p className="type-label muted">{t("models.serverAnswer")}</p>
@@ -583,7 +602,13 @@ function nextStep(
           .join(" ") || null
       );
     case "endpoint_missing":
-      return route.protocol ? endpointWords(route.protocol, t) : null;
+      return route.protocol
+        ? endpointWords(
+            route.protocol,
+            failure.at_v1 ? versionedAddress(route.address) : null,
+            t,
+          )
+        : null;
     case "timeout":
       return t(route.local ? "models.timeoutNextLocal" : "models.timeoutNext");
     case "context_too_small":
@@ -692,14 +717,54 @@ function ContainerHost({
   );
 }
 
-/** A server with no endpoint for the route's protocol at its address: which protocol it speaks, and the others to try. */
-function EndpointMissing({ protocol }: { protocol: Protocol }) {
+/**
+ * A server with no endpoint for the route's protocol at its address: the address where the check found it, in one click
+ * (WEB-U-931), or which protocol the route speaks and the others to try.
+ */
+function EndpointMissing({
+  protocol,
+  offered,
+  onSuggest,
+}: {
+  protocol: Protocol;
+  /** The address with /v1, where the check found the endpoint there (GW-U-359). */
+  offered: string | null;
+  onSuggest: (preset: Preset) => void;
+}) {
   const t = useT();
-  return <p className="type-small">{endpointWords(protocol, t)}</p>;
+  const words = (
+    <p className="type-small">{endpointWords(protocol, offered, t)}</p>
+  );
+  if (offered === null) return words;
+  return (
+    <div className="stack">
+      {words}
+      <div>
+        <Button
+          variant="secondary"
+          onClick={() => onSuggest({ field: "base_url", value: offered })}
+        >
+          {t("models.suggestAddress", { address: offered })}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
-/** The protocol a route speaks and the two others to try (WEB-U-287), as the result and its announcement say it. */
-function endpointWords(protocol: Protocol, t: ReturnType<typeof useT>) {
+/**
+ * What a missing endpoint needs, as the result and its announcement say it: the address `offered`, or, without one, the
+ * protocol the route speaks and the two others to try (WEB-U-287).
+ */
+function endpointWords(
+  protocol: Protocol,
+  offered: string | null,
+  t: ReturnType<typeof useT>,
+) {
+  if (offered !== null)
+    return t("models.endpointAtV1", {
+      protocol: t(PROTOCOL_NAMES[protocol]),
+      address: offered,
+    });
   const [first, second] = (Object.keys(PROTOCOL_NAMES) as Protocol[])
     .filter((each) => each !== protocol)
     .map((each) => t(PROTOCOL_NAMES[each]));

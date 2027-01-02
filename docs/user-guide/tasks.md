@@ -224,6 +224,10 @@ task is done, a retry that worked is only counted in the steps' summary line (su
 twice"); open the steps for any other reasons in words, with the technical codes after "Details:" for an
 administrator. A problem that stopped the task is said below it.
 
+A model server that is busy, because others use it too, is waited for: the steps say "The model server is busy; trying
+again in … s", and count down. The agent waits two minutes at most for one step. If the server asks for a longer time,
+the agent stops at once and the page names that time.
+
 When the model server stays away, or refuses the key, the agent stops and the page says why. Nothing keeps asking by itself.
 Once the model answers again, press **Try again** under the last message: it asks once. The agent then also sees whatever
 came in meanwhile and has no answer yet, such as a watcher's reports. A message of your own, or the next report, does the

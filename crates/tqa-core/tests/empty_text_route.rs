@@ -81,8 +81,8 @@ async fn core_u_055_an_empty_answer_on_a_text_protocol_route_names_itself() -> T
 }
 
 #[tokio::test]
-async fn core_u_055_a_native_tool_route_is_unchanged() -> TestResult {
-    let (outcome, events) = empties(2, true, false).await?;
+async fn core_u_055_a_native_tool_route_names_it_too() -> TestResult {
+    let (outcome, events) = empties(3, true, false).await?;
     assert_eq!(
         outcome,
         RunOutcome::Failed {
@@ -90,7 +90,7 @@ async fn core_u_055_a_native_tool_route_is_unchanged() -> TestResult {
             reason: "empty_response".into()
         }
     );
-    assert_eq!(retry_reasons(&events), ["empty_response"], "one retry");
+    assert_eq!(retry_reasons(&events), ["empty_response", "empty_response"]);
     Ok(())
 }
 
@@ -98,7 +98,7 @@ async fn core_u_055_a_native_tool_route_is_unchanged() -> TestResult {
 /// the failure name the same thing (28 Sep: six `protocol` retries in one fallback run).
 #[tokio::test]
 async fn core_u_055_the_retry_names_the_empty_response() -> TestResult {
-    for (count, native) in [(3, false), (2, true)] {
+    for (count, native) in [(3, false), (3, true)] {
         let (_, events) = empties(count, native, false).await?;
         assert!(
             retry_reasons(&events)
@@ -111,24 +111,15 @@ async fn core_u_055_the_retry_names_the_empty_response() -> TestResult {
     Ok(())
 }
 
-/// On a text-protocol route, a reply that comes back after two empty ones completes the run: three tries in all, each
-/// retry visible. A native-tool route still stops at the second empty reply.
+/// A reply that comes back after two empty ones completes the run, on either kind of route: three tries in all, each retry
+/// visible.
 #[tokio::test]
-async fn core_u_055_a_text_protocol_route_gives_an_empty_reply_three_tries() -> TestResult {
-    let (outcome, events) = empties(2, false, true).await?;
-    assert_eq!(outcome, RunOutcome::Completed);
-    assert_eq!(retry_reasons(&events), ["empty_response", "empty_response"]);
-    let (outcome, _) = empties(2, true, true).await?;
-    assert!(
-        matches!(
-            outcome,
-            RunOutcome::Failed {
-                code: ErrorCode::ProviderError,
-                ..
-            }
-        ),
-        "a native-tool route keeps one retry: {outcome:?}"
-    );
+async fn core_u_055_an_empty_reply_gets_three_tries() -> TestResult {
+    for native in [false, true] {
+        let (outcome, events) = empties(2, native, true).await?;
+        assert_eq!(outcome, RunOutcome::Completed, "native tools {native}");
+        assert_eq!(retry_reasons(&events), ["empty_response", "empty_response"]);
+    }
     Ok(())
 }
 

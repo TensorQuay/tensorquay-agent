@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency SET execution_status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE execution_status = 'failed' AND execution_error = ANY($1) AND (starts_with(key, 'watcher-wake:') OR starts_with(key, 'watchers-ended:'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f6f7133da49787fa328395420c88e3f57781d90214f1e93cf2b275061fb6d61"
+}

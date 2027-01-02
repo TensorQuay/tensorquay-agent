@@ -1,5 +1,5 @@
 //! GW-I-201: a task's stream keeps its connection alive while a run is active and silent (a long tool call with no
-//! output): it sends a keep-alive comment every `stream_keepalive`, so nothing between the gateway and the browser
+//! output): it sends the event `alive` every `stream_keepalive`, so nothing between the gateway and the browser
 //! closes it as idle and the page never shows "Reconnecting…" for a quiet run. The browser's own side (an
 //! `EventSource` reconnects only on an error) is the web's test.
 #[path = "support/fixture.rs"]
@@ -44,15 +44,17 @@ async fn gw_i_201_a_silent_active_run_keeps_its_stream_alive(pool: PgPool) -> Te
         assert_eq!(response.status(), 200);
         let mut chunks = response.bytes_stream();
         let mut text = String::new();
-        // The run goes on with nothing to say, as during a long tool call: only keep-alives arrive.
+        // The run goes on with nothing to say, as during a long tool call: only signs of life arrive.
         let quiet = tokio::time::Instant::now() + Duration::from_millis(3500);
         while let Ok(Some(chunk)) = tokio::time::timeout_at(quiet, chunks.next()).await {
             text.push_str(&String::from_utf8_lossy(&chunk?));
         }
-        let kept = text.matches(": keep-alive").count();
+        let kept = text
+            .matches("event: alive\ndata: {\"type\":\"alive\"}\n\n")
+            .count();
         assert!(
             kept >= 2,
-            "at least two keep-alives in 3.5 s of silence, got {kept}: {text:?}"
+            "at least two signs of life in 3.5 s of silence, got {kept}: {text:?}"
         );
         assert!(
             !text.contains("run.completed") && !text.contains("run.failed"),

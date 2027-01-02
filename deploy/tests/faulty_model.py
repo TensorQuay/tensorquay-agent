@@ -22,7 +22,7 @@ FAULTS = {"Lose the line in the middle of your answer": ["cut"],
           "Answer slowly": ["slow"],
           "Be overloaded for a moment": [529],
           "Be away for a moment": [503],
-          "Stay overloaded": [529, 529, 529]}
+          "Stay overloaded": [529] * 5}
 ERRORS = {529: ("overloaded_error", "Overloaded"), 503: ("service_unavailable", "The server is being restarted")}
 RETRY_AFTER = {503: "2"}
 SLOW_SECONDS = 2

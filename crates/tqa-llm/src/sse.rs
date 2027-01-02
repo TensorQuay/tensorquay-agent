@@ -14,7 +14,16 @@ pub(crate) trait Wire: Send {
     fn data(&mut self, data: &str) -> Result<Vec<StreamChunk>, LlmError>;
     /// Whether the terminal record arrived; nothing after it is read.
     fn done(&self) -> bool;
+    /// Whether the model opened a tool call, for a protocol whose calls are handed on whole: their pieces come as no
+    /// chunk, and a long call may take longer than the limit for the first word (LLM-U-068).
+    fn calling(&self) -> bool {
+        false
+    }
 }
+
+/// So many pieces that the server held back are a model that writes: a parser that keeps a long call to itself sends one
+/// for each token. As a sign of life every five seconds they are 300 under the longest limit for the first word, 25 minutes.
+const WITHHELD_WORD: u32 = 400;
 
 pub(crate) struct Decoder<W> {
     line: Vec<u8>,
@@ -22,7 +31,10 @@ pub(crate) struct Decoder<W> {
     event_bytes: usize,
     maximum: usize,
     wire: W,
+    withheld: u32,
     pub done: bool,
+    /// The model wrote its first word: text, a thought or a tool call. What only says that the server lives is none.
+    pub worded: bool,
 }
 
 #[cfg(test)]
@@ -40,7 +52,9 @@ impl<W: Wire> Decoder<W> {
             event_bytes: 0,
             maximum,
             wire,
+            withheld: 0,
             done: false,
+            worded: false,
         }
     }
 
@@ -76,8 +90,17 @@ impl<W: Wire> Decoder<W> {
                 return Ok(None);
             }
             let data = std::mem::take(&mut self.data);
-            let chunks = self.wire.data(&data)?;
+            let mut chunks = self.wire.data(&data)?;
             self.done = self.wire.done();
+            if chunks.contains(&StreamChunk::Withheld) {
+                self.withheld = self.withheld.saturating_add(1);
+            }
+            let shown = self.worded || chunks.iter().any(StreamChunk::is_word);
+            self.worded = shown || self.wire.calling() || self.withheld >= WITHHELD_WORD;
+            if self.worded && !shown {
+                // Begun out of sight: whoever reads the chunks can't tell it from silence, so it is said.
+                chunks.push(StreamChunk::Begun);
+            }
             return Ok(Some(chunks));
         }
         if line.starts_with(':') {

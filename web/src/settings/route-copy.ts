@@ -78,15 +78,29 @@ export const ROLES: Readonly<Record<RouteProtocol, readonly Role[]>> = {
   anthropic_messages: [],
 };
 
+/**
+ * How a route asks for the cache after a protocol change. A Messages model keeps nothing unless each request marks it, and
+ * then a task's whole history is paid for in full at every step (WEB-U-964); the other protocols have no such marks, and
+ * Prefix sends none here.
+ */
+function cacheFor(draft: Draft, protocol: RouteProtocol): CacheHint {
+  if (protocol === draft.protocol) return draft.cache_hint;
+  if (protocol === "anthropic_messages") return "anthropic_cache_control";
+  return draft.cache_hint === "anthropic_cache_control"
+    ? "none"
+    : draft.cache_hint;
+}
+
 /** A protocol change: a role the new protocol can't send goes back to its default, and `reset` says so. */
 export function withProtocol(
   draft: Draft,
   protocol: RouteProtocol,
 ): { draft: Draft; reset: boolean } {
   const { instructions_role: role, ...rest } = draft;
+  const changed = { protocol, cache_hint: cacheFor(draft, protocol) };
   if (role === undefined || ROLES[protocol].includes(role))
-    return { draft: { ...draft, protocol }, reset: false };
-  return { draft: { ...rest, protocol }, reset: true };
+    return { draft: { ...draft, ...changed }, reset: false };
+  return { draft: { ...rest, ...changed }, reset: true };
 }
 
 /** A shared secret's reference, with the name rule the secrets page checks. */

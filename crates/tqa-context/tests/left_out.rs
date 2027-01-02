@@ -194,6 +194,8 @@ fn ctx_u_025_no_result_thinking_picture_or_page_of_it_is_left() -> TestResult {
         &json!({"type":"reasoning.state","protocol":"openai_responses","route":"local",
             "model":"m","bytes":item.len(),"item":item}),
     );
+    // Thinking goes to the model only with the answer behind it (CTX-U-046).
+    journal.write(step, &json!({"type":"text.delta","text":"There."}));
     journal.write(
         step,
         &json!({"type":"model.completed","step":step,"attempt":1,"finish_reason":"stop"}),

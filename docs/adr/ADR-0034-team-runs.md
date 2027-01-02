@@ -144,6 +144,16 @@ of that forum, with every member reading the channel and the team deciding by vo
        `member_failed` notice. An own copy taken while the lead's sandbox had its files open, as during the lead's run,
        is `consistent: false` in the answer, and the member's frame says a file the lead was changing may be partial.
        A member on the lead's files is answered `queued`: it waits for the lead's sandbox. The frame names no title.
+     - **An environment that doesn't start (1 Jan 2027, GW-I-840 to GW-I-845):** it drops the first turn, and with it the
+       brief. The member is then `failed` with `failed_run` set, so it keeps its seat, and its lead gets a `member_failed`
+       notice with the reason. Whatever starts it next (a message of its lead or of a person, or `start_member` again in the
+       same round) sends the brief first, as a turn of its own under `<first key>:again-<tries>`. Each message is one try;
+       nothing tries by itself. From the second failed start on, the notice says not to wait for the helper.
+     - **A wake that went with such a start (1 Jan 2027, GW-I-846):** the same turn waits again, under its key, so there is
+       never a second one. It is tried every 30 s for five minutes, every five minutes for twenty, then every fifteen; at
+       once for a new message, and while an environment of the task runs. At most four tries in ten seconds go over all
+       tasks. It ends with its team. No model is asked for it. A channel's wake (GW-I-847) and what a watcher had to say
+       (GW-I-848, GW-I-849; ADR-0042) do the same; a person's message never goes by itself.
    - **The install switch:** `[agent_teams] enabled` in `gateway.toml`, **off by default**. Off, no task gets a team
      tool and every team route answers `teams_disabled`. On, the limits below apply.
    - **Limits are admin settings,** runtime-mutable (ADR-0028), not per agent team:

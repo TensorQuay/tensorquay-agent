@@ -300,6 +300,10 @@ impl Wire for ResponsesWire {
     fn done(&self) -> bool {
         self.done
     }
+
+    fn calling(&self) -> bool {
+        !self.calls.is_empty()
+    }
 }
 
 /// A completed reasoning item that carries `encrypted_content`, as it will be replayed: the item

@@ -51,6 +51,35 @@ const LEADING: ReadonlySet<string> = new Set([
   "ask_person",
 ]);
 
+/**
+ * The line under a run that completed without a closing word (WEB-U-955). Whoever wrote to the agent and got no word at all
+ * is to see it; it is said in passing where the agent did say something, or where no person asked. Such a run was always
+ * asked once more in its last step: without that, an answer this page can't show may be there.
+ */
+export function silentOutcome(
+  steps: StepView[],
+  asked: boolean,
+  t: Translate = english,
+) {
+  const last = steps.at(-1);
+  if (
+    !last?.retries.some((retry) => retry.reason === "empty_response") ||
+    last.text.trim() ||
+    last.toolOrder.length > 0
+  )
+    return null;
+  const seen = asked && !steps.some((step) => step.text.trim());
+  return {
+    reason: t(seen ? "summary.noAnswer" : "summary.noClosing"),
+    seen,
+    next: null,
+    admin: null,
+    provider: null,
+    engine: null,
+    code: null,
+  };
+}
+
 /** Summarizes recorded work once per turn, counting changed paths only once. */
 export function turnSummary(
   run: RunRecord | undefined,
@@ -150,6 +179,7 @@ export function turnSummary(
           provider: failureProvider(run),
           engine: failureEngine(run),
           code: failureCode(run),
+          timeUp: run.reason === "budget.wall_clock",
         }
       : run?.status === "cancelled"
         ? {

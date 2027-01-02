@@ -4,7 +4,7 @@
 //! assignment, else `waiting` for its lead. A failed run makes it `failed` with `failed_run` set (E2E-AGENTS-021): it
 //! keeps its seat and the lead's next message wakes it, and its next run makes it `working` again. `stuck` stays the
 //! reconciler's, `stopped` the stop's, and a `failed` without `failed_run` (a helper that couldn't start) the first
-//! turn's.
+//! turn's; so is one with it whose environment never started, which its lead's next message starts with its brief.
 use crate::GatewayError;
 use sqlx::PgConnection;
 use tqa_types::NoticeKind;

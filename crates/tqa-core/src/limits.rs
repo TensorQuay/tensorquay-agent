@@ -14,6 +14,15 @@ pub const SUMMARY_RETRY_ATTEMPTS: u32 = 2;
 pub const RETRY_BASE: Duration = Duration::from_secs(2);
 /// Maximum retry delay, including a provider's retry-after value.
 pub const RETRY_CAP: Duration = Duration::from_secs(30);
+/// The waits for a busy model server that names no time of its own, each moved by up to a quarter either way.
+pub(crate) const BUSY_WAITS: [Duration; 4] = [
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_mins(1),
+];
+/// How long a step waits for a busy model server in all, whatever the server asks.
+pub(crate) const BUSY_TOTAL: Duration = Duration::from_mins(2);
 /// While the relay throttles a step, an unchanged wait is reported again after this long, so a long wait stays
 /// visible without one event per request.
 pub(crate) const THROTTLE_REPORT_EVERY: Duration = Duration::from_secs(30);

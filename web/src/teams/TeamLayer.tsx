@@ -62,6 +62,7 @@ export function TeamLayer({
     stoppedByPerson,
     workspaceWait,
     stoppedLine,
+    start,
     known,
   } = team;
   useEffect(() => {
@@ -83,6 +84,7 @@ export function TeamLayer({
       stoppedByPerson,
       workspaceWait,
       stoppedLine,
+      start,
       known,
     });
   }, [
@@ -101,6 +103,7 @@ export function TeamLayer({
     stoppedByPerson,
     workspaceWait,
     stoppedLine,
+    start,
     known,
   ]);
   // Gone from the page (the task left its team, or teams were turned off): nothing of it stays.

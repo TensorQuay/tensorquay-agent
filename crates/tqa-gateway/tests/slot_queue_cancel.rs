@@ -490,7 +490,8 @@ async fn gw_i_299_a_waiting_team_wake_cannot_be_cancelled(pool: PgPool) -> TestR
     .await
 }
 
-/// A running team of `owner`'s `lead` and one `own_copy` helper still before its first turn, as `teams::start` leaves it.
+/// A running team of `owner`'s `lead` and one `own_copy` helper whose first turn is stored and waits: what a case sends it stands
+/// for that turn. Still `starting`, it would get its lead's brief before any message (GW-I-873), and here it has none.
 async fn team_of(
     f: &Fixture,
     owner: uuid::Uuid,
@@ -515,7 +516,7 @@ async fn team_of(
     .await?;
     sqlx::query(
         "INSERT INTO agent_team_members (conversation_id, team_id, name, role, workspace, state) \
-         VALUES ($1, $2, 'tester', 'tester', 'own_copy', 'starting')",
+         VALUES ($1, $2, 'tester', 'tester', 'own_copy', 'queued')",
     )
     .bind(uuid::Uuid::parse_str(helper.as_str())?)
     .bind(team)

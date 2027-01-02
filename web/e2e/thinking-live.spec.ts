@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { THINK } from "./front/stream.mjs";
+import { THINK } from "./front/stays.mjs";
 import { createConversation, signIn } from "./session";
 import { expect, test, type Locator, type Page } from "./test";
 

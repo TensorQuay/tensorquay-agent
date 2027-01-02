@@ -52,6 +52,16 @@ export function containerHostAddress(baseUrl: string): string | null {
     .replace(/^(https?:\/\/)(\[[^\]]*\]|[^/:?#]+)/i, `$1${CONTAINER_HOST}`);
 }
 
+/** The address with the version path the check found the endpoint at (WEB-U-931); null for one that has a path already. */
+export function versionedAddress(baseUrl: string): string | null {
+  try {
+    if (/[^/]/.test(new URL(baseUrl).pathname)) return null;
+  } catch {
+    return null;
+  }
+  return `${baseUrl.trim().replace(/\/+$/, "")}/v1`;
+}
+
 function domain(name: string): RoutePlace {
   if (!name) return "hosted";
   // The container host's names end in .internal, but they are this computer: decided first.

@@ -239,6 +239,33 @@ async fn core_u_102_a_damaged_picture_the_agent_read_ends_neither_its_run_nor_th
     Ok(())
 }
 
+/// A server can fail over a file with 503 too, which otherwise says that it is busy: with files in the request it gets the
+/// usual tries, the last without them, before anybody waits for it.
+// TEST: CORE-U-102
+#[tokio::test]
+async fn core_u_102_a_503_to_a_request_with_files_is_asked_without_them_before_any_long_wait()
+-> TestResult {
+    let script = vec![read("uploads/damaged.png"), answer()];
+    let (outcome, history, server) =
+        message((503, script), &[], says("look at the picture", &[])).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    assert_eq!(
+        server.asked(),
+        [vec![], vec![DAMAGED], vec![DAMAGED], vec![]]
+    );
+    let waits = retries(&history);
+    assert!(waits.iter().all(|(ms, _)| *ms <= 4000), "{waits:?}");
+    // It was busy after all: without the files it is waited for like any other (CORE-E-091).
+    let turn = says("what is this?", &["uploads/good.png"]);
+    let script = vec![http(503), http(503), http(503), answer()];
+    let (outcome, history, server) = message((503, script), &[], turn).await?;
+    assert_eq!(outcome, RunOutcome::Completed);
+    assert_eq!(server.asked(), [vec![GOOD], vec![GOOD], vec![], vec![]]);
+    let last = retries(&history).last().map(|(ms, _)| *ms);
+    assert_eq!(last, Some(5000));
+    Ok(())
+}
+
 // TEST: CORE-U-102
 #[tokio::test]
 async fn core_u_102_a_server_that_refuses_a_file_is_asked_again_at_once_without_it() -> TestResult {
@@ -274,7 +301,7 @@ const REFUSED_PICTURE: &str = concat!(
 
 /// What this app's own reader makes of the event, for each of a step's tries.
 async fn refused_in_the_stream(event: &str) -> Result<Failure, Box<dyn Error>> {
-    let server = sse_server::SseServer::start(vec![vec![event.to_owned()]; 3]).await?;
+    let server = sse_server::SseServer::start(vec![vec![event.to_owned()]; 5]).await?;
     let routes = tqa_llm::Registry::from_toml(&format!(
         "[[routes]]\nname='test'\nprotocol='openai_responses'\nbase_url='{}'\nmodel='m'\nauth={{kind='none'}}\n",
         server.base_url
@@ -298,7 +325,7 @@ async fn refused_in_the_stream(event: &str) -> Result<Failure, Box<dyn Error>> {
         ..CompletionRequest::default()
     };
     let mut errors = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..5 {
         let mut stream = provider
             .complete(request.clone(), CancellationToken::new())
             .await?;
@@ -336,8 +363,12 @@ async fn core_u_102_a_failure_inside_the_stream_counts_as_the_servers() -> TestR
     let script = vec![read("uploads/damaged.png"), answer()];
     let (outcome, _, server) = message((failure, script), &[], says("look", &[])).await?;
     assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
+    // Asked as often as a busy server is (CORE-E-092), each time with the file.
     let with = || vec![DAMAGED];
-    assert_eq!(server.asked(), [vec![], with(), with(), with()]);
+    assert_eq!(
+        server.asked(),
+        [vec![], with(), with(), with(), with(), with()]
+    );
     Ok(())
 }
 
@@ -471,8 +502,8 @@ async fn core_u_102_a_failure_that_isnt_the_files_stays_the_servers_own() -> Tes
         // A key it doesn't take, and a limit: nothing about the picture.
         (vec![http(401)], vec![good()], "401"),
         (
-            vec![limited(), limited(), limited()],
-            vec![good(), good(), good()],
+            (0..5).map(|_| limited()).collect(),
+            (0..5).map(|_| good()).collect(),
             "rate_limited",
         ),
     ] {

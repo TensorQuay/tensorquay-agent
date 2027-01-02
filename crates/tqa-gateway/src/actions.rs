@@ -4,6 +4,7 @@ mod endpoints;
 pub(crate) mod held;
 pub(crate) mod no_room;
 mod retention;
+pub(crate) mod started_again;
 mod store;
 pub(crate) use retention::start as start_retention;
 pub(crate) use store::{begin, run_ready};

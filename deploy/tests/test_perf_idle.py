@@ -56,6 +56,10 @@ class KeepAliveCost(unittest.TestCase):
 
 
 class StreamFaults(unittest.TestCase):
+    def test_a_sign_of_life_is_the_event_or_an_older_gateways_comment(self):
+        lines = (b"event: alive\n", b": keep-alive\r\n", b'data: {"type":"alive"}\n', b"data: {}\n", b"id: 7\n", b"\n")
+        self.assertEqual([perf_idle.sign_of_life(line) for line in lines], [True, True, False, False, False, False])
+
     def test_an_hour_of_keep_alives_is_no_fault(self):
         self.assertEqual(perf_idle.stream_faults([stream()] * 64), [])
 

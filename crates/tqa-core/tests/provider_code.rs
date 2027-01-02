@@ -53,11 +53,11 @@ async fn journaled(replies: Vec<ProviderReply>) -> Result<Vec<Value>, Box<dyn Er
 async fn core_u_106_each_retry_and_the_end_name_their_own_code() -> TestResult {
     let events = Box::pin(journaled(vec![
         http(
-            503,
+            502,
             r#"{"error":{"code":"engine_overloaded","message":"one"}}"#,
         ),
         http(500, "two"),
-        http(503, r#"{"error":{"code":"no_capacity","message":"three"}}"#),
+        http(502, r#"{"error":{"code":"no_capacity","message":"three"}}"#),
     ]))
     .await?;
     let said: Vec<(&Value, Option<&Value>)> = events
@@ -67,9 +67,9 @@ async fn core_u_106_each_retry_and_the_end_name_their_own_code() -> TestResult {
     assert_eq!(
         said,
         [
-            (&json!("http 503"), Some(&json!("engine_overloaded"))),
+            (&json!("http 502"), Some(&json!("engine_overloaded"))),
             (&json!("http 500"), None),
-            (&json!("http 503"), Some(&json!("no_capacity"))),
+            (&json!("http 502"), Some(&json!("no_capacity"))),
         ]
     );
     assert_eq!(events[2]["type"], "run.failed");

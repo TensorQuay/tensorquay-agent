@@ -226,8 +226,9 @@ function ollamaProbe(name, item, answer) {
  * WEB-E2E-039's cases: a "desktop-" route at localhost is unreachable and its gateway reaches
  * host.docker.internal (container_host true), and it passes once its address uses that name; a "linux-" one is
  * unreachable and host.docker.internal doesn't resolve (false); a "wrongpath-" route answers 404 at the protocol's own
- * request (endpoint_missing); a "nousage-" route's server refuses usage reporting until the route stops asking; a
- * "slow-" route's server never answers within the check's time (timeout; WEB-E2E-040).
+ * request (endpoint_missing); a "versionless-" one answers 405 until its address ends in /v1 (at_v1; WEB-E2E-397); a
+ * "nousage-" route's server refuses usage reporting until the route stops asking; a "slow-" route's server never answers
+ * within the check's time (timeout; WEB-E2E-040).
  */
 function reviewProbe(name, item, answer) {
   const local = /^https?:\/\/(localhost|127\.[0-9.]+|\[::1\])(:|\/|$)/i.test(
@@ -255,6 +256,13 @@ function reviewProbe(name, item, answer) {
       code: "endpoint_missing",
       status: 404,
       excerpt: "404 page not found",
+    };
+  else if (name.startsWith("versionless-") && !/\/v1$/.test(item.base_url))
+    failure = {
+      code: "endpoint_missing",
+      status: 405,
+      excerpt: "405 Not Allowed",
+      at_v1: true,
     };
   else if (name.startsWith("nousage-") && item.stream_usage !== false)
     failure = {
@@ -301,7 +309,7 @@ function probe(name, answer) {
   if (answer.listed(item).key_missing) return answer.refuse(409, "key_missing");
   if (name.startsWith("ollama-small-") || name.startsWith("ollama-roomy-"))
     return ollamaProbe(name, item, answer);
-  if (/^(desktop|linux|wrongpath|nousage|slow)-/.test(name))
+  if (/^(desktop|linux|wrongpath|versionless|nousage|slow)-/.test(name))
     return reviewProbe(name, item, answer);
   const schemaRefused =
     name.startsWith("schema-") && item.schema_keywords !== "basic";

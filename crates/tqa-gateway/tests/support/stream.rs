@@ -137,6 +137,9 @@ fn parse_record(bytes: &[u8]) -> Result<Option<ParsedFrame>, Box<dyn std::error:
         .find_map(|line| line.strip_prefix("id:"))
         .map(|value| value.trim().parse::<u64>().map(Seq::from))
         .transpose()?;
+    if text.lines().any(|line| line == "event: alive") {
+        return Ok(None);
+    }
     text.lines()
         .find_map(|line| line.strip_prefix("data:"))
         .map(|data| {

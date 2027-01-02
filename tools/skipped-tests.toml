@@ -498,7 +498,7 @@ host-keys-steps = ["host_keys_cut.py docker", "host_keys_cut.py firecracker", "h
 web-search = ["web_search.py"]
 e2e-tasks = ["mcp_task.py", "profile_task.py", "vm_files.py"]
 history-isolation = ["history_isolation.py"]
-vm-stories = ["stack_stories.py"]
+vm-stories = ["stack_stories.py", "stack_no_start.py"]
 desktop-live = [
   "desktop_live.py tool", "desktop_live.py record", "desktop_live.py sign-in", "desktop_live.py reap",
   "desktop_live.py kept", "desktop_live.py bridge", "desktop_live.py held",

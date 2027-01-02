@@ -2,6 +2,25 @@ use super::*;
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
+/// [`copy_walk_to`] the real disk: the bytes, and the most directories held open at once.
+fn copy_walk(
+    source: &Path,
+    target: &Path,
+    limits: Limits,
+) -> std::result::Result<(u64, usize), CopyError> {
+    copy_walk_to(source, target, limits, &mut Kernel).map(|(copied, peak)| (copied.bytes, peak))
+}
+
+/// [`copy_tree`] onto `disk`: the bytes.
+fn copy_tree_to(
+    source: &Path,
+    target: &Path,
+    limits: Limits,
+    disk: &mut impl Disk,
+) -> std::result::Result<u64, CopyError> {
+    copy_walk_to(source, target, limits, disk).map(|(copied, _)| copied.bytes)
+}
+
 const WIDE: Limits = Limits {
     bytes: 1 << 20,
     entries: 100,
@@ -28,7 +47,8 @@ fn sec_014_a_copy_keeps_files_and_links_and_never_follows_a_link() -> Result {
     let (source, outside) = tree()?;
     let target = tempfile::tempdir()?;
     let copied = copy_tree(source.path(), target.path(), WIDE)?;
-    assert_eq!(copied, 9, "regular file bytes: alpha + beta");
+    assert_eq!(copied.left_out.count(), 0);
+    assert_eq!(copied.bytes, 9, "regular file bytes: alpha + beta");
     let root = target.path();
     assert_eq!(std::fs::read_to_string(root.join("a.txt"))?, "alpha");
     assert_eq!(

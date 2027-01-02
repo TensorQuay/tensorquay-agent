@@ -42,6 +42,24 @@ impl PutBack {
     }
 }
 
+/// The messages that a task's earlier sandboxes ended without taking.
+#[derive(Default)]
+pub(super) struct Before {
+    /// Put back at its last settling.
+    pub put_back: Vec<Turn>,
+    /// Handed to the last sandbox that left any, whatever ended that and whatever became of them: also one whose replacement came at once, or
+    /// that failed then. They count only for what fails for good ([`Before::ended_twice`]).
+    pub lost: Vec<Turn>,
+}
+
+impl Before {
+    /// Whether this is the second sandbox that ended without taking `turn`. Only such a one is given up; lost with a single one,
+    /// it failed like a start that failed, and goes again if it is the gateway's own (GW-I-870).
+    fn ended_twice(&self, turn: &Turn) -> bool {
+        self.put_back.contains(turn) || self.lost.contains(turn)
+    }
+}
+
 /// Whether the task's work goes on after a sandbox ended.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Ending {
@@ -94,6 +112,8 @@ pub(super) struct Settled {
     pub given_up: Vec<String>,
     /// The messages put back.
     pub put_back: Vec<Turn>,
+    /// The messages that this sandbox ended without taking, and no earlier one: put back, or failed for now.
+    pub lost: Vec<Turn>,
     /// Other tasks' messages that failed here, whose senders are to be told after the commit.
     pub untold: Vec<crate::task_messages::Undelivered>,
 }
@@ -107,7 +127,7 @@ pub(super) async fn settle(
     storage: &Storage,
     task: Uuid,
     ending: Ending,
-    before: &[Turn],
+    before: &Before,
 ) -> Result<Settled, GatewayError> {
     // In flight as `lease::turn_in_flight` has it, without its bound: nobody takes them any more. "Taken" is the
     // runtime's own rule for a resume (`tqa_context`): a user message after the last run's start; asked for each
@@ -169,7 +189,7 @@ pub(super) async fn settle(
             {
                 ended.push(turn);
             }
-            (true, Ending::GoesOn) if before.contains(&turn) => {
+            (true, Ending::GoesOn) if before.put_back.contains(&turn) => {
                 given_up.push(row.route);
                 failed.push(turn);
                 untold.extend(message);
@@ -182,19 +202,36 @@ pub(super) async fn settle(
             (false, _) => ended.push(turn),
         }
     }
-    let settled = Settled {
+    let mut settled = Settled {
         unanswered: unanswered && ending == Ending::GoesOn,
         changed: !(again.is_empty() && failed.is_empty() && ended.is_empty()),
         given_up,
+        lost: put_back.clone(),
         put_back,
         untold,
     };
     set(connection, again, "queued", None).await?;
     set(connection, taken, "delivered", None).await?;
-    let cause = tqa_types::ErrorCode::SandboxFailed.as_str();
-    set(connection, failed, "failed", Some(cause)).await?;
+    settled.lost.extend(fail(connection, failed, before).await?);
     super::access::end_turns(connection, ended).await?;
     Ok(settled)
+}
+
+/// `failed` are failed now. Those given up say so, not as a start that failed: that one goes again by itself, and this would cost
+/// a sandbox each time (GW-I-862). Answers the others.
+async fn fail(
+    connection: &mut PgConnection,
+    failed: Vec<Turn>,
+    before: &Before,
+) -> Result<Vec<Turn>, GatewayError> {
+    let (given_up, once): (Vec<Turn>, Vec<Turn>) = failed
+        .into_iter()
+        .partition(|turn| before.ended_twice(turn));
+    let error = tqa_types::ErrorCode::SandboxFailed.as_str();
+    let cause = Some(crate::actions::held::GIVEN_UP);
+    set(connection, given_up, "failed", Some((error, cause))).await?;
+    set(connection, once.clone(), "failed", Some((error, None))).await?;
+    Ok(once)
 }
 
 async fn run_is_open(connection: &mut PgConnection, task: Uuid) -> Result<bool, GatewayError> {
@@ -202,27 +239,50 @@ async fn run_is_open(connection: &mut PgConnection, task: Uuid) -> Result<bool, 
     Ok(activity.unfinished())
 }
 
-/// `turns` are `status` now; one that waits again is held, as any the runtime gave back.
+/// `turns` are `status` now, a failed one with its error and cause; one that waits again is held, as any the runtime gave back.
 async fn set(
     connection: &mut PgConnection,
     turns: Vec<Turn>,
     status: &str,
-    error: Option<&str>,
+    why: Option<(&str, Option<&str>)>,
 ) -> Result<(), GatewayError> {
     if turns.is_empty() {
         return Ok(());
     }
     let (keys, users): (Vec<String>, Vec<Uuid>) = turns.into_iter().unzip();
     sqlx::query!(
-        "UPDATE idempotency SET execution_status=$3, execution_error=$4, \
+        "UPDATE idempotency SET execution_status=$3, execution_error=$4, execution_cause=$5, \
          held=(held OR ($3='queued' AND route LIKE '%/messages')), updated_at=CURRENT_TIMESTAMP \
          WHERE (key,user_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))",
         &keys,
         &users,
         status,
-        error
+        why.map(|(error, _)| error),
+        why.and_then(|(_, cause)| cause)
     )
     .execute(connection)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Before, Turn};
+
+    // TEST: GW-U-398
+    #[test]
+    fn gw_u_398_given_up_is_only_what_an_earlier_sandbox_left_too() {
+        let turn = |key: &str| -> Turn { (key.to_owned(), uuid::Uuid::nil()) };
+        assert!(!Before::default().ended_twice(&turn("a")), "its first one");
+        let before = Before {
+            put_back: vec![turn("a")],
+            lost: vec![turn("b")],
+        };
+        assert!(before.ended_twice(&turn("a")), "put back once");
+        assert!(
+            before.ended_twice(&turn("b")),
+            "lost with a replaced one, or failed once"
+        );
+        assert!(!before.ended_twice(&turn("c")));
+    }
 }

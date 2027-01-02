@@ -21,7 +21,7 @@ class SseDecoder:
     """Deliver complete JSON records only; partial records never advance a cursor."""
     def __init__(self, max_bytes=MAX_RECORD_BYTES):
         self.max_bytes = max_bytes
-        self.data, self.identity, self.bytes = [], None, 0
+        self.data, self.identity, self.bytes, self.alive = [], None, 0, False
 
     def line(self, line):
         self.bytes += len(line)
@@ -36,10 +36,11 @@ class SseDecoder:
                 except (ValueError, UnicodeError) as error:
                     raise AuditError("invalid SSE JSON") from error
                 require(isinstance(frame, dict), "SSE frame must be an object")
-                value = self.identity, frame
+                require(not self.alive or self.identity is None, "a sign of life with an SSE id")
+                value = None if self.alive else (self.identity, frame)
             else:
                 require(self.identity is None, "SSE id without data")
-            self.data, self.identity, self.bytes = [], None, 0
+            self.data, self.identity, self.bytes, self.alive = [], None, 0, False
             return value
         if line.startswith(b":"):
             return None
@@ -54,6 +55,7 @@ class SseDecoder:
             self.identity = int(value)
         else:
             require(field == b"event", "unexpected SSE field")
+            self.alive = value == b"alive"
         return None
 
     def finish(self):

@@ -2,7 +2,8 @@
 //! Two tiny requests go through the relay's own path: the runtime's encoding, the relay's shaping, the route's
 //! credential and headers, the route's limiter (without queueing) and the protocol's own decoder. On a route that
 //! sends strict tools, up to two more check that a strict tool's string argument keeps its line breaks (GW-U-064). No
-//! user data, at most four upstream requests, and the whole probe within 60 s.
+//! user data, at most four upstream requests, and the whole probe within 60 s. Where the first one finds no endpoint, one empty
+//! request may look for it under `/v1` instead ([`super::probe_v1`]).
 
 use super::probe_slow::steps_until;
 pub(super) use super::probe_slow::{deadline, first_byte, longest_deadline};
@@ -118,6 +119,10 @@ pub(super) struct Failure {
     /// resolves from the gateway's container, so the page offers it only where it would reach this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub container_host: Option<bool>,
+    /// On `endpoint_missing` at an address without a path only: `true` when the protocol's endpoint is at `<address>/v1`
+    /// (GW-U-359), so the page offers that address. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at_v1: Option<bool>,
 }
 
 /// What the probe observed; stored as the route's latest probe.
@@ -192,6 +197,7 @@ pub(super) fn fail(code: &'static str) -> Failure {
         suggestion: None,
         detail: None,
         container_host: None,
+        at_v1: None,
     }
 }
 
@@ -458,7 +464,7 @@ async fn conversation(
             observed.tool_call = Check::Failed;
             return Err(failure);
         }
-        Err(failure) => return Err(failure),
+        Err(failure) => return Err(super::probe_v1::look(route, probe, failure).await),
     };
     observed.reasoning_accepted = route.reasoning.as_ref().map(|_| true);
     if !route.native_tools {
@@ -872,11 +878,7 @@ async fn exchange_as(
         .map_err(|_| fail("protocol_error"))?;
     let mut body: Value = serde_json::from_slice(&encoded).map_err(|_| fail("protocol_error"))?;
     tqa_llm::relay_shaping::shape_request(route, &mut body).map_err(|_| fail("protocol_error"))?;
-    let operation = match route.protocol {
-        Protocol::OpenAiResponses => Operation::Responses,
-        Protocol::AnthropicMessages => Operation::Messages,
-        _ => Operation::Chat,
-    };
+    let operation = Operation::of(route.protocol);
     let bytes = tqa_llm::encode_body(&body).map_err(|_| fail("protocol_error"))?;
     let builder = request::build(probe.client, route, operation, probe.secret.as_ref())
         .map_err(|_| fail("configuration"))?
@@ -982,5 +984,6 @@ pub(super) async fn refuse_status(
         suggestion,
         detail: None,
         container_host: None,
+        at_v1: None,
     })
 }

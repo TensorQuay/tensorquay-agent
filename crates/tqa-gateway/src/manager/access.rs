@@ -70,7 +70,8 @@ pub(super) async fn end_turns(
 
 /// Takes everything that `tasks` could still act with, in the transaction that takes their person's right away: their
 /// sandboxes' tokens and host-key grants, and every turn not yet a run's, also one being sent, or delivered and taken by
-/// no run, which a busy or silent runtime gives back later, or waiting for room (GW-I-691). After the commit: [`SandboxManager::access_ended`].
+/// no run, which a busy or silent runtime gives back later, or waiting for room (GW-I-691) or for an environment (GW-I-860).
+/// After the commit: [`SandboxManager::access_ended`].
 ///
 /// It waits for the turns' rows, in one fixed order, and locks no task's row: a message holds its task's and then
 /// waits for the person's and the share's.
@@ -92,21 +93,27 @@ pub(crate) async fn end_access(
     .await?;
     crate::host_keys::end_tasks(&mut *connection, tasks).await?;
     let turns = sqlx::query!(
-        "SELECT i.key,i.user_id FROM idempotency i LEFT JOIN LATERAL (SELECT e.created_at FROM events e \
+        "SELECT i.key,i.user_id,(i.execution_status='failed' AND i.execution_error IS NOT NULL) AS \"dropped!\" \
+         FROM idempotency i LEFT JOIN LATERAL (SELECT e.created_at FROM events e \
          WHERE e.conversation_id=i.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true \
          WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','waiting','sending') \
-         OR (i.execution_status='failed' AND i.execution_error IS NULL AND i.held) OR (i.execution_status='delivered' \
+         OR (i.execution_status='failed' AND (i.execution_error IS NULL AND i.held OR i.execution_error=ANY($2))) \
+         OR (i.execution_status='delivered' \
          AND i.route='/api/v1/conversations/'||i.conversation_id||'/messages' AND i.team_copy_seq IS NULL \
          AND i.updated_at>COALESCE(latest.created_at,'-infinity'::timestamptz))) \
          ORDER BY i.conversation_id,i.ordinal FOR UPDATE OF i",
-        tasks
+        tasks,
+        &crate::actions::held::START_FAILED.map(str::to_owned)
     )
     .fetch_all(&mut *connection)
     .await?
     .into_iter()
+    // Dropped with a start: taken here in their order too, and given up below.
+    .filter(|row| !row.dropped)
     .map(|row| (row.key, row.user_id))
     .collect();
     end_turns(connection, turns).await?;
+    crate::actions::started_again::give_up(connection, tasks).await?;
     crate::channels::wake::forget(connection, tasks).await
 }
 

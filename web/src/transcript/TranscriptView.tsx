@@ -36,6 +36,8 @@ export type TranscriptViewProps = {
   lines?: readonly Line[];
   /** The last turn's next step when it failed and its helpers will wake it (a lead's, WEB-U-401). */
   failedNext?: string | null;
+  /** How many watchers run while the last run stands as failed: they go on past its time limit (WEB-U-967). */
+  watching?: number;
   /** The reader is an administrator: a failed turn says the step only they can take (WEB-U-780). */
   admin?: boolean;
   /** What the person left out of the task (ADR-0048): each part is one line in its place (WEB-U-737). */

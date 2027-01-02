@@ -368,6 +368,10 @@ impl Wire for MessagesWire {
     fn done(&self) -> bool {
         self.done
     }
+
+    fn calling(&self) -> bool {
+        self.calls > 0
+    }
 }
 
 /// The usage one event reports, for the relay's usage reader: `message_start` carries the input

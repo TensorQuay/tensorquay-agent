@@ -110,7 +110,21 @@ async fn until(
     .fetch_optional(&mut *connection)
     .await?
     .unwrap_or(last.created_at);
-    let newer = match unread {
+    let newer = newer(connection, task, unread, since).await?;
+    Ok((!newer).then(|| last.created_at + Duration::seconds_f64(pause(failed.len()))))
+}
+
+/// Whether a message of `unread` came after `since`.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn newer(
+    connection: &mut PgConnection,
+    task: Uuid,
+    unread: Unread,
+    since: OffsetDateTime,
+) -> Result<bool, GatewayError> {
+    Ok(match unread {
         Unread::Team {
             channel,
             after,
@@ -141,8 +155,18 @@ async fn until(
             .fetch_one(connection)
             .await?
         }
-    };
-    Ok((!newer).then(|| last.created_at + Duration::seconds_f64(pause(failed.len()))))
+    })
+}
+
+/// The keys of the wakes that `task` is due now, as a team's and a channel's pass would send them: for its page, which says when
+/// one that went with a failed start is tried again.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn wakes(state: &State, task: Uuid) -> Result<Vec<String>, GatewayError> {
+    let mut keys = crate::teams::wake::keys(state, task).await?;
+    keys.extend(crate::channels::wake::next::keys(state, task).await?);
+    Ok(keys)
 }
 
 /// When the gateway wakes `task` again by itself, for its page (GW-I-635): the same rule as each wake's. None when its

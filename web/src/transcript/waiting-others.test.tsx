@@ -236,6 +236,48 @@ describe("WEB-U-806 the wakes that go as one turn are one row", () => {
   });
 });
 
+// Found by a review on 1 Jan 2027: a report that no longer goes read as one that is tried again, while another one was.
+describe("WEB-U-950 only a report that the gateway sends again is said to go again", () => {
+  const dropped = (
+    id: string,
+    words: string,
+    reason: NonNullable<QueuedMessage["reason"]>,
+    again = false,
+  ): QueuedMessage => ({
+    ...wake(id, words, "w4", "dropped"),
+    reason,
+    ...(again ? { goes_again: true } : {}),
+  });
+  // The last one of the first three reached an environment and was given up: its reason is that of a start that failed, too.
+  it.each<[string, QueuedMessage["reason"] & string]>([
+    ["of a stopped run", "run_cancelled"],
+    ["of a failed run", "run_failed"],
+    ["that was given up", "sandbox_failed"],
+  ])(
+    "keeps saying that one %s wasn't delivered, in a row of its own",
+    (_, reason) => {
+      render(
+        composer({
+          dropped: [
+            dropped("1", "old", reason),
+            dropped("2", "new", "sandbox_failed", true),
+            dropped("3", "newer", "runtime_start_failed", true),
+          ],
+          startsAgain: {
+            since: "2026-12-25T14:20:00Z",
+            next_at: "2026-12-25T14:35:00Z",
+          },
+        }),
+      );
+      // The first line says since when nothing starts, and when it is tried again.
+      const [, lost, goes] = texts();
+      expect(lost).toBe("Not delivered to the agent: Watcher w4 old");
+      expect(goes).toContain("Watcher w4 · 2 reports new · newer");
+      expect(goes).not.toContain("Not delivered");
+    },
+  );
+});
+
 // ADR-0039 §6: while the desktop is taken over no agent works, and the gateway holds a watcher's wake as any message.
 describe("WEB-U-807 a wake says when it really goes while the desktop is taken over", () => {
   const BACK = "Goes to the agent when you hand back the desktop: ";

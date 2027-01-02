@@ -336,3 +336,33 @@ async fn gw_i_628_a_copy_that_failed_isnt_one_still_being_made(pool: PgPool) -> 
     })
     .await
 }
+
+// TEST: GW-I-878
+/// A person's own copy of a workspace: its programs start, and its key file is still only its owner's.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_878_a_forks_files_keep_their_permission_bits(pool: PgPool) -> TestResult {
+    use std::os::unix::fs::PermissionsExt as _;
+    support::run(pool, async |f| {
+        let (_, owner) = f.admin().await?;
+        let source = workspace(f, &owner, "Source").await?;
+        let (directory, _runtime) = running(f, &owner, "source-task", &source).await?;
+        let modes = [("gradlew", 0o755), ("id_ed25519", 0o600), ("object", 0o444)];
+        for (name, mode) in modes {
+            std::fs::write(directory.join(name), "words")?;
+            std::fs::set_permissions(directory.join(name), std::fs::Permissions::from_mode(mode))?;
+        }
+        let (status, started) = fork(f, &owner, &source, "Copy").await?;
+        assert_eq!(status, 202, "{started}");
+        let copy = started["id"].as_str().ok_or("id")?.to_owned();
+        let done = settled(f, &owner, &copy).await?;
+        assert_eq!(done["state"], "ready", "{done}");
+        let forked = sibling(&directory, &copy)?;
+        for (name, mode) in modes {
+            let found = std::fs::metadata(forked.join(name))?.permissions().mode() & 0o7777;
+            assert_eq!(found, mode, "{name} became {found:o}");
+        }
+        Ok(())
+    })
+    .await
+}

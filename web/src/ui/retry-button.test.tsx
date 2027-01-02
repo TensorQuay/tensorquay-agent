@@ -9,13 +9,17 @@ import { ErrorMessage } from "./ErrorMessage";
 import { RetryButton } from "./RetryButton";
 
 const reload = vi.fn();
-const stream = { readyState: 2 };
-/** Requests that end on the network for `seconds`, one every 3 s, as the app's own asking makes them. */
+const stream = Object.assign(new EventTarget(), { readyState: 2 });
+/**
+ * Requests that end on the network for `seconds`, one every 3 s, as the app's own asking makes them. An open stream goes on
+ * bringing the server's sign of life.
+ */
 const cutFor = (seconds: number) =>
   act(() => {
     for (let at = 0; at <= seconds; at += 3) {
       unanswered();
       vi.advanceTimersByTime(3_000);
+      if (stream.readyState === 1) stream.dispatchEvent(new Event("alive"));
     }
   });
 

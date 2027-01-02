@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import {
   QueryClient,
   QueryClientProvider,
@@ -426,5 +428,37 @@ describe("WEB-U-900 Try again after the model wasn't reached", () => {
     expect(button()).toBeNull();
     act(() => again?.());
     expect(posted).toHaveLength(1);
+  });
+});
+
+// TEST: WEB-U-959
+// What the core records at both ends of a busy server (CORE-E-093 compares itself with the same file).
+// The same for one that writes nothing (CORE-E-086).
+describe("WEB-U-957, WEB-U-959 Try again after a busy or silent model server", () => {
+  const ends = ["busy-ends", "silent-end"].flatMap(
+    (name) =>
+      JSON.parse(
+        readFileSync(`../crates/tqa-core/tests/fixtures/${name}.json`, "utf8"),
+      ) as
+        NonNullable<TurnStory["failed"]> | NonNullable<TurnStory["failed"]>[],
+  );
+
+  it.each(ends)("asks once, at once: $reason", async (failed) => {
+    await open([{ text: "Read the letters", failed }]);
+    const pressed = await screen.findByRole("button", { name: NAME });
+    expect(pressed).toBeVisible();
+    fireEvent.click(pressed);
+    fireEvent.click(pressed);
+    await waitFor(() => expect(button()).toBeNull());
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ text: "Please try again." });
+  });
+
+  it("has all three ends", () => {
+    expect(ends.map(({ reason }) => reason)).toEqual([
+      "rate_limited: asked to wait 600 s",
+      "rate_limited",
+      "no_first_word",
+    ]);
   });
 });

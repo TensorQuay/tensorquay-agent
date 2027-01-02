@@ -147,6 +147,8 @@ export type HeldMessages = {
     | undefined;
   /** When the gateway wakes the agent again by itself after runs that failed (WEB-U-811). */
   nextTry?: string | null;
+  /** What waits for an environment that didn't start, which the gateway tries again by itself (WEB-U-950). */
+  startsAgain?: { since: string; next_at: string } | null;
   /**
    * Stop and send now: stops the run, and every waiting message goes out as the next turn (none is dropped); answers
    * the run it asked to stop (null when none went) or false when it wasn't done, so the block says once what happened
@@ -501,7 +503,8 @@ export function Composer({
             (others ||
               held.dropped.length > 0 ||
               held.lines ||
-              held.nextTry) && (
+              held.nextTry ||
+              held.startsAgain) && (
               <WaitingOthersPart held={held} onGone={handToBox} />
             )}
           {/* One row (§7 Composer): + at its start, the text, then what sends or stops at its end. */}

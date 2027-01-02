@@ -73,6 +73,7 @@ impl StreamAssembler {
             StreamChunk::Withheld => {
                 self.completion.withheld_chunks = self.completion.withheld_chunks.saturating_add(1);
             }
+            StreamChunk::Begun => {}
         }
         Ok(())
     }

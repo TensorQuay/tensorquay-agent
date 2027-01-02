@@ -301,7 +301,7 @@ describe("WEB-U-412 a helper stopped before it started says so", () => {
     await waitFor(() =>
       expect(
         screen.getByText(
-          "This helper was stopped before it started, when its team stopped. It made no changes.",
+          "This helper was stopped before it started. It made no changes.",
         ),
       ).toBeVisible(),
     );
@@ -464,7 +464,7 @@ describe("WEB-U-425 a helper stopped before it started reads Stopped in its head
       { ...ready, conversation_id: helperId(3) },
     ]);
     await screen.findByText(
-      "This helper was stopped before it started, when its team stopped. It made no changes.",
+      "This helper was stopped before it started. It made no changes.",
     );
     const status = () => screen.getByLabelText("Run status");
     await waitFor(() => expect(status()).toHaveTextContent("Stopped"));

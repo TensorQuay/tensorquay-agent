@@ -9,7 +9,7 @@ use bytes::Bytes;
 use futures::Stream;
 use std::{
     collections::VecDeque,
-    future::Future as _,
+    future::Future,
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -17,6 +17,17 @@ use std::{
 use tokio::{sync::mpsc, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 use tqa_types::Sleeper;
+
+/// The wait for the model's first word, from the answer's headers on; `None` once it came, or without a limit.
+type FirstWord<'a> = Option<Pin<Box<dyn Future<Output = ()> + Send + 'a>>>;
+
+/// Ends when the limit for the first word is over; never without one.
+async fn over(word: &mut FirstWord<'_>) {
+    match word {
+        Some(limit) => limit.as_mut().await,
+        None => std::future::pending().await,
+    }
+}
 
 struct State<W> {
     response: reqwest::Response,
@@ -42,8 +53,13 @@ async fn send_chunk(
 
 async fn pump<W: Wire>(mut state: State<W>, sender: mpsc::Sender<Result<StreamChunk, LlmError>>) {
     let cancel = state.cancel.clone();
+    let sleeper = state.sleeper.clone();
+    let mut word: FirstWord<'_> = state
+        .config
+        .first_word_timeout
+        .map(|limit| sleeper.sleep(limit));
     loop {
-        let chunk = match state.next().await {
+        let chunk = match state.next(&mut word).await {
             Ok(Some(chunk)) => chunk,
             Ok(None) => return,
             Err(error) => {
@@ -109,7 +125,7 @@ impl Drop for OwnedStream {
 }
 
 impl<W: Wire> State<W> {
-    async fn next(&mut self) -> Result<Option<StreamChunk>, LlmError> {
+    async fn next(&mut self, word: &mut FirstWord<'_>) -> Result<Option<StreamChunk>, LlmError> {
         loop {
             if self.cancel.is_cancelled() {
                 return Err(LlmError::Cancelled);
@@ -124,14 +140,22 @@ impl<W: Wire> State<W> {
                 self.decode_pending()?;
                 continue;
             }
-            let bytes = deadline(
+            if self.decoder.worded {
+                *word = None;
+            }
+            let read = deadline(
                 self.response.chunk(),
                 self.sleeper.as_ref(),
                 self.config.idle_timeout,
                 &self.cancel,
                 TimeoutKind::Idle,
-            )
-            .await?;
+            );
+            // First, so a server that never pauses between its signs of life is cut too.
+            let bytes = tokio::select! { biased;
+                () = self.cancel.cancelled() => return Err(LlmError::Cancelled),
+                () = over(word) => return Err(LlmError::Timeout(TimeoutKind::FirstWord)),
+                bytes = read => bytes?,
+            };
             match bytes {
                 Ok(Some(bytes)) => self.input = bytes,
                 Ok(None) => return self.finish(),

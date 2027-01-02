@@ -1,4 +1,4 @@
-import { THINK } from "./front/stream.mjs";
+import { THINK } from "./front/stays.mjs";
 import { createConversation, signIn } from "./session";
 import { expect, test } from "./test";
 

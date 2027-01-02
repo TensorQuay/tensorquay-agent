@@ -14,7 +14,8 @@ from soak_stream import (CREATE_RETRY_GAP_SECONDS, DISK_RECOVERY_SECONDS, Recove
 class DecoderTests(unittest.TestCase):
     def test_empty_comments_and_crlf_do_not_create_receipts(self):
         decoder = SseDecoder()
-        for line in (b"\n", b": keep-alive\r\n", b"\r\n"):
+        for line in (b"\n", b": keep-alive\r\n", b"\r\n",
+                     b"event: alive\n", b'data: {"type":"alive"}\n', b"\n"):
             self.assertIsNone(decoder.line(line))
         self.assertIsNone(decoder.line(b"id: 7\r\n"))
         self.assertIsNone(decoder.line(b'data: {"type":"event",\r\n'))

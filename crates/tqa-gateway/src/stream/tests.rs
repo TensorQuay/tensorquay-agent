@@ -2,7 +2,7 @@ use super::{EventQuery, encode};
 use crate::GatewayError;
 use axum::{
     http::{HeaderMap, HeaderValue},
-    response::{IntoResponse, Sse, sse::KeepAlive},
+    response::{IntoResponse, Sse},
 };
 use futures::StreamExt;
 use std::{convert::Infallible, time::Duration};
@@ -98,7 +98,7 @@ fn gw_i_005_pagination_defaults_and_limits_match_the_store() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
-async fn gw_i_007_sse_emits_sequence_ids_json_data_and_keepalive_comments() -> TestResult {
+async fn gw_i_007_sse_emits_sequence_ids_json_data_and_signs_of_life() -> TestResult {
     let durable = ServerFrame::Error {
         seq: Some(7.into()),
         code: ErrorCode::Io,
@@ -121,11 +121,7 @@ async fn gw_i_007_sse_emits_sequence_ids_json_data_and_keepalive_comments() -> T
     ])
     .chain(futures::stream::pending());
     let response = Sse::new(items)
-        .keep_alive(
-            KeepAlive::new()
-                .interval(Duration::from_secs(15))
-                .text("keep-alive"),
-        )
+        .keep_alive(super::alive(Duration::from_secs(15)))
         .into_response();
     let mut stream = response.into_body().into_data_stream();
     let first = stream.next().await.ok_or("missing control")??;
@@ -137,8 +133,36 @@ async fn gw_i_007_sse_emits_sequence_ids_json_data_and_keepalive_comments() -> T
     assert!(second.contains("id: 7\n"));
     assert!(second.contains("\\nline two"));
     tokio::time::advance(Duration::from_secs(15)).await;
-    let comment = stream.next().await.ok_or("missing comment")??;
-    assert_eq!(std::str::from_utf8(&comment)?, ": keep-alive\n\n");
+    let sign = stream.next().await.ok_or("missing sign of life")??;
+    // An event, which a page hears; without an id, so `Last-Event-ID` stays; an object, as every other record's data.
+    assert_eq!(
+        std::str::from_utf8(&sign)?,
+        "event: alive\ndata: {\"type\":\"alive\"}\n\n"
+    );
+    Ok(())
+}
+
+// TEST: GW-U-399
+/// A page calls a stream lost that says nothing for longer than the sign of life it counts on, whatever the installation has set.
+#[tokio::test(start_paused = true)]
+async fn gw_u_399_a_quiet_stream_says_alive_at_least_every_fifteen_seconds() -> TestResult {
+    for (set, comes) in [(5, 5), (15, 15), (120, 15), (300, 15)] {
+        let quiet = futures::stream::pending::<Result<axum::response::sse::Event, Infallible>>();
+        let response = Sse::new(quiet)
+            .keep_alive(super::alive(Duration::from_secs(set)))
+            .into_response();
+        let mut stream = response.into_body().into_data_stream();
+        for sign in 1..=2 {
+            let before = tokio::time::Instant::now();
+            let said = stream.next().await.ok_or("no sign of life")??;
+            assert!(said.starts_with(b"event: alive\n"), "{said:?}");
+            assert_eq!(
+                before.elapsed().as_secs(),
+                comes,
+                "set to {set} s, sign {sign}"
+            );
+        }
+    }
     Ok(())
 }
 

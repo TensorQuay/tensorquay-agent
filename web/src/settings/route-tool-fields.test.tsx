@@ -128,6 +128,28 @@ describe("WEB-U-057 tool calls and instructions in the route form", () => {
     expect(withProtocol(chat, "anthropic_messages").reset).toBe(false);
   });
 
+  // Found on 1 Jan 2027 with two real models: nothing of a task's input came from the cache, as a new route had it off.
+  it("WEB-U-964 a route that becomes a Messages one asks for the cache, and gives it back with the protocol", () => {
+    const chat = toDraft("messages", route("messages"));
+    expect(chat.cache_hint).toBe("none");
+    const cached = withProtocol(chat, "anthropic_messages").draft;
+    expect(cached.cache_hint).toBe("anthropic_cache_control");
+    expect(withProtocol(cached, "openai_chat").draft.cache_hint).toBe("none");
+    // Prefix sends nothing in this protocol, so the blocks take its place; between the other two it stays.
+    const prefix = { ...chat, cache_hint: "prefix" as const };
+    expect(withProtocol(prefix, "anthropic_messages").draft.cache_hint).toBe(
+      "anthropic_cache_control",
+    );
+    expect(withProtocol(prefix, "openai_responses").draft.cache_hint).toBe(
+      "prefix",
+    );
+    // No change of protocol, no change of the cache.
+    const off = { ...cached, cache_hint: "none" as const };
+    expect(withProtocol(off, "anthropic_messages").draft.cache_hint).toBe(
+      "none",
+    );
+  });
+
   // Found on 21 Dec 2026 on 18.5.1: the page opened such a route on the defaults, and saving another change wiped both.
   it("WEB-U-680 opens a route with its instructions and first-response settings, and saving another change keeps them", async () => {
     const fake = fakeRoutes({
@@ -662,6 +684,82 @@ describe("WEB-U-287 a server without the route's protocol endpoint", () => {
         "This route speaks Chat Completions. Check the address (it often ends in /v1), or edit the route and try Responses or Messages under Advanced › Connection.",
       ),
     ).toBeVisible();
+  });
+});
+
+// TEST: WEB-U-931
+// A server without the protocol's endpoint at the route's address, where the check found it under /v1 (GW-U-359; met on 31 Dec
+// 2026 with an address as other tools take it): the address that works, in one click, and no advice to change the protocol.
+describe("WEB-U-931 an address without /v1", () => {
+  const WORDS =
+    "The server has an endpoint for Messages at https://models.example.invalid/v1.";
+  async function check(base_url: string, at_v1: boolean | undefined) {
+    const fake = fakeRoutes({
+      routes: [route("local", { base_url, protocol: "anthropic_messages" })],
+      probes: {
+        local: probeResult("failed", {
+          ok: false,
+          failure: {
+            code: "endpoint_missing",
+            status: 405,
+            excerpt: "405 Not Allowed",
+            ...(at_v1 === undefined ? {} : { at_v1 }),
+          },
+        }),
+      },
+    });
+    show(fake.api);
+    await screen.findByRole("table", { name: "Model routes" });
+    rowAction("Local model", "Check route Local model");
+    fireEvent.click(
+      within(dialog()).getByRole("button", { name: "Run check" }),
+    );
+    return within(dialog()).findByRole("region", { name: "Check result" });
+  }
+
+  it.each([
+    "https://models.example.invalid",
+    "https://models.example.invalid/",
+  ])("offers %s with /v1, unsaved", async (base_url) => {
+    const result = await check(base_url, true);
+    expect(within(result).getByText(WORDS)).toBeVisible();
+    expect(result).not.toHaveTextContent("This route speaks Messages.");
+    expect(
+      within(dialog())
+        .getAllByRole("status")
+        .some((line) => line.textContent?.includes(WORDS)),
+    ).toBe(true);
+    // The first answer's words stay.
+    expect(within(result).getByText("405 Not Allowed")).toBeVisible();
+    fireEvent.click(
+      within(result).getByRole("button", {
+        name: "Use https://models.example.invalid/v1",
+      }),
+    );
+    await waitFor(() => {
+      expect(within(page()).getByLabelText("Address")).toHaveValue(
+        "https://models.example.invalid/v1",
+      );
+    });
+    expect(
+      within(page()).getByText(
+        "Changed the address to https://models.example.invalid/v1. Save the route, then check it again.",
+      ),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ["a gateway that doesn't say", "https://models.example.invalid", undefined],
+    ["nothing found there", "https://models.example.invalid", false],
+    ["an address with a path", "https://models.example.invalid/api", true],
+  ])("keeps the words without an offer for %s", async (_, base_url, at_v1) => {
+    const result = await check(base_url, at_v1);
+    expect(
+      within(result).getByText(
+        "This route speaks Messages. Check the address (it often ends in /v1), or edit the route and try Chat Completions or Responses under Advanced › Connection.",
+      ),
+    ).toBeVisible();
+    expect(within(result).queryByRole("button", { name: /^Use / })).toBeNull();
   });
 });
 

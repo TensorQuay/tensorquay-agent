@@ -61,6 +61,9 @@ pub(crate) async fn message(
     if let Some(zone) = &body.time_zone {
         crate::auth::time_zone::keep(&state, user.id, zone).await?;
     }
+    // A helper that never read its brief reads it before the person's words (GW-I-842).
+    crate::conversations::authorize(&state, &user, &id, false).await?;
+    Box::pin(crate::teams::first_turn::before_message(&state, &id)).await?;
     let mut copied = None;
     let response =
         super::store::dispatch_copying(&state, &user, &id, (action, Some(&mut copied))).await;

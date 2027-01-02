@@ -3,6 +3,7 @@ public_origin = "http://localhost:8080"
 models_path = "deploy/examples/models.toml"
 session_ttl = 86400
 event_payload_cap_bytes = 65536
+# Seconds after which a quiet event stream says that it lives, 1 to 300. Since 18.7.1 more than 15 counts as 15.
 stream_keepalive = 15
 
 [storage]

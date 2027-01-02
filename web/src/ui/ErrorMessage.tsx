@@ -1,7 +1,7 @@
 "use client";
 
 import { ApiError, type StoreReason } from "../api/error";
-import { useOutOfReach } from "../api/use-reach";
+import { useOutOfReach, useSlowReach } from "../api/use-reach";
 import { useT } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n/translate";
 
@@ -31,6 +31,7 @@ const STORE: Readonly<Record<StoreReason, MessageKey>> = {
 export function ErrorMessage({ error }: { error: Error | string | null }) {
   const t = useT();
   const out = useOutOfReach();
+  const slow = useSlowReach();
   if (!error) return null;
   // The database's trouble says why, with no countdown: the wait is the database's, not a second's (D6).
   if (error instanceof ApiError && error.code === "store_unavailable")
@@ -48,8 +49,11 @@ export function ErrorMessage({ error }: { error: Error | string | null }) {
             error.status >= 500 && error.code === "invalid_response"
               ? "error.server"
               : // Trying again can't help while no request of the page gets through (WEB-U-729).
-                out && (error.code === "network" || error.code === "timeout")
-                ? "error.unreached"
+                (out || slow) &&
+                  (error.code === "network" || error.code === "timeout")
+                ? slow
+                  ? "error.notYet"
+                  : "error.unreached"
                 : (COPY[error.code] ?? "error.generic"),
           )
         : error.message;

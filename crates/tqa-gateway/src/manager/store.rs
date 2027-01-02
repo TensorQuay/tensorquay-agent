@@ -33,7 +33,8 @@ impl SandboxManager {
     /// The record is for the replacement now, and what its lost sandbox had been handed is settled as at any sandbox's end
     /// (`settle`): its token is revoked and its removal confirmed, so nothing is left that could still take a message, and
     /// one that never reached the journal is the replacement's first turn (GW-I-574). Each replacement gets it: how often a
-    /// task's sandbox may be lost is the limit there is (`losses`), so none counts as put back here.
+    /// task's sandbox may be lost is the limit there is (`losses`), so none counts as put back here. That they were lost is kept
+    /// for the end that fails.
     pub(super) async fn starts_anew(&self, task: &ConversationId) -> Result<(), GatewayError> {
         let id = crate::conversations::uuid(task)?;
         let settled = self
@@ -49,13 +50,16 @@ impl SandboxManager {
                     &self.services.storage,
                     id,
                     ending,
-                    &[],
+                    &super::settle::Before::default(),
                 )
                 .await?;
                 transaction.commit().await?;
                 Ok(settled)
             })
             .await?;
+        if !settled.lost.is_empty() {
+            self.lost.now(id, settled.lost);
+        }
         self.reset_record(id).await?;
         if settled.changed {
             self.notify_queue(task, None).await;
@@ -329,7 +333,10 @@ impl SandboxManager {
         if ending == super::settle::Ending::Over {
             self.start_failures.forget(id);
         }
-        let before = self.put_back.of(id);
+        let before = super::settle::Before {
+            put_back: self.put_back.of(id),
+            lost: self.lost.of(id),
+        };
         let settled = self.bounded(async {
             let mut transaction = self.services.pool.begin().await?;
             // As append and `close_when` take it: what the sandbox journaled is stored, and nothing more comes.
@@ -353,6 +360,13 @@ impl SandboxManager {
             self.stands_in_line(task, None);
         }
         self.put_back.now(id, settled.put_back);
+        // Kept over an end that was handed nothing: a start that failed in between is no proof that one takes them.
+        if ending == super::settle::Ending::Over || !settled.lost.is_empty() {
+            self.lost.now(id, settled.lost);
+        }
+        if settled.changed {
+            crate::actions::started_again::look();
+        }
         self.tell_senders(task, settled.untold);
         if !settled.given_up.is_empty() {
             let cause = GatewayError::Sandbox {

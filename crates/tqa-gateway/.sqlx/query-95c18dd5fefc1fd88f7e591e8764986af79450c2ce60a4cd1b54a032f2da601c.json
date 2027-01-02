@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.conversation_id AS \"task!\", MAX(i.updated_at) AS \"last!\" FROM idempotency i JOIN conversations c ON c.id = i.conversation_id WHERE i.execution_status = 'failed' AND i.execution_error = ANY($1) AND c.state = 'active' AND i.execution_cause IS DISTINCT FROM $2 AND (starts_with(i.key, 'watcher-wake:') OR starts_with(i.key, 'watchers-ended:')) GROUP BY i.conversation_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "conversation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "last!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "95c18dd5fefc1fd88f7e591e8764986af79450c2ce60a4cd1b54a032f2da601c"
+}

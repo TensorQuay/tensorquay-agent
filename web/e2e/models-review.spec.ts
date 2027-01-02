@@ -129,6 +129,56 @@ test("WEB-E2E-039 a server without the route's protocol endpoint", async ({
   await capture(page, "check-endpoint-missing");
 });
 
+// TEST: WEB-E2E-397
+test("WEB-E2E-397 an address without /v1: the one click, unsaved, then the check passes", async ({
+  page,
+}) => {
+  const host = "https://a-rather-long-name.models.example.invalid:8443";
+  await signIn(page);
+  await page.goto("/settings/models");
+  await addRoute(page, "versionless-e2e", host);
+  const { result } = await runCheck(page, "Route versionless-e2e");
+  await expect(
+    result.getByText(
+      `The server has an endpoint for Chat Completions at ${host}/v1.`,
+    ),
+  ).toBeVisible();
+  const use = result.getByRole("button", { name: `Use ${host}/v1` });
+  await axe(page);
+  await capture(page, "check-address-without-v1");
+  // On a phone the long address stays within the dialog.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await use.scrollIntoViewIfNeeded();
+  const [button, area] = await Promise.all([
+    use.boundingBox(),
+    result.boundingBox(),
+  ]);
+  expect(button && area).toBeTruthy();
+  expect(button!.x + button!.width).toBeLessThanOrEqual(
+    area!.x + area!.width + 1,
+  );
+  await capture(page, "check-address-without-v1-390");
+  if (size) await page.setViewportSize(size);
+  await use.click();
+  const form = routePage(page);
+  const address = form.getByLabel("Address", { exact: true });
+  await expect(address).toHaveValue(`${host}/v1`);
+  await expect(address).toBeFocused();
+  // Nothing is saved by the click.
+  await page.goto("/settings/models");
+  const before = await runCheck(page, "Route versionless-e2e");
+  await before.result.getByRole("button", { name: `Use ${host}/v1` }).click();
+  await routePage(page).getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByText("Saved route Route versionless-e2e."),
+  ).toBeVisible();
+  const again = await runCheck(page, "Route versionless-e2e");
+  await expect(again.result).toContainText(
+    "Verified: this route works for tasks.",
+  );
+});
+
 test("WEB-E2E-039 a server refusing usage reporting: the suggestion lands on its box", async ({
   page,
 }) => {

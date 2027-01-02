@@ -7,6 +7,7 @@
 //! that run is given; that race isn't made to happen here.)
 //! RT-I-129: the run itself says, in its own sequence, that a watcher started or was stopped in it (27 Dec 2026: an
 //! environment lost during that run took the watcher with it, and nobody could tell the agent).
+//! RT-I-134: a run that reaches its time limit ends alone: the watcher lives, and the next run has its full time.
 //! RT-I-105: a lead that watches reads, in the very run that started the watcher, that a helper on its files waits.
 #[path = "support/fixture.rs"]
 mod support;
@@ -347,5 +348,118 @@ async fn rt_i_129_a_start_a_stopped_run_did_not_tell_is_told_after_it() -> TestR
     let at = places(&names, "watcher.started");
     assert_eq!(at.len(), 1, "{names:?}");
     assert!(at[0] > places(&names, "run.cancelled")[0], "{names:?}");
+    stop(shutdown, task).await
+}
+
+/// The stored events' names after the last one named `mark`.
+fn after(names: &[(tqa_types::Seq, String)], mark: &str) -> Vec<String> {
+    let from = names
+        .iter()
+        .rposition(|(_, name)| name == mark)
+        .map_or(0, |at| at + 1);
+    names[from..].iter().map(|(_, name)| name.clone()).collect()
+}
+
+/// The run was cut at its time limit, its command's call says so, and the watcher's two lines came after it as one wake.
+fn cut_then_woken(f: &Fixture) {
+    let stored = f.gateway.stored();
+    let reasons: Vec<&str> = stored
+        .iter()
+        .filter_map(|frame| match frame {
+            ServerFrame::Event {
+                event: Event::RunFailed { reason, .. },
+                ..
+            } => Some(reason.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reasons, ["budget.wall_clock"]);
+    assert!(
+        results(f)
+            .iter()
+            .any(|result| result.contains("the run ran out of time")),
+        "{:?}",
+        results(f)
+    );
+    let names = journaled(f);
+    whole(&names);
+    assert!(
+        places(&names, "watcher.woke")[0] > places(&names, "run.failed")[0],
+        "the report waits for the run's end: {names:?}"
+    );
+    let woke: Vec<Vec<String>> = stored
+        .iter()
+        .filter_map(|frame| match frame {
+            ServerFrame::Event {
+                event: Event::WatcherWoke { lines, .. },
+                ..
+            } => Some(lines.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(woke, [["one", "two"]], "one wake with both lines");
+}
+
+// TEST: RT-I-134
+/// The limit falls into a command. The command's call says so, the watcher goes on, what it printed meanwhile comes after
+/// the run as one wake, and the next run counts its time from zero.
+#[tokio::test(flavor = "multi_thread")]
+async fn rt_i_134_a_watcher_outlives_a_run_at_its_time_limit() -> TestResult {
+    let scripts = vec![
+        shell("sleep 30"),
+        shell("while [ ! -e go ]; do sleep 0.05; done; echo went"),
+        answer(),
+    ];
+    let f = Fixture::new(scripts).await?;
+    f.gateway.set_bound(true);
+    // Shorter than a command's own two minutes, so that the run's limit is what ends it.
+    let mut limited = serde_json::to_value(support::session()?)?;
+    limited["limits"]["wall_clock_secs"] = serde_json::json!(60);
+    f.gateway
+        .set_session(tqa_types::ClientFrame::parse(&serde_json::to_vec(
+            &limited,
+        )?)?)?;
+    let name = format!("tqa-watch-rt-i-134-{}", std::process::id());
+    let testing = tqa_runtime::testing::TestingHooks::default();
+    *testing.watch_socket.lock().map_err(|_| "lock")? = Some(name.clone());
+    let (shutdown, task) = f.launch_with(testing)?;
+    f.gateway.wait_for_registrations(1).await?;
+    f.gateway.send(user()).await?;
+    reached(&f, "tool.start", &task).await?;
+    let started = ask(
+        &name,
+        Request::Start {
+            command:
+                "echo one; echo two; n=0; while :; do n=$((n + 1)); echo $n > beat; sleep 0.1; done"
+                    .into(),
+        },
+    )
+    .await?;
+    assert_eq!(started.id.as_deref(), Some("w1"), "{started:?}");
+    let beat = f.directory.path().join("workspace").join("beat");
+    support::wait_for(|| beat.exists()).await?;
+
+    f.advance_when_idle(Duration::from_secs(61)).await?;
+    reached(&f, "run.failed", &task).await?;
+    reached(&f, "watcher.woke", &task).await?;
+    cut_then_woken(&f);
+
+    // The next run: 50 s more, which only a time counted from zero has room for.
+    f.gateway.send(user()).await?;
+    support::wait_for(|| places(&journaled(&f), "tool.start").len() == 2).await?;
+    f.advance_when_idle(Duration::from_secs(50)).await?;
+    std::fs::write(f.directory.path().join("workspace").join("go"), "")?;
+    reached(&f, "run.completed", &task).await?;
+    let names = journaled(&f);
+    whole(&names);
+    assert_eq!(places(&names, "run.failed").len(), 1, "{names:?}");
+    assert!(places(&names, "watcher.ended").is_empty(), "{names:?}");
+    assert!(
+        !after(&names, "run.completed").contains(&"watcher.woke".to_owned()),
+        "nothing is told twice: {names:?}"
+    );
+    let first = std::fs::read_to_string(&beat).unwrap_or_default();
+    support::wait_for(|| std::fs::read_to_string(&beat).unwrap_or_default() != first).await?;
+    assert!(!task.is_finished(), "the runtime is still running");
     stop(shutdown, task).await
 }

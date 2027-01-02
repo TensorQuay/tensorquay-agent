@@ -21,3 +21,6 @@ export function useOutOfReach(): "lost" | "cutOff" | null {
   );
   return online && (reach === "lost" || reach === "cutOff") ? reach : null;
 }
+
+/** Whether requests only wait while a stream of the page goes on (WEB-U-962): a reload wouldn't help. */
+export const useSlowReach = () => useReach() === "slow";

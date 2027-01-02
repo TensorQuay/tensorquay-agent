@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { api } from "../api/client";
+import { whileInSight } from "../api/in-sight";
 import { serverClock } from "../api/server-clock";
 import { openEventStream } from "../api/stream";
 
@@ -35,6 +36,11 @@ export function useTranscript(
             predicate: ({ state }) => state.status === "error",
           });
         },
+        // As after a dropped line: notices that only a stream brings live are stored, and read from there.
+        onAwake: () => {
+          for (const key of ["conversation", "key-uses", "egress-refusals"])
+            void query.invalidateQueries({ queryKey: [key, id] });
+        },
         read: (after) => api.events(id, after),
         readRecord: () => api.conversation(id),
         // Only a page that knows whether its task ran holds the task's replay (WEB-U-580).
@@ -43,7 +49,14 @@ export function useTranscript(
   );
   useEffect(() => {
     store.connect(id);
-    return () => store.dispose();
+    const leave = whileInSight(
+      () => store.rest(),
+      () => store.wake(),
+    );
+    return () => {
+      leave();
+      store.dispose();
+    };
   }, [store, id]);
   const status = record?.run_status;
   const at = record?.last_activity_at;

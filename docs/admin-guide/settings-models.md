@@ -1,7 +1,7 @@
 # Settings: models and decision engines
 
 ## Models
-<!-- Tests: GW-U-153, GW-U-154, WEB-U-039 (including the route check, 099b-2), WEB-U-181, WEB-U-095, GW-U-092, WEB-U-056, WEB-U-057, WEB-U-058, WEB-U-061, WEB-U-281, WEB-U-283..WEB-U-295, WEB-U-559, WEB-U-560, WEB-E2E-006, WEB-E2E-039, WEB-E2E-040. -->
+<!-- Tests: GW-U-153, GW-U-154, WEB-U-039 (including the route check, 099b-2), WEB-U-181, WEB-U-095, GW-U-092, WEB-U-056, WEB-U-057, WEB-U-058, WEB-U-061, WEB-U-281, WEB-U-283..WEB-U-295, GW-U-359..GW-U-361, WEB-U-931, WEB-U-932, WEB-E2E-397, WEB-U-559, WEB-U-560, WEB-E2E-006, WEB-E2E-039, WEB-E2E-040. -->
 A model route is one model on one server, with the credential and settings the gateway uses to call it. People pick a
 route by its display name when they start or continue a task.
 
@@ -88,7 +88,10 @@ Some failures say what to try next:
 - No endpoint for the route's protocol (a 404 or 405 on the check's own request, not a model the server doesn't
   know): "The server has no endpoint for this route's protocol at this address." It names the protocol the route
   speaks and the two others to try under **Advanced** › **Connection**, and says the address often ends in `/v1`. A model
-  name the server doesn't know still reads "The server does not know this model or address."
+  name the server doesn't know still reads "The server does not know this model or address." Some tools add `/v1`
+  themselves, so their address lacks it. Where the address has no path, the check therefore looks once, with an empty
+  request, at the same address with `/v1`. If the endpoint is there, the result names that address, and **Use** with the
+  address opens the route with it, unsaved: save it, then check again.
 - A server that wants a key, when the route has none: "The server asks for a key, and this route has none." **Add a
   key** opens the route at its **Key**, unsaved: type it, save, then check again.
 - A server that refuses usage reporting: the rest of the check worked without it, and **Edit the route with this
@@ -183,8 +186,14 @@ in for you to save.
 **Requests per minute** left empty set no limit. **First response within** is how many seconds to wait for the model's
 first answer (5 to 900). Left empty, it is 300 for a model on this computer (no key, or an address on this computer or
 the container host), which may read a long prompt for minutes on CPU, and 60 otherwise; while a task waits past 10
-seconds, the page says "Waiting for the model to start answering…". **Capabilities** are **Tool calls**, **Parallel tool calls**,
+seconds, the page says "Waiting for the model to start answering…". A server that answers and then writes nothing, neither
+an answer nor any thinking, is cut ten minutes after this time and asked once more; then the run ends. A fallback model, where one is set, is asked
+at once instead. For a model that
+thinks longer than that without showing it, enter a longer time here. **Capabilities** are **Tool calls**, **Parallel tool calls**,
 **Image input**, **This model can hear**, **Ask the server for token usage** and **Caching** (**None**, **Prefix** or **Cache control blocks**).
+A route whose protocol is **Messages** starts with **Cache control blocks**: without them such a model keeps nothing between
+two steps, and a task's whole history is paid for in full each time. The check of such a route without them says so and
+offers to fill them in; a server that refuses them makes the next check fail, which then offers to take them out again.
 **Ask the server for token usage** is on by default: tasks ask the model server to report the tokens each reply used, which budgets and the
 usage pages count. Turn it off only for a server that refuses the request: the route's check then fails and offers to
 turn it off for you.

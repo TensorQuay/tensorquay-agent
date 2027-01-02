@@ -48,7 +48,7 @@ for (const protocol of PROTOCOLS)
     page,
     baseURL,
   }) => {
-    test.setTimeout(budget(1, 420_000));
+    test.setTimeout(budget(1, 540_000));
     if (!baseURL) throw new Error("The driver must supply the stack origin");
     await signedIn(page);
     const id = await task(
@@ -117,7 +117,8 @@ for (const protocol of PROTOCOLS)
       // The header says it in our words; the turn's end quotes the server's and says what helps.
       await expect(status(page)).toHaveText(
         "Failed: The model server had an error or was overloaded",
-        { timeout: scaled(90_000) },
+        // A busy server is waited for, two minutes in all (CORE-E-092).
+        { timeout: scaled(180_000) },
       );
       const outcome = page.locator(".turn-outcome").last();
       await expect(outcome).toContainText("The provider said: Overloaded");

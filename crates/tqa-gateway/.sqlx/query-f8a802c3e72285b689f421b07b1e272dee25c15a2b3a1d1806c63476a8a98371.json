@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT key,user_id,queued_frame,created_at FROM idempotency WHERE conversation_id=$1 AND execution_status='waiting' ORDER BY ordinal DESC LIMIT $2 FOR UPDATE",
+  "query": "SELECT key,user_id,queued_frame,created_at FROM idempotency WHERE conversation_id=$1 AND (execution_status='waiting' OR ($3 AND execution_status='failed' AND execution_error=ANY($4) AND starts_with(key,'watcher-wake:'))) AND ordinal IN (SELECT n.ordinal FROM idempotency n WHERE n.conversation_id=$1 AND (n.execution_status='waiting' OR ($3 AND n.execution_status='failed' AND n.execution_error=ANY($4) AND starts_with(n.key,'watcher-wake:'))) ORDER BY n.ordinal DESC LIMIT $2) ORDER BY ordinal FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -51,7 +51,9 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Int8"
+        "Int8",
+        "Bool",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -61,5 +63,5 @@
       false
     ]
   },
-  "hash": "b7cf6519753f4f4355aaaa92311ec6a67dfaad4bf548bae5cb0c799b1b0a0714"
+  "hash": "f8a802c3e72285b689f421b07b1e272dee25c15a2b3a1d1806c63476a8a98371"
 }

@@ -142,6 +142,7 @@ export function TranscriptTurns({
   viewer = null,
   lines = NO_LINES,
   failedNext = null,
+  watching = 0,
   admin = false,
   leftOut = NO_PARTS,
   going = null,
@@ -334,7 +335,13 @@ export function TranscriptTurns({
                   </span>
                 ) : (
                   <span
-                    data-tone={turn.status === "failed" ? "danger" : "muted"}
+                    data-tone={
+                      turn.status === "failed"
+                        ? "danger"
+                        : turn.outcome.seen
+                          ? undefined
+                          : "muted"
+                    }
                   >
                     {turn.outcome.reason}
                   </span>
@@ -376,6 +383,10 @@ export function TranscriptTurns({
                   ) : (
                     turn.outcome.next
                   ))}
+                {index === newest &&
+                  turn.outcome.timeUp &&
+                  watching > 0 &&
+                  ` ${t("fail.watcherGoesOn", { count: watching })}`}
                 {turn.outcome.code && (
                   <>
                     {" "}
@@ -422,7 +433,12 @@ export function TranscriptTurns({
             )}
             {(turn.summary || turn.endedAt) && (
               <div className="turn-footer">
-                <RunEnded status={turn.status} at={turn.endedAt} now={now} />
+                <RunEnded
+                  status={turn.status}
+                  silent={turn.status === "completed" && turn.outcome !== null}
+                  at={turn.endedAt}
+                  now={now}
+                />
                 {turn.summary && (
                   <p
                     className="turn-summary type-label muted"

@@ -566,6 +566,8 @@ export function LiveConversation({
   // "Your workspace starts empty" only when it is: a task can open on a workspace with files (a screen review
   // before 17.0).
   const empty = useWorkspaceEmpty(conversation.id, beginning);
+  /** A helper's page before its first turn: what became of it (WEB-U-969). */
+  const unstarted = beginning ? team.outputs.start : null;
   // The transcript's props stay the same while the person types, so a keystroke doesn't re-render it (WEB-U-151).
   const { show: showPanel } = panel;
   const { setDraft } = actions;
@@ -636,6 +638,7 @@ export function LiveConversation({
     teamStopped: stoppedBefore(transcript, team.outputs.stoppedByPerson),
     // Only while the page shows that it never ran: a helper stopped after it started reads its run's end.
     helperStopped: beginning && team.outputs.stoppedLine !== null,
+    helperStart: unstarted,
   };
   // As refusedAgain decides it: a message kept but not started is said on its card (WEB-U-637).
   const barRefused =
@@ -772,6 +775,7 @@ export function LiveConversation({
             {beginning && (
               <p className="conversation-empty muted">
                 {team.outputs.stoppedLine ??
+                  unstarted?.line ??
                   t(empty === true ? "live.empty" : "live.begin")}
               </p>
             )}
@@ -792,6 +796,7 @@ export function LiveConversation({
                   lines={lines}
                   leftOut={leftOut}
                   going={going}
+                  watching={now.run.status === "failed" ? watchers.length : 0}
                   failedNext={carriesOnNext(
                     team.outputs.leadCarriesOn,
                     composerReason(
@@ -907,7 +912,11 @@ export function LiveConversation({
             workspaceWait={workspaceWait}
             sending={actions.sending}
             cancelling={actions.cancelling}
-            disabledReason={switching ? t("live.changingEnvironment") : null}
+            disabledReason={
+              switching
+                ? t("live.changingEnvironment")
+                : (unstarted?.locked ?? null)
+            }
             value={actions.draft}
             onChange={actions.setDraft}
             attachments={attachments}
@@ -931,6 +940,7 @@ export function LiveConversation({
                 mine: own,
               },
               nextTry: held.nextTry,
+              startsAgain: held.startsAgain,
               onCancel: held.remove,
               onSendNow: actions.sendNow,
               // How the page saw that run end: "Stopped" only for a run really stopped (WEB-U-648).

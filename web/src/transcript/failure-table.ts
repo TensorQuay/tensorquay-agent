@@ -281,6 +281,12 @@ const REQUEST: Failure = {
   next: "fail.gwForbiddenNext",
   admin: "fail.modelCheckAdminNext",
 };
+/** It held the line open for minutes without a word; a model that thinks unseen needs more time (WEB-U-957). */
+const NO_WORD: Failure = {
+  reason: "fail.noFirstWord",
+  next: "fail.laterOrModelNext",
+  admin: "fail.noFirstWordAdminNext",
+};
 const MODEL_COPY: Readonly<Record<string, Failure>> = {
   unavailable: TROUBLE,
   rate_limited: LIMITED,
@@ -292,6 +298,7 @@ const MODEL_COPY: Readonly<Record<string, Failure>> = {
   body_too_large: BROKEN,
   io: LINK,
   timeout: LINK,
+  no_first_word: NO_WORD,
   tool_catalog_limit: TOO_MANY_TOOLS,
   registry: SETTINGS,
   unsupported_protocol: SETTINGS,

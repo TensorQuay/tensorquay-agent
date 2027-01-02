@@ -29,6 +29,14 @@ impl Operation {
             _ => Method::POST,
         }
     }
+    /// The completion a task asks for on a route of this protocol.
+    pub(super) fn of(protocol: Protocol) -> Self {
+        match protocol {
+            Protocol::OpenAiResponses => Self::Responses,
+            Protocol::AnthropicMessages => Self::Messages,
+            _ => Self::Chat,
+        }
+    }
     /// The protocol a route must speak for this completion operation.
     pub(super) fn protocol(self) -> Option<Protocol> {
         match self {

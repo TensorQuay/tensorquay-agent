@@ -101,9 +101,9 @@ async fn core_u_052_a_rejected_request_fails_with_the_providers_words() -> TestR
 async fn core_u_052_each_retry_says_why_and_the_final_failure_keeps_the_last_words() -> TestResult {
     let h = Harness::new(
         vec![
-            http_body(503, "overloaded, attempt one"),
-            http_body(503, r#"{"message":"overloaded, attempt two"}"#),
-            http_body(503, "overloaded, attempt three"),
+            http_body(502, "overloaded, attempt one"),
+            http_body(502, r#"{"message":"overloaded, attempt two"}"#),
+            http_body(502, "overloaded, attempt three"),
         ],
         ToolRegistry::new(),
     )?;
@@ -119,8 +119,8 @@ async fn core_u_052_each_retry_says_why_and_the_final_failure_keeps_the_last_wor
     assert_eq!(
         retries(&events),
         vec![
-            ("http 503".into(), Some("overloaded, attempt one".into())),
-            ("http 503".into(), Some("overloaded, attempt two".into())),
+            ("http 502".into(), Some("overloaded, attempt one".into())),
+            ("http 502".into(), Some("overloaded, attempt two".into())),
         ]
     );
     assert_eq!(

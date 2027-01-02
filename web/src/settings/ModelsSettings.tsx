@@ -66,6 +66,13 @@ export function ModelsSettings({ me, api }: { me: User; api: RoutesApi }) {
   return <Models api={api} />;
 }
 
+/** A check goes by the route as the list has it now: one opened right after a save began with the route before it (WEB-U-965). */
+function current(open: Open, items: readonly RouteItem[]): Open {
+  if (!open || !("check" in open)) return open;
+  const now = items.find((item) => item.name === open.check.name);
+  return now ? { ...open, check: now } : open;
+}
+
 function Models({ api }: { api: RoutesApi }) {
   const t = useT();
   const cache = useQueryClient();
@@ -176,7 +183,7 @@ function Models({ api }: { api: RoutesApi }) {
       />
       <RouteDialogs
         api={api}
-        dialog={shown}
+        dialog={current(shown, items)}
         onClose={() => {
           setAsked(null);
           setDialog(null);
@@ -222,6 +229,7 @@ function RouteDialogs({
           contextWindow={dialog.check.context_window}
           address={dialog.check.base_url}
           protocol={dialog.check.protocol}
+          caching={dialog.check}
           keyless={dialog.check.auth.kind === "none"}
           api={api}
           onClose={onClose}

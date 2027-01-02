@@ -16,6 +16,9 @@ pub enum TimeoutKind {
     /// Waiting for further response bytes.
     #[error("idle read")]
     Idle,
+    /// Waiting for the model's first word while the server sent signs of life, or nothing.
+    #[error("first word")]
+    FirstWord,
 }
 
 /// A transient connection failure observed before response headers or model output.
@@ -242,6 +245,33 @@ impl LlmError {
                 }
         )
     }
+    /// Whether the server says that it has no room now: a limit or an overload, which passes by itself and says nothing of
+    /// the request. An empty account answered as a limit isn't one, nor is a refusal of the gateway's own.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        let busy = matches!(
+            self,
+            Self::RateLimited { .. }
+                | Self::Unavailable { .. }
+                | Self::Http {
+                    status: 429 | 503 | 529,
+                    ..
+                }
+        );
+        busy && !self
+            .provider_code()
+            .is_some_and(|code| EMPTY_ACCOUNT_WORDS.iter().any(|part| code.contains(part)))
+    }
+    /// The time the model server itself named before another attempt.
+    #[must_use]
+    pub const fn retry_after(&self) -> Option<Duration> {
+        match self {
+            Self::RateLimited { retry_after, .. } | Self::Unavailable { retry_after, .. } => {
+                *retry_after
+            }
+            _ => None,
+        }
+    }
     /// Returns a stable diagnostic code, independent of explanatory text.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -251,6 +281,7 @@ impl LlmError {
             Self::GatewayRefused { .. } => "gateway",
             Self::RateLimited { .. } | Self::Throttled { .. } => "rate_limited",
             Self::Unavailable { .. } | Self::ServerFailed { .. } => "unavailable",
+            Self::Timeout(TimeoutKind::FirstWord) => "no_first_word",
             Self::Timeout(_) => "timeout",
             Self::StreamCut { .. } => "stream_cut",
             Self::Protocol(_) | Self::Model { .. } => "protocol",

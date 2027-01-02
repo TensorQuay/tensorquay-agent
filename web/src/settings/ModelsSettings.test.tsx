@@ -834,7 +834,7 @@ describe("WEB-U-285 the route form's hints", () => {
     await go("Add route");
     const address = within(page()).getByLabelText("Address");
     expect(address).toHaveAccessibleDescription(
-      "The provider's API address, such as https://api.openai.com/v1.",
+      "The provider's API address, such as https://api.openai.com/v1. Some tools leave /v1 out: add it here.",
     );
     expect(within(page()).getByLabelText("Model")).toHaveAccessibleDescription(
       "The model's name as the server knows it. Once the route is saved, List models shows what the server offers.",
@@ -849,7 +849,7 @@ describe("WEB-U-285 the route form's hints", () => {
       within(page()).getByRole("radio", { name: "Something else" }),
     );
     expect(address).toHaveAccessibleDescription(
-      "The server's API address, usually ending in /v1.",
+      "The server's API address, usually ending in /v1. Some tools leave /v1 out: add it here.",
     );
   });
 
@@ -862,12 +862,32 @@ describe("WEB-U-285 the route form's hints", () => {
     expect(
       within(page()).getByLabelText("Address"),
     ).toHaveAccessibleDescription(
-      "The server's API address, usually ending in /v1.",
+      "The server's API address, usually ending in /v1. Some tools leave /v1 out: add it here.",
     );
     expect(
       within(page()).getByLabelText("Model"),
     ).not.toHaveAccessibleDescription(/List models/);
   });
+});
+
+// TEST: WEB-U-932
+// The general Address hint says that other tools leave /v1 out, whatever protocol the route speaks.
+describe("WEB-U-932 the Address hint says where /v1 goes", () => {
+  it.each(["openai_chat", "openai_responses", "anthropic_messages"] as const)(
+    "for %s",
+    async (protocol) => {
+      show(fakeRoutes({ routes: [route("local", { protocol })] }).api);
+      await go("Edit route Local model");
+      fireEvent.click(
+        within(page()).getByRole("button", { name: "Change the address" }),
+      );
+      expect(
+        within(page()).getByLabelText("Address"),
+      ).toHaveAccessibleDescription(
+        "The server's API address, usually ending in /v1. Some tools leave /v1 out: add it here.",
+      );
+    },
+  );
 });
 
 // WEB-U-286: adding a hosted route with the Key left empty, the gateway's refusal names what is on screen, not a secret

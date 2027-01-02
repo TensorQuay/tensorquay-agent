@@ -53,6 +53,13 @@ pub(in crate::runner) struct HeldMedia {
     pub(super) carried: Carried,
 }
 
+impl HeldMedia {
+    /// Whether the latest request's files may be why the server failed: then it is asked with fewer of them.
+    pub(super) fn may_be_why(&self, error: &LlmError) -> bool {
+        server_failed(error) && self.carried != Carried::default()
+    }
+}
+
 /// The call a tool result answers.
 struct Reading<'a> {
     call: &'a ToolCall,

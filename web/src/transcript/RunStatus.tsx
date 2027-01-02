@@ -56,10 +56,12 @@ type RunWords = {
    */
   teamStopped?: boolean;
   /**
-   * A helper its team's stop stopped before it ran (WEB-U-425, the screenshots of 17.0's release candidate): it reads
+   * A helper that was stopped before it ran (WEB-U-425, the screenshots of 17.0's release candidate): it reads
    * Stopped, never Ready, as its page says it was stopped before it started.
    */
   helperStopped?: boolean;
+  /** A helper that hasn't worked yet: what became of it, never Ready (WEB-U-969). */
+  helperStart?: { word: string; tone: string } | null;
 };
 
 /** The state's words: the header's short one and its whole, and the sentence that the page says (WEB-U-638). */
@@ -77,6 +79,7 @@ function useRunWords({
   teamPending = false,
   teamStopped = false,
   helperStopped = false,
+  helperStart = null,
 }: RunWords) {
   const [now, setNow] = useState(() => Date.now());
   const working = isWorking(transcript, stored, storedAt);
@@ -131,6 +134,10 @@ function useRunWords({
       });
     else if ((teamStopped && ended === "completed") || helperStopped)
       status = over(t("run.stopped"), "muted", { whole: true });
+    else if (helperStart)
+      status = over(helperStart.word, helperStart.tone, {
+        whole: helperStart.tone === "danger",
+      });
     else if (leadWaiting && ended === "completed")
       status = over(leadWaiting, "muted", {
         short: t(leadGaveUp ? "run.stopped" : "run.waitingShort"),
