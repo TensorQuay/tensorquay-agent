@@ -60,7 +60,7 @@ const limits = seededMap(
     seeded("agent_teams.token_budget", {
       value: 2_000_000,
       min: 10_000,
-      max: 100_000_000,
+      max: 1_000_000_000_000_000,
       unit: "tokens",
       applies: "next_team",
     }),

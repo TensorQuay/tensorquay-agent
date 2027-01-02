@@ -134,6 +134,8 @@ async fn a_run_failure_with_nul_in_its_reason_ends_the_run(pool: PgPool) -> Test
                     code: ErrorCode::SandboxFailed,
                     provider_message: None,
                     too_long: None,
+                    provider_code: None,
+                    failure: None,
                 },
             ))
             .await?;

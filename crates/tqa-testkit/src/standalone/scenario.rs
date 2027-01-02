@@ -524,7 +524,10 @@ impl Reply {
                 Output::ToolCall { arguments, .. } => {
                     templated |= has_placeholder(arguments).map_err(invalid)?;
                 }
-                Output::Text { text } => templated |= quotes_request(text).map_err(invalid)?,
+                Output::Text { text } => {
+                    templated |= quotes_request(text).map_err(invalid)?
+                        | quotes_history(text).map_err(invalid)?;
+                }
                 Output::Reasoning { .. } => {}
             }
         }
@@ -617,7 +620,7 @@ fn compile(
 }
 
 /// A reply with `seq_of` or `task_of` placeholders, or text quoting its request, compiled per request (TK-U-042,
-/// TK-U-055, TK-U-056).
+/// TK-U-055, TK-U-056, TK-U-069).
 pub(super) struct Template {
     reply: Reply,
     turn: usize,
@@ -627,10 +630,11 @@ impl Template {
     /// The reply for a request whose body is `body`: each `{"seq_of": {"type": T, "from": F}}` argument becomes the
     /// latest seq the request's history names as `seq="N" type="T" from="F"` (a team read's block, ADR-0034), and each
     /// `{"task_of": "<title>"}` the id of the latest `list_tasks` line titled exactly that (ADR-0042); each
-    /// `{request:<JSON pointer>}` in a text the value at that pointer in `body` (ADR-0047's end-to-end test).
+    /// `{request:<JSON pointer>}` in a text the value at that pointer in `body` (ADR-0047's end-to-end test), and each
+    /// `{after:<words>}` the word that follows the last of these words in the history (WEB-E2E-284).
     ///
     /// # Errors
-    /// A placeholder the history doesn't answer, named, never a fallback seq; or a reply that won't compile.
+    /// A placeholder the history doesn't answer, named, never a fallback; or a reply that won't compile.
     pub(super) fn resolve(&self, body: &Value) -> Result<Response, String> {
         let mut texts = Vec::new();
         strings(body, &mut texts);
@@ -638,7 +642,7 @@ impl Template {
         for event in &mut reply.events {
             match event {
                 Output::ToolCall { arguments, .. } => fill(arguments, &texts)?,
-                Output::Text { text } => *text = quote_request(text, body),
+                Output::Text { text } => *text = quote_history(&quote_request(text, body), &texts)?,
                 Output::Reasoning { .. } => {}
             }
         }
@@ -667,6 +671,48 @@ fn quotes_request(text: &str) -> Result<bool, &'static str> {
         rest = &after[end + 1..];
     }
     Ok(found)
+}
+
+/// The opening of a text's placeholder for a word of its history (TK-U-069).
+const HISTORY_WORD: &str = "{after:";
+
+/// Whether `text` takes words from its history, each placeholder `{after:<words>}`, closed; `Err` naming the rule when one
+/// isn't.
+fn quotes_history(text: &str) -> Result<bool, &'static str> {
+    let shape = "{after:...} takes the words before the wanted one and is closed by }";
+    let mut rest = text;
+    let mut found = false;
+    while let Some((_, after)) = rest.split_once(HISTORY_WORD) {
+        let (words, following) = after.split_once('}').ok_or(shape)?;
+        if words.trim().is_empty() {
+            return Err(shape);
+        }
+        found = true;
+        rest = following;
+    }
+    Ok(found)
+}
+
+/// `text` with each `{after:<words>}` replaced by what stands between the last of these words in `history` and the next
+/// space; `Err` naming the words when the history doesn't hold them. The placeholders were checked when the scenario loaded.
+fn quote_history(text: &str, history: &[&str]) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(HISTORY_WORD) {
+        let Some((words, following)) = after.split_once('}') else {
+            break;
+        };
+        let word = history
+            .iter()
+            .rev()
+            .find_map(|said| said.rsplit_once(words)?.1.split_whitespace().next())
+            .ok_or_else(|| format!("after: the conversation's history holds no {words:?}"))?;
+        out.push_str(before);
+        out.push_str(word);
+        rest = following;
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// `text` with each `{request:<pointer>}` replaced by the value at that pointer in `body`: a string as it is, another

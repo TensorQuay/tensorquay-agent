@@ -57,6 +57,7 @@ impl Execution<'_> {
             delay_ms: 0,
             reason: format!("native_tools withheld={withheld}"),
             provider_message: None,
+            provider_code: None,
             fallback_problem: None,
         })
         .await?;
@@ -103,6 +104,7 @@ impl Execution<'_> {
             delay_ms: 0,
             reason: format!("native_tools refused (status {status})"),
             provider_message: error.provider_message(),
+            provider_code: error.provider_code(),
             fallback_problem: None,
         })
         .await?;

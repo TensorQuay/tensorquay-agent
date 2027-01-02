@@ -3,7 +3,7 @@
 /// The protocol version implemented by these types.
 pub const PROTOCOL_VERSION: u16 = 1;
 /// The revision of protocol 1 these types implement; see [`crate::PROTOCOL_REVISIONS`] (ADR-0026).
-pub const PROTOCOL_REVISION: u16 = 18;
+pub const PROTOCOL_REVISION: u16 = 19;
 /// The lowest runtime revision a gateway built from these types accepts; keep every check a `<` comparison against
 /// it. ADR-0035 raised it to 9: a revision-8 runtime can't read a `session.config` without the policy. Revision 10
 /// raised it to 10: an older runtime can't read a history that holds a `reply_cut` failure. Revision 11 leaves it at
@@ -28,6 +28,20 @@ pub const WATCHERS_REVISION: u16 = 17;
 /// The first revision whose runtime gives a model sound (the route snapshot's `hearing`): an older one refuses the
 /// field as unknown, so it isn't sent, and its model hears nothing.
 pub const HEARING_REVISION: u16 = 18;
+/// The first revision in which a person can leave a part of their task out (ADR-0048): a runtime below it gets no message
+/// that carries a choice, and a gateway below it isn't told `left_out_unreadable`.
+pub const LEFT_OUT_REVISION: u16 = 19;
+/// The revision whose gateway gives a runtime a task's history by the page's size, from the task's last summary on, with every
+/// choice of what is left out.
+pub const HISTORY_FROM_SUMMARY_REVISION: u16 = 19;
+/// The revision that tells the running watchers outside the journal (`watchers.now`, ADR-0042).
+pub const WATCHERS_NOW_REVISION: u16 = 19;
+/// The most watchers a task runs at once.
+pub const MAX_WATCHERS: usize = 3;
+/// The most bytes of a watcher's command.
+pub const MAX_WATCHER_COMMAND_BYTES: usize = 4096;
+/// The most parts of one task that can be left out at once.
+pub const MAX_LEFT_OUT_PARTS: usize = 64;
 /// The longest the gateway's relay may wait between a model's answer chunks (`[relay] idle_timeout` at most). The
 /// runtime's own wait on the relay is a little longer, so the gateway is always the bound that ends an answer and logs
 /// why (decided on 21 Nov 2026).

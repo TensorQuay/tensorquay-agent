@@ -496,8 +496,11 @@ struct Due {
     failed: Option<i64>,
 }
 
-/// The members with an unread message that wakes them, in `only`'s channel or in all.
-async fn due(state: &State, only: Option<Uuid>) -> Result<Vec<Due>, GatewayError> {
+/// The members with an unread message that wakes them, in `only`'s channel or in all, and those of them that may not run.
+async fn unread_by(
+    state: &State,
+    only: Option<Uuid>,
+) -> Result<(Vec<Due>, Vec<Uuid>), GatewayError> {
     let due: Vec<Due> = sqlx::query!(
         "SELECT m.channel_id AS \"channel!\", m.conversation_id AS \"conversation!\", m.read_seq, cv.owner_id, \
                 cv.runtime_revision, ch.budget, ch.spent_tokens, \
@@ -537,9 +540,16 @@ async fn due(state: &State, only: Option<Uuid>) -> Result<Vec<Due>, GatewayError
         .into_iter()
         .map(|(member, _)| member)
         .collect();
+    Ok((due, refused))
+}
+
+/// The members a wake is due for, in `only`'s channel or in all.
+async fn due(state: &State, only: Option<Uuid>) -> Result<Vec<Due>, GatewayError> {
+    let (due, refused) = unread_by(state, only).await?;
     if refused.is_empty() {
         return Ok(due);
     }
+    let mut connection = state.pool.acquire().await?;
     // Marked before the person lost the agent's workspace to an earlier release, which left the marks (GW-I-461).
     // One message's row that is held, or fails, never keeps the others' wakes waiting; the next pass takes it.
     if let Err(error) = forget_free(&mut connection, &refused).await {
@@ -716,6 +726,7 @@ async fn deliver(state: &State, due: &Due, hop: i16) -> Result<bool, GatewayErro
         team_wake: None,
         channel_wake: Some(Box::new(ChannelWake { channel, after })),
         origin: None,
+        left_out: None,
     };
     let user = crate::teams::first_turn::person(state, due.owner).await?;
     let id: tqa_types::ConversationId = due
@@ -839,6 +850,8 @@ mod ended;
 pub(crate) use ended::{Ending, run_ended};
 #[path = "wake_leaving.rs"]
 mod leaving;
+#[path = "wake_next.rs"]
+pub(crate) mod next;
 pub(crate) use leaving::{channel_in, channel_of, gone, withdraw, withdrawn};
 
 /// The member's reads were answered up to `seq`: its place moves there, never back (A2).

@@ -1795,6 +1795,10 @@
         "watching": {
           "type": "boolean"
         },
+        "watchers": {
+          "type": "integer",
+          "minimum": 0
+        },
         "size": {
           "$ref": "#/definitions/AdminSandboxSize"
         },
@@ -1845,6 +1849,7 @@
         "stops_at",
         "kept_on",
         "watching",
+        "watchers",
         "size",
         "usage",
         "can_stop",

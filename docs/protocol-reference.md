@@ -38,7 +38,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 |---|---|---|
 | `session.ready` | both | The sandbox's state and queue position; unsequenced, sent before replay and on each change |
 | `event` | both | One durable event (below), always with its `seq` |
-| `error` | both | A classified failure (`ErrorCode`, below), with a `seq` when it concerns one frame |
+| `error` | both | A classified failure (`ErrorCode`, below), with a `seq` when it concerns one frame; `cause` says why an environment didn't start, one word of `StartCause`, from the gateway only (revision 19) |
 | `heartbeat` | link, runtime → gateway | Run supervisor liveness every 30 s; never stored or sent on |
 | `workspace.reply` | link, runtime → gateway | One part of a workspace request's answer; never stored |
 | `screen.upload` | link, runtime → gateway | A chunk of a screenshot for the gateway's store |
@@ -46,6 +46,9 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `screen.reset` | link, runtime → gateway | A desktop run's end reset is over: `ok` (the profile emptied) and `ready` (the browser back and focused; absent: true); `kept` (absent: false) when the task keeps its sign-in and the profile stayed (revision 15) |
 | `message.queue` | client | The messages waiting behind the task's run changed |
 | `task.titled` | client | The model named the task |
+| `history.left_out.changed` | client | What the person left out of the task changed (ADR-0048): the whole list, as `LeftOutPart`s |
+| `watchers.now` | both | The watchers that run in the task's sandbox now, as `RunningWatcher`s, after each start, end and registration, also during a run; never stored (revision 19, ADR-0042) |
+| `run.loading` | both | The run has begun and its runtime still loads the earlier part of the task: said after three seconds, then every three; the run's next event ends it; never stored (revision 19, ADR-0048) |
 | `team.changed` | client | The task's agent team changed (ADR-0034) |
 | `screen.notice` | client | A screen notice the gateway stored (ADR-0039); a hand-back carries what ended it, `ended`, and with `sandbox_ended` its `why` (section 6, amended 19 Dec 2026) |
 | `host_key.used` | client | The run used a host key, once per run and key (ADR-0037) |
@@ -72,7 +75,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `compaction` | Older turns were replaced by a structured summary |
 | `usage` | Token usage |
 | `budget.warning` | A run budget reached its warning threshold |
-| `provider.retry` | A model attempt failed and another follows after back-off; a text-protocol retry names what was wrong (`fallback_problem`), never the reply's content |
+| `provider.retry` | A model attempt failed and another follows after back-off; a text-protocol retry names what was wrong (`fallback_problem`), never the reply's content; `provider_code` names the provider's own error code when it is a plain one (revision 19) |
 | `route.fallback` | The run moved to another route after its route failed |
 | `decision` | A decision the engine made and the loop applied (ADR-0013) |
 | `decision.fallback` | The loop set the engine's answer aside for the step |
@@ -83,9 +86,10 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `screen.capture` | A screenshot a `computer` call took, stored before it is journaled (ADR-0039) |
 | `sandbox.state` | The sandbox's lifecycle state changed |
 | `run.completed` | The run ended successfully |
-| `run.cancelled` | The run stopped after a cancel |
-| `run.failed` | The run stopped with a classified failure. When the conversation was too long for the model, it also says how many tokens the model takes, and how many the conversation had if the server named them (`TooLong`). |
+| `run.cancelled` | The run stopped after a cancel; `cause` when the gateway ended it because its person may no longer run it, one word of `EndCause` (revision 19) |
+| `run.failed` | The run stopped with a classified failure; `failure` says what kind: the provider refused the content, somebody has to act first, or it may pass (revision 19, ADR-0048), and `provider_code` names the provider's own error code when it is a plain one (revision 19). When the conversation was too long for the model, it also says how many tokens the model takes, and how many the conversation had if the server named them (`TooLong`). |
 | `run.resumed` | A journaled run resumed at a complete step |
+| `history.left_out` | What the person left out of the task for the agent: every part, as `LeftOutPart`s, an empty list when everything is back; written just before the message that carried it (revision 19, ADR-0048) |
 | `watcher.started` | A watcher started, with its id and command; journaled between runs, or in the run that started it, after a tool's result (revision 17, ADR-0042) |
 | `watcher.woke` | What a watcher printed (its lines, how many were left out) or its `WatcherExit`: a wake of its task, which the gateway makes the task's next turn; journaled between runs, never shown itself (revision 17, ADR-0042) |
 | `watcher.ended` | A watcher ended, with its `WatcherEndReason`: it exited (with its status), the agent or the person stopped it, or the sandbox ended |
@@ -121,6 +125,7 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
 | `decision_engine_budget_spent` | The decision engine used its budget for the period |
 | `reply_cut` | The model's reply hit its output limit while the run's own budget was left |
 | `host_keys_unsupported` | The environment's runtime is too old to take host keys; the run goes on without them |
+| `left_out_unreadable` | What the person left out can't be read from the journal; nothing is sent until they bring it back (revision 19, ADR-0048) |
 | `approvals_removed` | Written only by the upgrade, for a run parked for an approval when ADR-0035 removed them |
 | `permission_binding` | retired: an approval binding that no longer held (ADR-0008, superseded) |
 
@@ -143,6 +148,10 @@ The schema's remaining definitions, by area; their fields and bounds are in the 
 - **Host keys:** `HostKeyGrant`, `HostKeyScheme`, `HostKeyOutcome`.
 - **Agent teams:** `Brief`, `LeadBrief`, `TeamWake`, `WorkspaceMode`.
 - **Channels** (ADR-0014's amendment of 20 Nov 2026, revision 16): `ChannelWake`, `ChannelId`.
+- **Causes** (revision 19): `StartCause` (`engine`, `host`, `image`, `setting`, `slow`, `environment`, `network`, `agent_settings`, `no_answer`, `too_old`), `EndCause` (`account_off`, `workspace_access`)
+- **Watchers** (ADR-0042, revision 19): `RunningWatcher` (one that runs now: its id, its command, when it started)
+- **Going back in a task** (ADR-0048, revision 19): `LeftOutPart` (a left-out part's first and last event), `RunFailure`
+  (`refused`, `action_needed`, `passing`).
 - **Watchers and task messages** (ADR-0042, revision 17): `TurnOrigin` (a turn's source on `user.message` and
   `message.user`: a watcher, or another of the person's tasks with its hop), `WatcherEndReason`, `WatcherExit`.
 - **Computer use:** `CapturePhase`, `ScreenEvidence`, `ScreenNoticeKind`, `ScreenNoticeReason`, `ScreenPerson`,

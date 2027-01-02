@@ -123,10 +123,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 deploy/tests/demo.py --suite egress
-          for module in web_admin web_key_use web_connector web_host_keys; do
+          for module in web_admin web_key_use web_connector web_host_keys web_refused_stays; do
             PYTHONPATH=crates/tqa-sandbox/tests python3 -m "egress.$module"
           done
           PYTHONPATH=crates/tqa-sandbox/tests python3 -m egress.web_connector --profile
+          PYTHONPATH=crates/tqa-sandbox/tests python3 -m egress.web_key_use --push
       - name: Keep the suites' evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

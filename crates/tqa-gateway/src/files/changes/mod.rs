@@ -10,7 +10,7 @@ mod live;
 pub(crate) mod manifest;
 pub(crate) mod store;
 
-pub(crate) use endpoints::{diff, run_changes};
+pub(crate) use endpoints::{changed_since, diff, run_changes};
 
 use crate::{
     GatewayConfig, GatewayError, files::endpoints::blocking, files::path, manager::Services,

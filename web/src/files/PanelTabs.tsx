@@ -9,12 +9,15 @@ import { TabList } from "../ui/Tabs";
 
 import { FILES_PANEL_ID } from "./use-files-panel";
 
+/**
+ * The panel's views. "context", what the agent read, is no tab: it opens from the task's menu, so the tabs' names keep
+ * their room beside a desktop task's Screen (WEB-E2E-384).
+ */
 export type PanelTab = "files" | "changes" | "context" | "screen";
 
 const TABS: readonly (readonly [PanelTab, MessageKey])[] = [
   ["files", "files.tabFiles"],
   ["changes", "files.tabChanges"],
-  ["context", "files.tabContext"],
   // A desktop task's live screen (ADR-0039 §5), only while its environment declares a desktop.
   ["screen", "screen.title"],
 ];
@@ -22,11 +25,11 @@ const TABS: readonly (readonly [PanelTab, MessageKey])[] = [
 export function PanelTabs({
   current,
   onTab,
-  shown = ["files", "changes", "context"],
+  shown = ["files", "changes"],
 }: {
   current: PanelTab;
   onTab: (tab: PanelTab) => void;
-  /** The tabs there is something to show in (the Context tab only once a run loaded something). */
+  /** The tabs there is something to show in. */
   shown?: readonly PanelTab[];
 }) {
   const t = useT();

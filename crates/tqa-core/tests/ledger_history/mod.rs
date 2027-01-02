@@ -275,6 +275,7 @@ pub async fn next_turn_journal(
     h.sink_with(MemorySink::new(&history));
     let (provider, sink) = (h.provider.clone(), h.sink.clone());
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

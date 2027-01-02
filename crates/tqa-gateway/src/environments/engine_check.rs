@@ -76,6 +76,7 @@ impl TemplateCheck for EngineCheck {
         let rootfs = self
             .rootfs
             .as_deref()
+            .filter(|_| !request.rootfs_under_way)
             .map(|backend| backend as &dyn RootfsSource);
         outcome(verify(&self.files, rootfs, &verify_request).await)
     }
@@ -124,6 +125,7 @@ pub async fn check_template_image(
         sandbox_env: &sandbox_env,
         acknowledged_secret_files: &none,
         scan_bounds: config.template_scan,
+        rootfs_under_way: false,
     };
     tokio::time::timeout(super::checks::CHECK_TIMEOUT, engine.check(&request))
         .await

@@ -16,7 +16,9 @@ export type HelperView = {
   conversation: string;
   name: string;
   state: HelperState;
-  /** How many runs are ahead of a queued helper. */
+  /** The admission reason, if supplied. Older and newer gateways may omit it or send a new value. */
+  reason?: string | undefined;
+  /** Place in the slot queue, counting from 1. */
   position?: number | undefined;
   /** Whose files it works on: the lead's, taken in turns (`my_files`), or its own copy (WEB-U-393). */
   workspace?: "my_files" | "own_copy" | undefined;

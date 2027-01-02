@@ -108,7 +108,7 @@ impl RepositoryCloner for GitCloner {
     }
 }
 /// The `PATH` the clone gets, and where `git` is looked up.
-const GIT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
+pub(crate) const GIT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 
 /// `git` as a tool process, found on `path`; a missing `git` is `Io`, as a failed start always was.
 fn git_command(path: &str) -> Result<Command, CloneError> {

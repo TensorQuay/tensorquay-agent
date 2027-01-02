@@ -5,7 +5,8 @@
 //! refuses its members `team_stopped` but lets its lead finish its answer; an ended team's tasks are ordinary tasks
 //! again, charged nothing to the team. GW-I-261: the budget's stop is carried out within a second. GW-I-275: a model call
 //! cut off before its server reported usage (a stop mid-reply) still adds its spend, the relay's estimate, to the
-//! person's usage and to the team's budget, and both say it is an estimate.
+//! person's usage and to the team's budget, and both say it is an estimate. GW-I-854, GW-I-855: an answer's tokens are
+//! counted, once, whatever else writes to the team at that moment.
 #[path = "support/fixture.rs"]
 mod support;
 use secrecy::ExposeSecret;
@@ -30,17 +31,19 @@ fn registry(server: &FakeModelServer) -> Result<tqa_llm::Registry> {
     ))?)
 }
 
+/// What each answer reports: 40 tokens.
+fn usage() -> Scripted {
+    Scripted::Usage(tqa_llm::Usage {
+        prompt_tokens: 30,
+        completion_tokens: 10,
+        cached_tokens: None,
+        reasoning_tokens: None,
+    })
+}
+
 /// A model server answering `answers` requests, each reporting 40 tokens.
 async fn server(answers: usize) -> Result<FakeModelServer> {
-    let script = Script::new(vec![
-        Scripted::Text("done".into()),
-        Scripted::Usage(tqa_llm::Usage {
-            prompt_tokens: 30,
-            completion_tokens: 10,
-            cached_tokens: None,
-            reasoning_tokens: None,
-        }),
-    ]);
+    let script = Script::new(vec![Scripted::Text("done".into()), usage()]);
     Ok(FakeModelServer::start(vec![script; answers], Arc::new(tqa_llm::TokioSleeper)).await?)
 }
 
@@ -816,6 +819,177 @@ async fn gw_i_397_at_its_share_a_helper_is_marked_stopped_before_its_turns_are_d
         .await
         .map_err(|_| "the helper's queued turn outlived its stop")??;
         Ok(())
+    })
+    .await;
+    model.shutdown().await?;
+    result
+}
+
+/// Whether a session of this test's database waits for a lock in a statement that begins with `statement`.
+async fn waits(f: &Fixture, statement: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() \
+         AND wait_event_type = 'Lock' AND starts_with(query, $1))",
+    )
+    .bind(statement)
+    .fetch_one(&f.pool)
+    .await?)
+}
+
+/// A second writer's transaction. In a deadlock the database ends the gateway's side: this one never looks for one.
+async fn second_writer(f: &Fixture) -> Result<sqlx::Transaction<'static, sqlx::Postgres>> {
+    let mut held = f.pool.begin().await?;
+    sqlx::query("SET LOCAL deadlock_timeout = '60s'")
+        .execute(&mut *held)
+        .await?;
+    Ok(held)
+}
+
+/// One answer of 40 tokens took a team of 30 past every line: counted once, told once, and the team has ended.
+async fn counted_once(f: &Fixture, t: &Team) -> TestResult {
+    assert_eq!(spent(f, t.id, 40).await?, 40, "counted, and only once");
+    let ended = tokio::time::timeout(support::liveness(), async {
+        loop {
+            let (state, reason): (String, Option<String>) =
+                sqlx::query_as("SELECT state, stop_reason FROM agent_teams WHERE id = $1")
+                    .bind(t.id)
+                    .fetch_one(&f.pool)
+                    .await?;
+            if state == "ended" {
+                return Ok::<_, Box<dyn std::error::Error>>(reason);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .map_err(|_| "the team past its budget never ended")??;
+    assert_eq!(ended.as_deref(), Some("budget"));
+    assert_eq!(notices(f, t.channel).await?, 1, "80 % is told once");
+    let usage: Vec<(Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT prompt_tokens, completion_tokens FROM usage WHERE conversation_id = $1",
+    )
+    .bind(Uuid::parse_str(t.lead.as_str())?)
+    .fetch_all(&f.pool)
+    .await?;
+    assert_eq!(
+        usage,
+        [(Some(30), Some(10))],
+        "the person's usage has it too"
+    );
+    assert_eq!(spent(f, t.id, 40).await?, 40, "and still once at the end");
+    Ok(())
+}
+
+/// The model server's pause in an answer, until the test lets it go on.
+struct Gate(tokio::sync::Semaphore);
+impl tqa_types::Sleeper for Gate {
+    fn sleep(&self, _: std::time::Duration) -> futures::future::BoxFuture<'_, ()> {
+        Box::pin(async {
+            let _ = self.0.acquire().await;
+        })
+    }
+}
+
+// TEST: GW-I-854
+// A helper's start holds the lead's conversation and then writes to the team's log. The count wrote the team twice, and
+// for the second time the database also locks that conversation: each waited for the other, and the count was lost.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_854_an_answer_is_counted_while_a_helper_is_being_started(pool: PgPool) -> TestResult {
+    let gate = Arc::new(Gate(tokio::sync::Semaphore::new(0)));
+    let pause = Scripted::Delay(std::time::Duration::from_secs(1));
+    let script = Script::new(vec![pause, Scripted::Text("done".into()), usage()]);
+    let model = FakeModelServer::start(vec![script], gate.clone()).await?;
+    let result = support::run_configured(pool, Some(registry(&model)?), ENABLED, async |f| {
+        let t = team_with(f, 30).await?;
+        let task = Uuid::parse_str(t.lead.as_str())?;
+        // The start comes while the model answers, and the answer ends while the start goes on.
+        let start = async {
+            tokio::time::timeout(support::liveness(), async {
+                while model.requests().is_empty() {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .map_err(|_| "the model was never asked")?;
+            let mut start = second_writer(f).await?;
+            sqlx::query("SELECT owner_id FROM conversations WHERE id = $1 FOR UPDATE")
+                .bind(task)
+                .execute(&mut *start)
+                .await?;
+            gate.0.close();
+            Ok::<_, Box<dyn std::error::Error>>(start)
+        };
+        let (answer, start) = tokio::join!(call(f, &t.lead), start);
+        let mut start = start?;
+        assert_eq!(answer?.0, 200);
+        // Counted beside the start, or waiting for it.
+        let waited = tokio::time::timeout(support::liveness(), async {
+            loop {
+                if waits(f, "UPDATE agent_teams").await? {
+                    return Ok::<_, Box<dyn std::error::Error>>(true);
+                }
+                let spent: i64 =
+                    sqlx::query_scalar("SELECT spent_tokens FROM agent_teams WHERE id = $1")
+                        .bind(t.id)
+                        .fetch_one(&f.pool)
+                        .await?;
+                if spent > 0 {
+                    return Ok(false);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .map_err(|_| "the answer was neither counted nor waiting")??;
+        sqlx::query("UPDATE channels SET last_seq = last_seq WHERE id = $1")
+            .bind(t.channel)
+            .execute(&mut *start)
+            .await?;
+        start.commit().await?;
+        counted_once(f, &t).await?;
+        assert!(
+            !waited,
+            "the count doesn't wait for the lead's conversation"
+        );
+        Ok(())
+    })
+    .await;
+    model.shutdown().await?;
+    result
+}
+
+// TEST: GW-I-855
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_855_an_answer_whose_count_met_a_deadlock_is_counted_after_all_and_once(
+    pool: PgPool,
+) -> TestResult {
+    let model = server(1).await?;
+    let result = support::run_configured(pool, Some(registry(&model)?), ENABLED, async |f| {
+        let t = team_with(f, 30).await?;
+        // The other order: the team's log first, then the team.
+        let mut other = second_writer(f).await?;
+        sqlx::query("UPDATE channels SET last_seq = last_seq WHERE id = $1")
+            .bind(t.channel)
+            .execute(&mut *other)
+            .await?;
+        assert_eq!(call(f, &t.lead).await?.0, 200);
+        tokio::time::timeout(support::liveness(), async {
+            while !waits(f, "UPDATE channels SET last_seq = last_seq + 1").await? {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await
+        .map_err(|_| "the count never waited for the team's log")??;
+        // The count holds the team and waits for its log: this closes the circle, and the count is ended by the database.
+        sqlx::query("UPDATE agent_teams SET lead_last_read_seq = lead_last_read_seq WHERE id = $1")
+            .bind(t.id)
+            .execute(&mut *other)
+            .await?;
+        other.commit().await?;
+        counted_once(f, &t).await
     })
     .await;
     model.shutdown().await?;

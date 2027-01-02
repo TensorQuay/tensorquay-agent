@@ -4,13 +4,16 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
+import { fileBlob } from "../api/file-bytes";
 import { useT } from "../i18n/I18nProvider";
 import { formatNumber, formatSize } from "../i18n/message";
 import type { MessageKey } from "../i18n/translate";
 import { Skeleton } from "../ui/Skeleton";
 
 import { filesRetry } from "./file-errors";
+import { readFor } from "./page-asks";
 import { pdfFailure, type PdfFailure } from "./pdf-failure";
+import { useOpened } from "./use-opened";
 import "./changes-catalogue";
 
 type Drawn =
@@ -51,10 +54,16 @@ export function PdfPreview({
 }) {
   const t = useT();
   const small = size <= limit;
+  const queryKey = ["file-pdf", conversationId, path, etag];
+  useOpened(queryKey);
   const bytes = useQuery({
-    queryKey: ["file-pdf", conversationId, path, etag],
+    queryKey,
     queryFn: async ({ signal }) =>
-      (await api.fileBlob(conversationId, path, signal)).arrayBuffer(),
+      (
+        await readFor(queryKey, signal, (ifAwake) =>
+          fileBlob(api, conversationId, path, signal, ifAwake),
+        )
+      ).arrayBuffer(),
     enabled: small,
     ...filesRetry,
     // Keyed by the version's etag, whose bytes never change: opening wide reuses them instead of fetching again.

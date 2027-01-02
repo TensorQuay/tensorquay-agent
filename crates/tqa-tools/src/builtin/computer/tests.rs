@@ -136,6 +136,10 @@ pub(super) struct Advancing {
 
 impl Sleeper for Advancing {
     fn sleep(&self, duration: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        // The bound of a file's own work (`ToolContext::io`), which races it: no time passes while a file is written.
+        if duration == ToolLimits::RECOMMENDED.file_timeout {
+            return Box::pin(std::future::pending());
+        }
         if let Ok(mut waits) = self.waits.lock() {
             waits.push(duration);
         }
@@ -818,6 +822,9 @@ mod upload;
 
 #[path = "type_words_tests.rs"]
 mod type_words;
+
+#[path = "save_tests.rs"]
+mod save;
 
 // TEST: TOOL-U-034
 #[tokio::test]

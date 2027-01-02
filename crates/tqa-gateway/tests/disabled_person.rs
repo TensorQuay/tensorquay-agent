@@ -707,3 +707,31 @@ async fn gw_i_444_a_channel_wakes_no_task_of_theirs(pool: PgPool) -> TestResult 
     }))
     .await
 }
+
+// TEST: GW-I-637
+/// And the end of a run whose person was switched off, which they read once they are on again.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_637_a_run_ended_with_its_person_says_so_in_the_history(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (admin, person, cookie) = people(f).await?;
+        let id = f.conversation(person.id).await?.id;
+        let mut runtime = f.runtime_for(&id).await?;
+        start_run(f, &id, &mut runtime).await?;
+        switch_off(f, &admin, person.id).await?;
+        assert!(sandbox_ends(f, &id).await?);
+        f.until_sequence(&id, 2).await?;
+        switch(f, &admin, person.id, false).await?;
+        drop(cookie);
+        let (_, cookie) = f.login("person@example.com").await?;
+        let path = format!("/api/v1/conversations/{id}/events?after=1&limit=10");
+        let (status, answer) = support::call(f, Method::GET, &path, &cookie, (None, None)).await?;
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(
+            answer["items"][0]["event"],
+            json!({"type": "run.cancelled", "run_id": "run-1", "cause": "account_off"})
+        );
+        Ok(())
+    })
+    .await
+}

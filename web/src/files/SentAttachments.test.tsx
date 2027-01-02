@@ -18,9 +18,11 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
-import { conversationId } from "../test/frames";
+import { conversationId, transcriptFrames } from "../test/frames";
+import { apply, emptyTranscript } from "../transcript/reducer";
 
 import { SentAttachments } from "./SentAttachments";
+import { useChangedFiles } from "./use-changed-files";
 
 /** The gateway's answer to a file's metadata read (GET …/files/content): a binary file of `size` bytes. */
 const metadata = (path: string, size: number) =>
@@ -116,6 +118,143 @@ describe("WEB-U-464 sent attachments", () => {
     expect(open).toHaveBeenLastCalledWith("uploads/notes.pdf");
   });
 
+  // The page can be newer than its gateway for a while: it refuses the word it doesn't know, in plain text.
+  it("WEB-U-837 shows a sent picture with a gateway from before 18.7.0", async () => {
+    const answers = fetch.getMockImplementation();
+    fetch.mockImplementation((input: unknown) =>
+      new URL(String(input), "http://localhost").searchParams.has("if_awake")
+        ? Promise.resolve(new Response("unknown field", { status: 400 }))
+        : (answers?.(input) as Promise<Response>),
+    );
+    render(
+      wrap(
+        <SentAttachments
+          paths={["uploads/chart.png"]}
+          conversationId={conversationId}
+          onOpenFile={vi.fn()}
+        />,
+      ),
+    );
+    await drawn("chart.png");
+  });
+
+  it("WEB-U-765 asks for a sent picture only while its sandbox is awake: asleep, its chip opens it", async () => {
+    fetch.mockImplementation(() =>
+      Promise.resolve(
+        Response.json(
+          {
+            error: {
+              code: "sandbox_not_ready",
+              message: "No",
+              retryable: false,
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const open = vi.fn();
+    render(
+      wrap(
+        <SentAttachments
+          paths={["uploads/chart.png"]}
+          conversationId={conversationId}
+          onOpenFile={open}
+        />,
+      ),
+    );
+    expect(await screen.findByText("chart.png")).toBeVisible();
+    const [[first] = []] = fetch.mock.calls;
+    expect(
+      new URL(String(first), "http://localhost").searchParams.get("if_awake"),
+    ).toBe("true");
+    expect(asked("/files/download")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Open chart.png" }));
+    expect(open).toHaveBeenCalledWith("uploads/chart.png");
+  });
+
+  describe("WEB-U-765 a sent picture whose sandbox slept is only waiting", () => {
+    const ready = transcriptFrames.find(
+      (frame) => frame.type === "session.ready",
+    );
+    if (ready?.type !== "session.ready") throw new Error("No ready frame");
+    let awake = false;
+    /** The message on a microVM task's page, whose stream says how its sandbox does. */
+    const Page = ({ state }: { state: typeof ready.sandbox.state }) => {
+      useChangedFiles(
+        conversationId,
+        apply(emptyTranscript(), {
+          ...ready,
+          sandbox: { ...ready.sandbox, backend: "firecracker", state },
+        }),
+      );
+      return (
+        <SentAttachments
+          paths={["uploads/chart.png"]}
+          conversationId={conversationId}
+          onOpenFile={vi.fn()}
+        />
+      );
+    };
+    beforeEach(() => {
+      awake = false;
+      const answers = fetch.getMockImplementation();
+      fetch.mockImplementation((input: unknown) => {
+        const quiet = new URL(
+          String(input),
+          "http://localhost",
+        ).searchParams.has("if_awake");
+        return quiet && !awake
+          ? Promise.resolve(
+              Response.json(
+                {
+                  error: {
+                    code: "sandbox_not_ready",
+                    message: "No",
+                    retryable: false,
+                  },
+                },
+                { status: 409 },
+              ),
+            )
+          : (answers?.(input) as Promise<Response>);
+      });
+    });
+    /** Every read since, and that none of them could start a sandbox. */
+    const quiet = () =>
+      fetch.mock.calls.every(([input]) =>
+        new URL(String(input), "http://localhost").searchParams.has("if_awake"),
+      );
+
+    it("comes back by itself once the task is awake", async () => {
+      const view = render(wrap(<Page state="destroyed" />));
+      expect(await screen.findByText("chart.png")).toBeVisible();
+      awake = true;
+      view.rerender(wrap(<Page state="ready" />));
+      await drawn("chart.png");
+      expect(quiet()).toBe(true);
+    });
+
+    it("comes back once the panel has read it", async () => {
+      render(wrap(<Page state="destroyed" />));
+      expect(await screen.findByText("chart.png")).toBeVisible();
+      awake = true;
+      act(() => {
+        client.setQueryData(["file", conversationId, "uploads/chart.png"], {
+          path: "uploads/chart.png",
+          size: 4,
+          modified_at: "2026-11-09T07:00:00Z",
+          etag: '"1"',
+          binary: true,
+          truncated: false,
+          text: null,
+        });
+      });
+      await drawn("chart.png");
+      expect(quiet()).toBe(true);
+    });
+  });
+
   it("lists a message's files once, pictures first, under one name", async () => {
     render(
       wrap(
@@ -159,7 +298,7 @@ describe("WEB-U-464 sent attachments", () => {
     expect(asked("/files/download")).toEqual([]);
   });
 
-  it("reads a picture's bytes once per version, in the Files panel preview's own cache", async () => {
+  it("reads a picture's bytes once per version", async () => {
     const shown = () =>
       wrap(
         <SentAttachments
@@ -182,15 +321,7 @@ describe("WEB-U-464 sent attachments", () => {
     await settle();
     expect(asked("/files/content")).toEqual(["uploads/chart.png"]);
     expect(asked("/files/download")).toEqual(["uploads/chart.png"]);
-    // The preview reads the same entries, so opening the picture's file reads nothing again.
-    expect(
-      client.getQueryData([
-        "file-image",
-        conversationId,
-        "uploads/chart.png",
-        '"uploads/chart.png-4"',
-      ]),
-    ).toBeInstanceOf(ArrayBuffer);
+    // The panel's preview finds its size and version there; the picture itself it reads whole (WEB-U-890).
     expect(
       client.getQueryData(["file", conversationId, "uploads/chart.png"]),
     ).toMatchObject({ size: 4 });
@@ -206,9 +337,14 @@ describe("WEB-U-464 sent attachments", () => {
       await gate;
       return new Uint8Array([137, 80, 78, 71]).buffer;
     });
-    vi.spyOn(api, "fileBlob").mockResolvedValue({
-      arrayBuffer: reading,
-    } as unknown as Blob);
+    const request = api.request.bind(api);
+    vi.spyOn(api, "request").mockImplementation((operation, ...rest) =>
+      operation === "fileDownload"
+        ? Promise.resolve(
+            Object.assign(new Blob([]), { arrayBuffer: reading }) as never,
+          )
+        : request(operation, ...rest),
+    );
     const view = render(
       wrap(
         <SentAttachments

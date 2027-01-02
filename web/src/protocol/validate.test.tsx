@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { decodeScreenNotices } from "../api/screen-notices";
+import { decodeScreenNotices } from "../api/stored-notices";
 import { frame, runId, transcriptFrames } from "../test/frames";
 import { apply, emptyTranscript } from "../transcript/reducer";
 import { TranscriptView } from "../transcript/TranscriptView";

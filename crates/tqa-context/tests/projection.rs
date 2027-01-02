@@ -114,6 +114,7 @@ fn ctx_u_010_partial_highest_attempt_never_resurrects_an_older_response()
         step(1),
         text("cancelled partial"),
         Event::RunCancelled {
+            cause: None,
             run_id: "run".parse()?,
         },
         start("next")?,

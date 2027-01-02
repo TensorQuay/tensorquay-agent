@@ -75,6 +75,9 @@ pub enum ErrorCode {
     /// revision 11 and can't take them: the run goes ahead without them until the environment is rebuilt (ADR-0037).
     /// An unsequenced notice, gateway to clients only (revision 11).
     HostKeysUnsupported,
+    /// What a person left out of the task can't be read from its journal (ADR-0048): nothing is sent until they bring it
+    /// back. A runtime says it only to a gateway from revision 19 on, else `internal`.
+    LeftOutUnreadable,
 }
 
 impl ErrorCode {
@@ -109,6 +112,7 @@ impl ErrorCode {
             Self::ApprovalsRemoved => "approvals_removed",
             Self::ReplyCut => "reply_cut",
             Self::HostKeysUnsupported => "host_keys_unsupported",
+            Self::LeftOutUnreadable => "left_out_unreadable",
         }
     }
 

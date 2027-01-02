@@ -54,6 +54,19 @@ export function listHeld(
   void client.invalidateQueries({ queryKey });
 }
 
+/** Reads again when `value` comes to say something else than nothing, or another thing, and `when` holds. */
+function useBegins(
+  value: string | boolean | null,
+  refresh: () => Promise<void>,
+  when = true,
+) {
+  const last = useRef(value);
+  useEffect(() => {
+    if (when && value && value !== last.current) void refresh();
+    last.current = value;
+  }, [refresh, value, when]);
+}
+
 const same = (some: QueuedMessage[], others: QueuedMessage[]) =>
   some.length === others.length &&
   some.every((message, index) => message.id === others[index]?.id);
@@ -73,6 +86,9 @@ export function useHeldMessages(
   const { heldVersion: version, sandbox, recovery } = transcript;
   /** Whether the task waits for a slot or for its sandbox to start: its waiting message is then read (GW-I-173). */
   const waitingForSlot = sandbox === "queued" || sandbox === "creating";
+  /** The task's latest run, when it failed: the gateway may wake the agent again by itself (WEB-U-811). */
+  const failedRun =
+    transcript.run.status === "failed" ? transcript.run.id : null;
   const client = useQueryClient();
   const query = useQuery({
     queryKey: ["held", conversationId],
@@ -91,24 +107,13 @@ export function useHeldMessages(
     if (version > 0) void refresh();
   }, [refresh, version]);
   // A stream that dropped (a network blip, a sleeping laptop) missed changes made meanwhile (GW-I-129).
-  const wasLive = useRef(live);
-  useEffect(() => {
-    if (live && !wasLive.current) void refresh();
-    wasLive.current = live;
-  }, [refresh, live]);
+  useBegins(live, refresh);
   // A task that starts waiting sends no message.queue: its waiting message, which every viewer can cancel, is read then.
-  const wasWaiting = useRef(waitingForSlot);
-  useEffect(() => {
-    if (waitingForSlot && !wasWaiting.current) void refresh();
-    wasWaiting.current = waitingForSlot;
-  }, [refresh, waitingForSlot]);
+  useBegins(waitingForSlot, refresh);
   // One that was handed to a sandbox now lost waits again, and only the list says so (WEB-U-820).
-  const lost = recovery !== null;
-  const wasLost = useRef(lost);
-  useEffect(() => {
-    if (lost && !wasLost.current) void refresh();
-    wasLost.current = lost;
-  }, [refresh, lost]);
+  useBegins(recovery !== null, refresh);
+  // Read again for a run that fails while the page is open: a history that is still being read says nothing new.
+  useBegins(failedRun, refresh, live);
   const [notice, setNotice] = useState<MessageKey | null>(null);
   // What stands at the transcript's end as of the last render, of this task alone (WEB-U-820).
   const [stood, setStood] = useState<(Standing & { task: string }) | null>(
@@ -225,6 +230,10 @@ export function useHeldMessages(
       (message) => message.state === "held" && !waiting.includes(message),
     ),
     dropped: people.filter((message) => message.state === "dropped"),
+    /** A watcher's lines that wait behind a refused run (WEB-U-808): how many, and the newest of them. */
+    lines: query.data?.waiting_lines,
+    /** When the gateway wakes the agent again by itself, while its latest run is a failed one (WEB-U-811). */
+    nextTry: (failedRun && query.data?.next_try_at) || null,
     /** The last read of it failed, also while it is tried again: until one succeeds, it can't show a message. */
     unreadable: query.failureCount > 0,
     notice,

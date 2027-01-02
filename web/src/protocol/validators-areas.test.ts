@@ -7,11 +7,12 @@ import { productSources, split } from "../../scripts/validators.mjs";
 
 // WEB-U-472 (18.0 bundle room, WEB-U-014's headroom): the answers a task page's first load never decodes keep their
 // validators out of the core module, each in an area the file that decodes it loads only when it is first asked for:
-// a task's key uses, a desktop's screen notices, a run's changed files, a workspace folder's page, the accounts, one
+// a task's key uses, its refused sites, a desktop's screen notices, a run's changed files, a workspace folder's page, the accounts, one
 // workspace (read, made, renamed or copied), an upload's answer, a failed request's error body, the task's queued
-// messages and the models (both read once the page is shown, never with its first scripts).
+// messages, its watchers and the models (all read once the page is shown, never with its first scripts).
 const AREAS = [
   ["key-uses", "TaskKeyUses"],
+  ["egress-refusals", "TaskEgressRefusals"],
   ["screen-notices", "ScreenNotices"],
   ["run-changes", "RunChanges"],
   ["file-pages", "FilePage"],
@@ -21,6 +22,7 @@ const AREAS = [
   ["error", "Error"],
   ["queued-messages", "QueuedMessages"],
   ["models", "Models"],
+  ["watchers", "Watchers"],
 ] as const;
 
 describe("WEB-U-472 page-only answers keep their validators off the first load", () => {

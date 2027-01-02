@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 
 /** One view a tab list offers: its value and its words. */
 export interface TabView<T extends string> {
@@ -46,6 +46,13 @@ export function TabList<T extends string>({
     0,
     views.findIndex((view) => view.value === current),
   );
+  // A strip that scrolls all the same (large text) shows the view that was chosen, also from elsewhere on the page.
+  useEffect(() => {
+    tabs.current[stop]?.scrollIntoView?.({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [stop]);
   function choose(event: KeyboardEvent, index: number) {
     const last = views.length - 1;
     const targets: Record<string, number> = {

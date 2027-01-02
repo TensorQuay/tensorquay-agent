@@ -79,6 +79,8 @@ export function computer(tool: ToolView, t: Translate): string {
   if (refused === "stale_ref") return t("tool.computerStale");
   if (refused === "screenshot_limit") return t("tool.computerScreenshotLimit");
   if (refused === "action_limit") return t("tool.computerActionLimit");
+  if (refused === "save_limit") return t("tool.computerSaveLimit");
+  if (refused === "password_unsure") return t("tool.computerSaveUnsure");
   if (refused === "screenshot_too_large")
     return t("tool.computerScreenshotTooLarge");
   const action = argument(tool, "action");
@@ -88,6 +90,8 @@ export function computer(tool: ToolView, t: Translate): string {
       return t("tool.computerObserve");
     case "screenshot":
       return t("tool.computerScreenshot");
+    case "save_screen":
+      return t("tool.computerSave");
     case "click":
     case "double_click":
       return on

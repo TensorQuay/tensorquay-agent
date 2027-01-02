@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency SET execution_status='waiting',held=false,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND execution_status='queued' AND updated_at<$2 AND (key LIKE 'watcher-wake:%' OR key LIKE 'watchers-ended:%') AND NOT EXISTS (SELECT 1 FROM idempotency s WHERE s.conversation_id=$1 AND s.route=$3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e4d05c6ea5cff8e501d62746ee44326905c94d00a72b07ccbec5b0148da8f382"
+}

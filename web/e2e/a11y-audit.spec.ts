@@ -107,7 +107,7 @@ for (const [width, height] of [
 }
 
 // A finished task with the files panel's tabs and an opened tool card (WEB-U-022; ADR-0035: nothing asks first). The
-// run loads context, so the Context tab is there.
+// run loads context, so the task's menu has what the agent read (WEB-U-902).
 test("A11Y a task's panel tabs and a tool card", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
@@ -119,10 +119,17 @@ test("A11Y a task's panel tabs and a tool card", async ({ page }) => {
     timeout: 30_000,
   });
   const panel = await openFilesPanel(page);
-  for (const tab of ["Changes", "Context"]) {
-    await panel.getByRole("tab", { name: tab }).click();
-    findings.push(...(await audit(page, `1440 /c/<task> ${tab} tab`)));
-  }
+  await panel.getByRole("tab", { name: "Changes" }).click();
+  findings.push(...(await audit(page, "1440 /c/<task> Changes tab")));
+  await page
+    .getByRole("button", { name: /^More actions for / })
+    .last()
+    .click();
+  await page.getByRole("menuitem", { name: "What the agent read" }).click();
+  await expect(
+    panel.getByRole("region", { name: "What the agent read" }),
+  ).toBeVisible();
+  findings.push(...(await audit(page, "1440 /c/<task> what the agent read")));
   await page
     .getByRole("button", { name: /^Worked for/ })
     .first()

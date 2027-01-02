@@ -70,12 +70,22 @@ pub(super) fn replace(
     result
 }
 
-fn stage(parent: &Path) -> Result<(File, PathBuf), ToolError> {
+/// A new file in `parent` to write in before it gets its name.
+pub(super) fn stage(parent: &Path) -> Result<(File, PathBuf), ToolError> {
+    stage_as(parent, "", "")
+}
+
+/// The same, its name between `before` and `after`.
+pub(super) fn stage_as(
+    parent: &Path,
+    before: &str,
+    after: &str,
+) -> Result<(File, PathBuf), ToolError> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     const MAX_STAGE_ATTEMPTS: usize = 16;
     for _ in 0..MAX_STAGE_ATTEMPTS {
         let path = parent.join(format!(
-            ".tqa-write-{}-{}",
+            "{before}.tqa-write-{}-{}{after}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));

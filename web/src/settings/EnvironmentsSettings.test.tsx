@@ -184,6 +184,37 @@ describe("WEB-U-047 the environments list", () => {
     expect(cellNote(row(/GPU tools/), "No VM disk image yet.")).toBeVisible();
   });
 
+  // WEB-U-912: the list went on saying "Refused" for an environment that the gateway had verified since.
+  it("reads the list again after Check the image now until its verdict is there", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fake = fakeTemplates({
+      environments: LISTED.filter((item) => item.name === "data"),
+    });
+    const read = vi.spyOn(fake.api, "environments");
+    show(fake.api);
+    await screen.findByText("Refused");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "More actions for environment Data science",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", {
+        name: "Check the image of Data science now",
+      }),
+    );
+    await screen.findByText("Asked the gateway to check Data science.");
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText("Refused")).toBeVisible();
+    fake.answer("data", null);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText("Verified")).toBeVisible();
+    // The verdict is there: it asks no more.
+    const asked = read.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(read).toHaveBeenCalledTimes(asked);
+  });
+
   it("shows members nothing", () => {
     show(fakeTemplates({ environments: LISTED }).api, {
       ...admin,
@@ -403,7 +434,7 @@ describe("WEB-U-163 an environment whose microVM disk image isn't built", () => 
     expect(
       cellNote(
         line,
-        "No VM disk image yet. The gateway builds it by itself, which takes up to a minute for each environment. Then check it again.",
+        "No VM disk image yet. The gateway builds it by itself, which takes a few minutes for each environment. Then check it again.",
       ),
     ).toBeVisible();
     fireEvent.click(
@@ -412,7 +443,7 @@ describe("WEB-U-163 an environment whose microVM disk image isn't built", () => 
     const status = await screen.findByRole("region", { name: "Status" });
     expect(
       within(status).getByText(
-        "Workstation's microVM disk image isn't built yet, so tasks can't use it. The gateway builds it by itself, which takes up to a minute for each environment. Then check it again. If it still isn't there then, the gateway's log says why; once it's fixed, restart the gateway, which builds it again.",
+        "Workstation's microVM disk image isn't built yet, so tasks can't use it. The gateway builds it by itself, which takes a few minutes for each environment. Then check it again. If it still isn't there then, the gateway's log says why; once it's fixed, restart the gateway, which builds it again.",
       ),
     ).toBeVisible();
     // Nobody is sent to a script on the host.

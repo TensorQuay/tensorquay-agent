@@ -1,5 +1,5 @@
 """SOAK-001 (PRD M5): resource growth judged per gateway lifetime. A restart resets the gateway's memory, so growth is
-only measured within one process's life, and only in lifetimes of at least 4 h. The 24 h run keeps its last 12 h free
+only measured within one process's life, and only in lifetimes of at least 4 h. The 24 h run keeps its first 12 h free
 of restarts, so M5 is judged on that one 12 h lifetime:
 - a 1 h warm-up is left out;
 - the median of the hour after it is compared with the median of the last hour (growth under 5 %);
@@ -35,7 +35,7 @@ PROBE = 1
 # A pool at its maximum in bursts is healthy; through most of the last hour it's exhausted.
 PINNED_LIMIT = 0.90
 # The floor: the 10th percentile of the first three hours after warm-up against the last three's, judged only on a
-# lifetime of 11 h or more (the 24 h run's, from its last restart at hour 12; a shorter one can't tell a slow leak
+# lifetime of 11 h or more (the 24 h run's, up to its first restart at hour 12; a shorter one can't tell a slow leak
 # from noise). Sized on the c15 soaks' settled hours, tiled to 12 h: healthy rises at most 1 (the 8 Oct run's own 7 h,
 # 2); 4 connections held over 12 h fail in 8 of 10 tilings and 5 in all; 3 or fewer can pass.
 FLOOR_QUANTILE = 0.10
@@ -177,7 +177,7 @@ def judge_metric(lifetime, metric, pool=POOL, listeners=LISTENERS, private=True,
 
 def verdict(samples, windows, metrics, require_judged, pool=POOL, listeners=LISTENERS, require_floor=False):
     """Every metric of every lifetime of at least 4 h must pass; a 24 h run must have one such lifetime and, with
-    `require_floor`, one of 11 h or more, so the connection floor (D3) is judged: an unplanned restart in its last
+    `require_floor`, one of 11 h or more, so the connection floor (D3) is judged: an unplanned restart in its first
     12 h can't let it pass with D3 never run. Wherever D3 wasn't judged, the reason says so."""
     judged = []
     for lifetime in lifetimes(samples, windows):

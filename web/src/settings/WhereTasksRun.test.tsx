@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/error";
 
-import type { SandboxBackend, SandboxBackendApi } from "./admin/templates";
+import {
+  ENVIRONMENTS_KEY,
+  type SandboxBackend,
+  type SandboxBackendApi,
+} from "./admin/templates";
 import { WhereTasksRun } from "./WhereTasksRun";
 
 const READY = { ready: true, reason: null } as const;
@@ -205,7 +209,7 @@ describe("WEB-U-555 where tasks run", () => {
     fireEvent.click(screen.getByRole("button", { name: "Build them now" }));
     expect(
       await screen.findByText(
-        "Building the microVM file system for: Office, Data. Each one takes up to a minute.",
+        "Building the microVM file system for: Office, Data. Each one takes a few minutes.",
       ),
     ).toBeVisible();
     expect(api.buildRootfs).toHaveBeenCalledTimes(1);
@@ -245,6 +249,36 @@ describe("WEB-U-555 where tasks run", () => {
       vi.useRealTimers();
     }
   });
+
+  // WEB-U-912: at a build's end the gateway checks its environment again, so the list above is read again too.
+  it.each(["ready", "failed"] as const)(
+    "has the environments read again when a build ends: %s",
+    async (end) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const at = (rootfs: "building" | "ready" | "failed") =>
+          backend({
+            firecracker: READY,
+            environments: [
+              { name: "minimal", display_name: "Minimal", rootfs },
+            ],
+          });
+        const api = fake(at("building"));
+        const cache = show(api);
+        await screen.findByText(/^Building the microVM file system for:/);
+        const again = vi.spyOn(cache, "invalidateQueries");
+        await act(() => vi.advanceTimersByTimeAsync(5_000));
+        expect(again).not.toHaveBeenCalled();
+        api.sandboxBackend.mockResolvedValue(at(end));
+        await act(() => vi.advanceTimersByTimeAsync(5_000));
+        expect(again).toHaveBeenCalledExactlyOnceWith({
+          queryKey: ENVIRONMENTS_KEY,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("goes on asking after a build that failed only if another one waits", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

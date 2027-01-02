@@ -134,7 +134,7 @@ describe("WEB-U-023 a person's tasks", () => {
         "Administrators see a task’s details, never its content.",
       ),
     ).toBeInTheDocument();
-    const table = screen.getByRole("table");
+    const table = await screen.findByRole("table");
     const links = within(table).getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/c/0195d8c0-0000-7000-8000-0000000000a1",

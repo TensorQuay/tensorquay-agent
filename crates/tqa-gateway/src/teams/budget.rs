@@ -87,11 +87,17 @@ pub(crate) async fn spend(
     if tokens <= 0 {
         return Ok(Spent::default());
     }
+    // One statement adds the tokens and stops the team. A second one on the same row would also lock the lead's
+    // conversation (the database checks a row's references again then), which a helper's start holds while it waits for
+    // the team's log: a deadlock (GW-I-854).
     let Some(team) = sqlx::query!(
-        "UPDATE agent_teams t SET spent_tokens = t.spent_tokens + $2 WHERE t.state <> 'ended' \
+        "UPDATE agent_teams t SET spent_tokens = t.spent_tokens + $2, \
+         state = CASE WHEN t.state = 'running' AND t.spent_tokens + $2 >= t.token_budget THEN 'stopping' ELSE t.state END, \
+         stop_reason = CASE WHEN t.state = 'running' AND t.spent_tokens + $2 >= t.token_budget THEN 'budget' \
+         ELSE t.stop_reason END WHERE t.state <> 'ended' \
          AND (t.lead_conversation = $1 OR EXISTS (SELECT 1 FROM agent_team_members m \
          WHERE m.team_id = t.id AND m.conversation_id = $1)) \
-         RETURNING t.id, t.channel_id, t.state, t.spent_tokens, t.token_budget",
+         RETURNING t.id, t.channel_id, t.stop_reason, t.spent_tokens, t.token_budget",
         conversation,
         tokens
     )
@@ -146,20 +152,10 @@ pub(crate) async fn spend(
         ));
         helpers_stopped = Some(team.id);
     }
-    let mut stopped = false;
-    if team.spent_tokens >= team.token_budget && team.state == "running" {
-        stopped = sqlx::query!(
-            "UPDATE agent_teams SET state = 'stopping', stop_reason = 'budget' WHERE id = $1 AND state = 'running'",
-            team.id
-        )
-        .execute(&mut *connection)
-        .await?
-        .rows_affected()
-            > 0;
-    }
     Ok(Spent {
         published,
-        stopped,
+        // Also for an answer that was under way at the stop: one more nudge finds nothing to do.
+        stopped: team.stop_reason.as_deref() == Some("budget"),
         helpers_stopped,
     })
 }

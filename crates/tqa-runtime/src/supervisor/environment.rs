@@ -14,11 +14,7 @@ impl Supervisor {
         // Its frame must be the next one taken: no watcher notice comes between (RT-I-079).
         let _held = self.hold_journal().await?;
         let legacy = Environment::default();
-        let (template, capabilities, version) = self
-            .history
-            .frames()
-            .iter()
-            .rev()
+        let (template, capabilities, version) = tqa_context::newest_first(self.history.frames())
             .find_map(|frame| match frame {
                 ServerFrame::Event {
                     event:

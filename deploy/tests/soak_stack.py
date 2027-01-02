@@ -22,7 +22,7 @@ from soak_orphans import parse_rows
 import soak_real
 import soak_vm_logs
 import demo
-from soak_audit import require, timestamp_seconds
+from soak_audit import AuditError, require, timestamp_seconds
 from soak_chaos import (DATABASE_QUERY, PROCESS_HELPER, database_sample, observer_arguments, process_sample,
                         runtime_identity)
 from soak_scenario import RESPONSES, scenario
@@ -170,7 +170,8 @@ class Stack:
         self.session_ttl, self.signed_in_at, self.on_renewal = SESSION_TTL_DEFAULT, None, None
         # TQA_SOAK_SESSION_TTL shortened it (the renewal rehearsal): the run is then never gate evidence.
         self.session_override = False
-        self.images, self.runtimes, self.paused, self.cuts = {}, {}, {}, {}
+        self.images, self.runtimes, self.paused, self.cuts, self.holders = {}, {}, {}, {}, {}
+        self.taken = None  # who had a cut link's address when it couldn't have it back
         self.vm_logs = soak_vm_logs.VmLogs(self.env, self.output, self.live_log)  # microVM runtime logs, followed live
         self.database_stopped = False
         # The harness's slow engine commands (measurements); the driver logs each as it happens.
@@ -253,7 +254,8 @@ class Stack:
             reservation.bind(("127.0.0.1", int(self.env.get("TQA_STACK_PORT", "0"))))
             port = reservation.getsockname()[1]
             compose.prepare(self.directory, self.env, runtime=self.images["runtime"], port=port,
-                            max_live=soak_mix.max_live(slots, self.mix.teams, self.mix.desktops, self.mix.watchers),
+                            max_live=soak_mix.max_live(slots, self.mix.teams, self.mix.desktops, self.mix.watchers,
+                                                       self.mix.returns),
                             **({"pool_prefix": soak_mix.pool_prefix(self.mix)} if self.mix.on else {}))
         self.origin = "http://127.0.0.1:" + str(port)
         self.env["TQA_DEMO_HOST"] = "127.0.0.1"
@@ -474,7 +476,8 @@ class Stack:
     def configure_mix(self, models):
         """The lanes' own scripted model (soak_mix.lane_service) beside the slots', and its route."""
         source = self.directory / "mix.json"
-        compose.write(source, json.dumps(soak_mix.lane_scenario(self.mix.teams, self.mix.desktops, self.mix.watchers)))
+        compose.write(source, json.dumps(soak_mix.lane_scenario(self.mix.teams, self.mix.desktops, self.mix.watchers,
+                                                               self.mix.returns)))
         overlay = self.directory.parent / "soak.json"
         services = json.loads(overlay.read_text())
         services["services"][soak_mix.MIX_SERVICE] = soak_mix.lane_service(str(source), self.images["fake-model"],
@@ -667,18 +670,54 @@ class Stack:
         networks = {name: settings.get("IPAddress", "") for name, settings in record["NetworkSettings"]["Networks"].items()}
         cut = {"container": record["Id"], "networks": networks}
         self.cuts[conversation] = cut
-        for name in networks:
+        for name, address in networks.items():
             self.engine(["docker", "network", "disconnect", name, record["Id"]])
+            # A lost line keeps its address; a disconnected container's is free, and on the microVMs' shared network the
+            # next task's took it (31 Dec 2026). A Docker sandbox's network is its own.
+            if name in self.instances():
+                self.holders.setdefault(conversation, []).append(self.hold(name, address))
         return cut
+
+    def hold(self, network, address):
+        """A tiny container that keeps `address` of `network` taken; cleanup_helpers knows it by its label, too. Its own
+        line is down: up, it would refuse what is meant for the microVM, and a cut wouldn't be silent any more."""
+        try:
+            return self.engine(["docker", "run", "--detach", "--pull", "never",
+                                "--label", "tqa.soak.helper=" + self.env["COMPOSE_PROJECT_NAME"],
+                                "--network", network, "--ip", address, "--user", "0:0", "--read-only",
+                                "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--security-opt", "no-new-privileges",
+                                "--memory", "16m", "--pids-limit", "8", compose.TOYBOX,
+                                "sh", "-c", "ifconfig eth0 down && exec sleep 86400"])
+        except subprocess.CalledProcessError as error:
+            raise AuditError("a cut link's address couldn't be held: {} ({})".format(
+                self.who_has(network, address), (error.stderr or "").strip()[-300:])) from error
+
+    def who_has(self, network, address):
+        """The container at `address` of `network`, by its name and what it is there for."""
+        where = "{} of {}: ".format(address, network)
+        try:
+            ends = json.loads(self.command(["docker", "network", "inspect", network]))[0]["Containers"]
+            found = [(identity, end["Name"]) for identity, end in ends.items()
+                     if end["IPv4Address"].split("/")[0] == address]
+            if not found:
+                return where + "nobody has it"
+            labels = self.inspect(found[0][0])["Config"]["Labels"] or {}
+            task = labels.get("tqa.conversation")
+            return where + "{} has it ({})".format(found[0][1], "task " + task if task else "labels {}".format(labels))
+        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, LookupError, TypeError) as error:
+            return where + "not known who has it ({})".format(type(error).__name__)
 
     def restore_link(self, conversation):
         """Reconnect with the same addresses where the network allows fixed addresses."""
         cut = self.cuts.pop(conversation)
+        for holder in self.holders.pop(conversation, []):
+            self.engine(["docker", "rm", "--force", holder])
         for name, address in cut["networks"].items():
             try:
                 self.command(["docker", "network", "connect", "--ip", address, name, cut["container"]],
                              timeout=ENGINE_COMMAND_SECONDS)
             except (OSError, subprocess.SubprocessError, RuntimeError):
+                self.taken = self.who_has(name, address)
                 self.engine(["docker", "network", "connect", name, cut["container"]])
         record = self.inspect(cut["container"])
         return {name: settings.get("IPAddress", "") for name, settings in record["NetworkSettings"]["Networks"].items()}

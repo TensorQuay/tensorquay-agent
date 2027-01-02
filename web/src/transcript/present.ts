@@ -1,5 +1,5 @@
 import { english, type Translate } from "../i18n/translate";
-import type { Event } from "../protocol/generated/protocol";
+import type { Event, RunFailure } from "../protocol/generated/protocol";
 
 import { unwrapAnswer } from "./answer-wrapper";
 import { failureReason } from "./failure-copy";
@@ -85,6 +85,8 @@ export function eventTreatment(type: Event["type"]): Treatment {
     case "screen.capture":
     // A watcher's wake: the turn the gateway makes of it is shown instead (ADR-0042).
     case "watcher.woke":
+    // What the person left out for the agent (ADR-0048): the page marks the part itself.
+    case "history.left_out":
       return "Hidden"; // copy-lint: not user copy
     default: {
       const unhandled: never = type;
@@ -118,6 +120,11 @@ export type TurnView = {
   status: RunStatus;
   /** It has not ended, and its environment is gone with no other to come (WEB-U-869). */
   halted: boolean;
+  /** A failed run's code and kind (ADR-0048), for what helps. */
+  code: string | null;
+  failure: RunFailure | null;
+  /** The calls of its last whole step: what they gave went out with the next request, the one a refusal answers. */
+  lastCalls: readonly ToolView[];
   activities: Activity[];
   work: WorkItem[];
   answer: { id: string; text: string; streaming: boolean }[];
@@ -127,6 +134,8 @@ export type TurnView = {
   retries: RetryView[];
   /** Stored key uses of its run that couldn't be put on a step with confidence (ADR-0037), said once for the run. */
   runKeys: KeyUseView[];
+  /** Its run still loads the earlier part of the task: the live line says so, and nobody thinks yet (WEB-U-821). */
+  loadsEarlier: boolean;
   /** While the turn works: when the current model call started, if the model has sent nothing yet (WEB-U-099). */
   waitingSince: string | null;
   /** While the turn works: when its current step started, and what the model is thinking in it (WEB-U-123). */
@@ -145,6 +154,8 @@ export type TurnView = {
   changed: number;
   /** The run whose changes couldn't be read: the footer says so, with Try again (WEB-U-824). */
   unreadRun: string | null;
+  /** The run whose changes only a press may read: the footer offers it (WEB-U-826). */
+  restingRun: string | null;
   /** Whether the footer offers Open changes: files changed, and no named Open covers them. */
   openChanges: boolean;
   /** Follow-ups that clearly follow from what happened (at most two), as copy keys. */
@@ -268,6 +279,7 @@ function presentTurn(
     ? null
     : (activities.findLast(({ tool }) => tool.status === "running")?.tool ??
       null);
+  const whole = turn.steps.findLast((step) => step.durationMs !== null);
   const summary = turnSummary(
     run,
     turn.steps,
@@ -275,11 +287,18 @@ function presentTurn(
     t,
     turn.runId ? changedFiles[turn.runId] : undefined,
   );
+  const loadsEarlier =
+    !terminal &&
+    transcript.loading !== null &&
+    transcript.loading === turn.runId;
   return {
     id: turn.id,
     prompt: turn.prompt,
     status,
     halted: still,
+    code: run?.code ?? null,
+    failure: run?.failure ?? null,
+    lastCalls: whole?.toolOrder.flatMap((id) => whole.tools[id] ?? []) ?? [],
     startedAt: run?.startedAt ?? null,
     endedAt: terminal ? (run?.finishedAt ?? null) : null,
     activities,
@@ -315,8 +334,15 @@ function presentTurn(
         ),
     ),
     // Recovered retries are said on the step line ("… · the model was slow, retried twice").
+    loadsEarlier,
     activityLabel: !terminal
-      ? t(still ? "run.stopped" : "run.working")
+      ? t(
+          still
+            ? "run.stopped"
+            : loadsEarlier
+              ? "run.loadingEarlier"
+              : "run.working",
+        )
       : status === "completed" && retries.length > 0
         ? `${summary.activityLabel} · ${t("activity.retriedShort", {
             reason: t(retryShort(retries.at(-1)?.reason ?? "")),
@@ -329,6 +355,7 @@ function presentTurn(
     summaryDetails: terminal ? summary.details : null,
     changed: terminal ? summary.files : 0,
     unreadRun: terminal && summary.unread ? turn.runId : null,
+    restingRun: terminal && summary.resting ? turn.runId : null,
     openChanges:
       terminal &&
       !summary.unread &&

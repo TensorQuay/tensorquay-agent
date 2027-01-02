@@ -63,6 +63,15 @@ describe("WEB-U-805 a turn no person typed waits with its first words", () => {
       "Watcher w4 Ended: exit status: 1. Its last lines on stderr: no route to host",
     ],
     [
+      "the newest of many that waited after a failed run",
+      said(
+        "1",
+        `Older reports of your watchers that are left out here, as they came while this task's runs failed: 12.\n\n${printed("w4", "Anna: hi")}`,
+        "w4",
+      ),
+      "Watcher w4 12 older reports were left out. Anna: hi",
+    ],
+    [
       "the most wakes an hour allows",
       said(
         "1",

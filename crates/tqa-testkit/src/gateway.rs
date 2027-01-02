@@ -84,6 +84,8 @@ struct Data {
     frame_limit: usize,
     session: ClientFrame,
     stored: Vec<ServerFrame>,
+    /// What it says stands before a task's last summary: the form, where that begins, the head.
+    history_head: Option<(u32, Seq, serde_json::Value)>,
     frames: Vec<ServerFrame>,
     requests: Vec<GatewayRequest>,
     first: VecDeque<String>,
@@ -117,6 +119,12 @@ struct Data {
 }
 struct Shared {
     data: Mutex<Data>,
+    /// `GET /runtime/history` answers 503 while a test holds the store away.
+    history_away: std::sync::atomic::AtomicBool,
+    /// So many answers don't know the newest choice of what is left out yet.
+    choice_late: std::sync::atomic::AtomicUsize,
+    /// It isn't answered at all while a test holds it.
+    history_held: tokio::sync::watch::Sender<bool>,
     /// Holds the gateway's reply to the runtime's Close, to observe whether the runtime waits for it.
     hold_close: std::sync::atomic::AtomicBool,
     bearer: String,
@@ -171,6 +179,7 @@ impl FakeGateway {
                 link_available: true,
                 frame_limit: MAX_FRAMES,
                 session: options.session,
+                history_head: None,
                 stored: options.history,
                 frames: vec![],
                 requests: vec![],
@@ -193,6 +202,9 @@ impl FakeGateway {
                 decisions: VecDeque::new(),
                 stalled: None,
             }),
+            history_away: std::sync::atomic::AtomicBool::new(false),
+            choice_late: std::sync::atomic::AtomicUsize::new(0),
+            history_held: tokio::sync::watch::Sender::new(false),
             hold_close: std::sync::atomic::AtomicBool::new(false),
             bearer: format!("Bearer {}", options.token),
             model_origin: model.base_url().into(),
@@ -366,6 +378,39 @@ impl FakeGateway {
     /// in order (neither `frames` nor `stored` shows them); releasing it records them in the order they came.
     pub fn set_store_stalled(&self, stalled: bool) {
         socket::set_stalled(&self.shared, stalled);
+    }
+    /// What the gateway says stands before the task's last summary, for a runtime that asks from there on (revision 19): the
+    /// head's form, where the history then begins, and the head; right or wrong.
+    pub fn set_history_head(&self, head: Option<(u32, Seq, serde_json::Value)>) {
+        self.shared
+            .data
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .history_head = head;
+    }
+    /// While `away`, the stored history isn't answered (503), as by a gateway whose database is gone; the link goes on.
+    pub fn set_history_away(&self, away: bool) {
+        self.shared
+            .history_away
+            .store(away, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// The next `answers` that name the choices of what is left out don't have the newest one, as of a gateway that hasn't
+    /// stored it yet.
+    pub fn set_choice_late(&self, answers: usize) {
+        self.shared
+            .choice_late
+            .store(answers, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// How many of those answers are still to come.
+    #[must_use]
+    pub fn choice_late(&self) -> usize {
+        self.shared
+            .choice_late
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+    /// While `held`, a question for the stored history waits for its answer, as with a slow database.
+    pub fn hold_history(&self, held: bool) {
+        self.shared.history_held.send_replace(held);
     }
     /// Forgets the stored events after `last`, as a database restored from a backup does.
     pub fn restore_through(&self, last: Seq) {

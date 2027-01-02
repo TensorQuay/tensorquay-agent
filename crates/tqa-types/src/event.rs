@@ -313,6 +313,14 @@ pub enum Event {
         )]
         #[schemars(schema_with = "crate::validation::provider_message_schema")]
         provider_message: Option<String>,
+        /// The provider's own error code, in a plain form (revision 19); absent when it named none, or another.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::validation::provider_code"
+        )]
+        #[schemars(schema_with = "crate::validation::provider_code_schema")]
+        provider_code: Option<String>,
         /// For a `fallback_parse` retry, what exactly made the reply unreadable, named without any of its content
         /// (ADR-0007); absent on every other retry and from older runtimes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -488,6 +496,15 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         estimated_route: Option<String>,
     },
+    /// The person's choice of what is left out (revision 19, ADR-0048): every part, so the last such event alone counts;
+    /// an empty list says that everything is back. The runtime writes it just before the message that carried it.
+    #[serde(rename = "history.left_out")]
+    HistoryLeftOut {
+        /// The parts, in the journal's order.
+        #[serde(deserialize_with = "crate::left_out::parts")]
+        #[schemars(length(max = 64))]
+        parts: Vec<crate::LeftOutPart>,
+    },
     /// A run completes successfully.
     #[serde(rename = "run.completed")]
     RunCompleted {
@@ -499,6 +516,9 @@ pub enum Event {
     RunCancelled {
         /// The cancelled run.
         run_id: RunId,
+        /// Why the gateway ended it, when its person may no longer run it (revision 19); absent for a Stop.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<crate::EndCause>,
     },
     /// A run stops with a classified failure.
     #[serde(rename = "run.failed")]
@@ -521,6 +541,17 @@ pub enum Event {
         /// stand beside the code; a reader that doesn't know the field leaves it out.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         too_long: Option<crate::TooLong>,
+        /// The provider's own error code, in a plain form (revision 19); absent when it named none, or another.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::validation::provider_code"
+        )]
+        #[schemars(schema_with = "crate::validation::provider_code_schema")]
+        provider_code: Option<String>,
+        /// What kind of failure it is (revision 19, ADR-0048); absent from an older runtime.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<crate::RunFailure>,
     },
     /// A journalled run resumes at a complete step.
     #[serde(rename = "run.resumed")]
@@ -572,6 +603,12 @@ pub enum Event {
         /// The new sandbox state.
         state: SandboxState,
     },
+    /// What a history cut at its last summary knows of the part before; in memory only, neither written nor read.
+    #[serde(skip)]
+    HistoryHead(Box<crate::HistoryHead>),
+    /// What stays in memory of a part that the person left out; neither written nor read.
+    #[serde(skip)]
+    PutAway(Box<crate::PutAway>),
 }
 
 fn first_attempt() -> u32 {

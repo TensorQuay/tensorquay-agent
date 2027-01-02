@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency i SET execution_status=CASE WHEN $4 THEN 'failed' ELSE 'queued' END,held=$4, queued_frame=g.frame,created_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP FROM unnest($1::text[],$2::uuid[],$3::bytea[]) AS g(key,user_id,frame) WHERE i.key=g.key AND i.user_id=g.user_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "UuidArray",
+        "ByteaArray",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b61b50d3db0abc945597517ec33cf2a41ae565e241097e8e96c504a3a3103c65"
+}

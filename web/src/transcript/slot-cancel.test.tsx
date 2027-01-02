@@ -196,19 +196,51 @@ describe("WEB-U-167 a message waiting for a slot can be cancelled", () => {
     ).toBeNull();
   });
 
-  // Its place is granted as its environment is made, and from then on the gateway refuses: a button that can't work.
-  it("offers no Cancel once its environment starts, and says Starting…", async () => {
-    vi.spyOn(api, "queuedMessages").mockResolvedValue({ items: [waiting] });
-    const { rerender } = page();
+  // TEST: WEB-U-895
+  // Nobody has it before the environment stands, so the gateway takes it back until then (GW-I-595; decided on 29 Dec 2026).
+  it("offers Cancel while its environment starts: the task is empty then, and the words are in the box", async () => {
+    const list = vi
+      .spyOn(api, "queuedMessages")
+      .mockResolvedValue({ items: [waiting] });
+    const remove = vi
+      .spyOn(api, "cancelQueuedMessage")
+      .mockResolvedValue(undefined);
+    const { rerender } = page(TEXT);
     await waitFor(() => expect(cancel()).toBeVisible());
     stream({ ...queued, sandbox: "creating", queue: null });
     rerender();
     await waitFor(() =>
       expect(bubbles()[0]).toHaveTextContent(`${TEXT}Starting…`),
     );
-    expect(
-      screen.queryByRole("button", { name: "Cancel this message" }),
-    ).toBeNull();
+    list.mockResolvedValue({ items: [] });
+    fireEvent.click(cancel());
+    await waitFor(() =>
+      expect(remove).toHaveBeenCalledWith(conversationId, "7"),
+    );
+    await waitFor(() => expect(bubbles()).toHaveLength(0));
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveValue(TEXT);
+    // Its environment comes up all the same, and then nothing waits.
+    stream({ ...queued, sandbox: "ready", queue: null, heldVersion: 1 });
+    rerender();
+    await act(() => Promise.resolve());
+    expect(bubbles()).toHaveLength(0);
+    expect(screen.queryByText(/Starting…|Sending…/)).toBeNull();
+    expect(box).toBeEnabled();
+    expect(box).toHaveValue(TEXT);
+  });
+
+  it("leaves what was written in the box meanwhile", async () => {
+    vi.spyOn(api, "queuedMessages").mockResolvedValue({ items: [waiting] });
+    vi.spyOn(api, "cancelQueuedMessage").mockResolvedValue(undefined);
+    page();
+    await waitFor(() => expect(cancel()).toBeVisible());
+    const box = screen.getByRole("textbox", { name: "Message" });
+    // Pressed first, and written while the gateway hasn't answered yet.
+    fireEvent.click(cancel());
+    fireEvent.change(box, { target: { value: "Something else" } });
+    await waitFor(() => expect(bubbles()).toHaveLength(0));
+    expect(box).toHaveValue("Something else");
   });
 
   // Put back after its environment was lost, it is held, and the gateway takes a held one back at any time.

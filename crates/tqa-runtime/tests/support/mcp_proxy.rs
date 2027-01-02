@@ -201,6 +201,17 @@ pub async fn call(server: &GatewayServer) -> Result<tqa_runtime::testing::CallOu
         .await
         .map_err(|failure| failure.into_tool_error("tracker", "search"))
 }
+/// `text` without the ids of its blocks, which another program draws otherwise (SEC-074).
+pub fn no_ids(text: &str) -> String {
+    let mut parts = text.split(" id=\"");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str(" id=\"");
+        out.push_str(part.get(16..).unwrap_or(part));
+    }
+    out
+}
+
 /// A connector's own text as the model gets it: one untrusted-content block naming the server and the tool (SEC-040).
 pub fn marked(body: &str) -> String {
     tqa_tools::untrusted::wrap("mcp", &[("server", "tracker"), ("tool", "search")], body)

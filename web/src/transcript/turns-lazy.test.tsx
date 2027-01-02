@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AREAS } from "../../scripts/i18n-areas.mjs";
+import { frame } from "../test/frames";
+
+import { apply, emptyTranscript } from "./reducer";
+import type { Transcript } from "./types";
 
 // WEB-U-473 (18.0 bundle room, WEB-U-014's headroom): a task page's first scripts hold no turn renderer. The
 // transcript view loads the turns' renderers (the presenter, the activity group and lines, the summaries) and their
@@ -58,6 +62,43 @@ describe("WEB-U-473 the turn renderers load with the first turn", () => {
       expect(loader.turnsRequested()).toBe(true);
       await loader.preloadTurns();
       expect(loader.loadedTurns()).not.toBeNull();
+    },
+  );
+
+  // WEB-U-823 (found on 27 Dec 2026): a page opened on a task draws its turns while their code still loads. The first
+  // change after that drew them all anew, once: the focus in them was gone, and so was what a press had just begun.
+  it.each(["while their code loads", "after a page without a turn"] as const)(
+    "keeps the turns' own elements at the first change, when they were first drawn %s",
+    async (when) => {
+      vi.resetModules();
+      const loader = await import("./turns-loader");
+      const { TranscriptView } = await import("./TranscriptView");
+      const said = (state: Transcript, seq: number, text: string) =>
+        apply(
+          state,
+          frame(seq, { type: "message.user", text, attachments: [] }),
+        );
+      const one = said(emptyTranscript(), 1, "Plan the fair");
+      expect(loader.loadedTurns()).toBeNull();
+      const view = render(
+        <TranscriptView
+          transcript={
+            when === "while their code loads" ? one : emptyTranscript()
+          }
+        />,
+      );
+      if (when !== "while their code loads") {
+        await act(() => loader.preloadTurns());
+        view.rerender(<TranscriptView transcript={one} />);
+      }
+      const message = await screen.findByText("Plan the fair");
+      expect(loader.loadedTurns()).not.toBeNull();
+      view.rerender(
+        <TranscriptView transcript={said(one, 2, "And a second day")} />,
+      );
+      expect(await screen.findByText("And a second day")).toBeVisible();
+      expect(message.isConnected).toBe(true);
+      expect(screen.getByText("Plan the fair")).toBe(message);
     },
   );
 

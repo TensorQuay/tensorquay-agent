@@ -334,7 +334,8 @@ async fn gw_i_463_a_wake_given_back_after_they_are_removed_is_dropped(pool: PgPo
             code: ErrorCode::Busy,
             message: "a run is already active".into(),
             retryable: true,
-            target: None, cause: None,
+            target: None,
+            cause: None,
         };
         w.analyst.runtime.as_mut().ok_or("runtime")?.send(&busy).await?;
         let mut wrong = Vec::new();

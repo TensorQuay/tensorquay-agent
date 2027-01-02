@@ -7,6 +7,39 @@ use std::{
 };
 use tqa_types::ConversationId;
 
+/// What the task of a sandbox ended for `why` is told if watchers ran in it, so that its agent starts them again: an end
+/// after which the task can go on. Not its person's own Stop, a delete, or a person who may no longer work there; the
+/// lifetime, a loss, the quota and a start without the sandbox are told where they are found.
+const fn watchers_told(why: super::Teardown) -> Option<crate::watchers::SandboxEnd> {
+    use super::Teardown;
+    use crate::watchers::SandboxEnd;
+    match why {
+        // A watcher whose start was still on its way as the sandbox was marked ends with it (GW-I-606). So does one
+        // whose task's tools changed (GW-I-482).
+        Teardown::HandOver | Teardown::Eviction | Teardown::RuntimeUpdate => Some(SandboxEnd::Lost),
+        Teardown::Administrator => Some(SandboxEnd::Administrator),
+        Teardown::EnvironmentSwitch => Some(SandboxEnd::Environment),
+        // No `_` here: a new kind of end compiles only once somebody has decided what its watchers' task is told.
+        Teardown::WorkspaceDeleted // its files are gone
+        | Teardown::TaskDeleted // nobody is left to tell
+        | Teardown::WorkspaceAccess // its person may no longer work there
+        | Teardown::PersonOff // its person is switched off
+        | Teardown::TeamStopped // it never had a turn, so no watcher
+        | Teardown::StartFailed // it never ran
+        | Teardown::Stray // no task's any more
+        | Teardown::Idle // a running watcher keeps it from being idle
+        | Teardown::Lifetime // told where the lifetime ends it
+        | Teardown::LifetimeBusy // the same
+        | Teardown::Lost // told as the loss is noticed
+        | Teardown::RepeatedLoss // told at each loss before
+        | Teardown::Reconcile // told at the gateway's start
+        | Teardown::Quota // told where the quota ends it
+        | Teardown::Unconfirmed // decided when its destroy was first asked
+        | Teardown::Retry // the same
+        | Teardown::Refused => None, // not told yet: its runtime is too old, or its engine is gone
+    }
+}
+
 impl SandboxManager {
     pub(crate) fn schedule(self: &Arc<Self>, id: &ConversationId) -> Result<(), GatewayError> {
         let slot = self.slot(id)?;
@@ -459,17 +492,9 @@ impl SandboxManager {
             self.end_refused(id, slot, why).await?;
             return Ok(true);
         }
-        // A watcher whose start was still on its way as the sandbox was marked ends with it: its task is woken to start it
-        // again, as after any end that isn't its person's (GW-I-606). So is the task whose tools changed under one
-        // (GW-I-482).
-        let watched = if matches!(
-            why,
-            super::Teardown::HandOver | super::Teardown::Eviction | super::Teardown::RuntimeUpdate
-        ) {
-            self.watched(id, Some(sandbox), crate::watchers::SandboxEnd::Lost)
-                .await
-        } else {
-            None
+        let watched = match watchers_told(why) {
+            Some(end) => self.watched(id, Some(sandbox), end).await,
+            None => None,
         };
         let retired = self.retire(id, slot, why).await;
         self.tell_watched(watched);
@@ -655,7 +680,7 @@ impl SandboxManager {
                 id,
                 super::start_failures::Ended {
                     code: failure_code(cause),
-                    cause: start_cause(cause),
+                    cause: super::start_cause(cause),
                 },
             );
         } else {
@@ -700,11 +725,24 @@ impl SandboxManager {
         cause: &GatewayError,
     ) -> Result<Vec<String>, GatewayError> {
         let conversation = crate::conversations::uuid(id)?;
-        let code = failure_code(cause).as_str();
-        let rows = self.bounded(async {
-            Ok(sqlx::query!("UPDATE idempotency SET execution_status='failed',execution_error=$2,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=$1 AND execution_status='queued' RETURNING key,user_id,route,queued_frame", conversation, code)
-                .fetch_all(&self.services.pool).await?)
-        }).await?;
+        let code = match cause {
+            // Its own reason, as a turn refused at the hand-over has it (GW-I-582).
+            GatewayError::RuntimeTooOld(_) => crate::actions::held::RUNTIME_TOO_OLD,
+            cause => failure_code(cause).as_str(),
+        };
+        // Kept beside it, so a page opened later says what the open one was told (GW-I-636).
+        let known = super::start_cause(cause).map(tqa_types::StartCause::as_str);
+        let pool = &self.services.pool;
+        let rows = self
+            .bounded(super::failed_actions::store(
+                pool,
+                conversation,
+                super::failed_actions::Which::All,
+                code,
+                known,
+            ))
+            .await?;
+        // Another task's message is told to who sent it: it would wait for an answer for good (GW-I-682).
         let why = crate::task_messages::Why::NotStarted;
         let untold = rows
             .iter()
@@ -746,7 +784,7 @@ impl SandboxManager {
         {
             // A failed action is retryable by sending it again as a new action, unless every start ends the same way.
             *code = failure_code(cause);
-            *why = start_cause(cause);
+            *why = super::start_cause(cause);
             *retryable = *why != Some(tqa_types::StartCause::History);
             // A gone engine is said in words the owner can act on, as the link's refusal says it (GW-I-123).
             if *code == tqa_types::ErrorCode::DecisionEngineUnavailable {
@@ -787,22 +825,9 @@ pub(super) const fn known_end(ended: &tqa_sandbox::SandboxError) -> Option<tqa_t
     }
 }
 
-/// Why an action's start failed, where more is known than its code says.
-pub(super) const fn start_cause(cause: &GatewayError) -> Option<tqa_types::StartCause> {
-    match cause {
-        GatewayError::SandboxMemory => Some(tqa_types::StartCause::Memory),
-        GatewayError::RuntimeExited {
-            code: tqa_sandbox::KILLED_EXIT,
-        } => Some(tqa_types::StartCause::Killed),
-        GatewayError::RuntimeExited {
-            code: tqa_sandbox::HISTORY_FULL_EXIT,
-        } => Some(tqa_types::StartCause::History),
-        _ => None,
-    }
-}
-
-/// The wire code of a failed action: `runtime_start_failed` for a runtime that exited or was ended,
-/// `decision_engine_unavailable` for a task whose engine is gone, otherwise `sandbox_failed`.
+/// The wire code of a failed action: `runtime_start_failed` for a runtime that exited or was ended, `decision_engine_unavailable` for a
+/// task whose engine is gone, `unsupported_protocol` for an environment too old for what the task's person left out,
+/// otherwise `sandbox_failed`.
 pub(super) fn failure_code(cause: &GatewayError) -> tqa_types::ErrorCode {
     match cause {
         GatewayError::SandboxMemory | GatewayError::RuntimeExited { .. } => {
@@ -811,6 +836,7 @@ pub(super) fn failure_code(cause: &GatewayError) -> tqa_types::ErrorCode {
         GatewayError::Conflict("decision_engine_unavailable") => {
             tqa_types::ErrorCode::DecisionEngineUnavailable
         }
+        GatewayError::RuntimeTooOld(_) => tqa_types::ErrorCode::UnsupportedProtocol,
         _ => tqa_types::ErrorCode::SandboxFailed,
     }
 }

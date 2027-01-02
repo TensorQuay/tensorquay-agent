@@ -2,7 +2,7 @@
 //! `<storage>/changes/<workspace>/`, and which snapshots bound a run.
 use super::blobs::Blobs;
 use super::manifest::Manifest;
-use crate::GatewayError;
+use crate::{GatewayError, storage::Storage};
 use sqlx::PgPool;
 use std::{
     collections::HashSet,
@@ -117,6 +117,34 @@ pub(crate) async fn first_of(
     )
     .fetch_optional(pool)
     .await?)
+}
+
+/// The snapshot taken as the message at `from` went out: the newest one before it, and only when no other message of the
+/// task lies between, or it would tell an earlier point's files.
+///
+/// # Errors
+/// Database failures.
+pub(crate) async fn just_before(
+    pool: &PgPool,
+    storage: &Storage,
+    conversation: Uuid,
+    from: i64,
+) -> Result<Option<Uuid>, GatewayError> {
+    let mut connection = pool.acquire().await?;
+    let Some(newest) = sqlx::query!(
+        "SELECT id, after_seq FROM workspace_snapshots WHERE conversation_id = $1 AND after_seq < $2 \
+         ORDER BY after_seq DESC, taken_at DESC LIMIT 1",
+        conversation,
+        from
+    )
+    .fetch_optional(&mut *connection)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let between = (newest.after_seq, Some(from));
+    let others = crate::events::messages(&mut connection, storage, conversation, between).await?;
+    Ok(others.is_empty().then_some(newest.id))
 }
 
 /// The delivering conversation's last event seq.

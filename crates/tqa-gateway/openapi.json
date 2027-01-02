@@ -2234,7 +2234,7 @@
             }
           }
         },
-        "description": "Only accepted actions are cached. The canonical request body must match for key replay; a changed body returns 422 idempotency_key_reused. Default retention is 24 hours from acceptance; queued actions remain until delivered or failed. Acceptance persists the queued frame before 202. Replay preserves the original response body; the execution header reports its current status. A new attempt requires a new key. When no slot is free the message is still accepted (202) and waits in a queue that is fair across users; the stream reports session.ready with state queued and queue.ahead until it starts. queue.reason says why: slot (no free sandbox slot) or workspace (another task holds the workspace write lease; with busy_policy = wait it starts when that task's run ends). 429 remains only for the per-conversation action queue bound. A message sent while the task's run is in progress waits on the gateway (held: true) and goes out when the run ends; every message held meanwhile goes out as one user turn, texts joined in order with a blank line. A run that fails or is stopped drops them (see /messages/queued)."
+        "description": "Only accepted actions are cached. The canonical request body must match for key replay; a changed body returns 422 idempotency_key_reused. Default retention is 24 hours from acceptance; queued actions remain until delivered or failed. Acceptance persists the queued frame before 202. Replay preserves the original response body; the execution header reports its current status. A new attempt requires a new key. When no slot is free the message is still accepted (202) and waits in a queue that is fair across users; the stream reports session.ready with state queued and queue.ahead until it starts. queue.reason says why: slot (no free sandbox slot) or workspace (another task holds the workspace write lease; with busy_policy = wait it starts when that task's run ends). 429 remains only for the per-conversation action queue bound. A message sent while the task's run is in progress waits on the gateway (held: true) and goes out when the run ends; every message held meanwhile goes out as one user turn, texts joined in order with a blank line. A run that fails or is stopped drops them (see /messages/queued), except a watcher's lines behind one that failed, which wait."
       }
     },
     "/api/v1/conversations/{id}/messages/queued": {
@@ -2362,7 +2362,7 @@
             "personalToken": []
           }
         ],
-        "description": "Oldest first: held (still waiting), dropped (the run failed or was stopped, or the task's environment never started for the message; reason) and sent (sent_at), the last two for the idempotency retention. Readers of the task. Clients learn of each change through the unsequenced message.queue stream frame, a failed start's drop included."
+        "description": "Oldest first: held (still waiting), dropped (the run failed or was stopped, or the task's environment never started for the message; reason) and sent (sent_at), the last two for the idempotency retention. Readers of the task. Clients learn of each change through the unsequenced message.queue stream frame, a failed start's drop included. Beside them, in waiting_lines, a watcher's lines that wait behind a refused run (ADR-0048)."
       }
     },
     "/api/v1/conversations/{id}/messages/queued/{message_id}": {
@@ -3502,6 +3502,25 @@
               "maximum": 1000,
               "default": 100
             }
+          },
+          {
+            "name": "bytes",
+            "in": "query",
+            "description": "Ends the page before this many bytes too, with one event at least. A limit over the installation's page size is then taken as that size.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4194304
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The task's first page, with every choice of what is left out: start from the first event, summary from the last summary on when the gateway knows what stands before it. Not together with after.",
+            "schema": {
+              "type": "string",
+              "enum": ["start", "summary"]
+            }
           }
         ],
         "responses": {
@@ -3517,6 +3536,26 @@
                       "items": {
                         "$ref": "#/components/schemas/ServerFrame"
                       }
+                    },
+                    "choices": {
+                      "type": "array",
+                      "description": "With from: every choice of what is left out, in order.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "seq": { "type": "integer" },
+                          "parts": { "type": "array", "items": { "type": "object" } }
+                        },
+                        "required": ["seq", "parts"]
+                      }
+                    },
+                    "form": {
+                      "type": "integer",
+                      "description": "The form of head; a runtime takes only its own."
+                    },
+                    "head": {
+                      "type": "object",
+                      "description": "What stands before the first of items in a task that begins at its last summary."
                     },
                     "next_after": {
                       "type": [
@@ -3958,6 +3997,770 @@
             "personalToken": []
           }
         ]
+      }
+    },
+    "/api/v1/conversations/{id}/turns": {
+      "get": {
+        "operationId": "listTurns",
+        "summary": "The last turns of a task, whole",
+        "description": "For a page that shows a task's newest part first. A turn begins right behind the end of the run before it, so no run is cut in two. Without before, the last turns; with it, those before that event; as many whole ones as fit, one at least. A turn that alone is too much comes in several answers: goes_on names the next, asked with after and through. A part that the person left out (ADR-0048) counts as one turn and isn't sent; left_out says how many messages it holds. Neighbouring pieces of a step's text or thinking come as one event, with the last one's sequence, the first one's time, and in joined how many they were; the newest event always stands alone. The task's owner only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The turns before this event.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most turns and left-out parts.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          },
+          {
+            "name": "bytes",
+            "in": "query",
+            "description": "About how much an answer holds, as JSON.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4194304,
+              "default": 1048576
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "With through, and with nothing else but bytes: goes on in a turn, after this event.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "through",
+            "in": "query",
+            "description": "The last event of what goes on.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "A number out of its bounds, or fields that don't go together",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the task's owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The turns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "from",
+                    "segments",
+                    "goes_on",
+                    "earlier",
+                    "left_out"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Where the answer begins, a left-out part at its top counted in: the next question's before."
+                    },
+                    "segments": {
+                      "type": "array",
+                      "description": "In order; between two of them lies a left-out part and nothing else.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "from",
+                          "through",
+                          "run",
+                          "items"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "through": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "run": {
+                            "description": "The run that ended last before it.",
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "status"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "completed",
+                                      "failed",
+                                      "cancelled"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "items": {
+                            "type": "array",
+                            "description": "Events; joined, beside an event, says how many it stands for when that is more than one.",
+                            "items": {
+                              "$ref": "#/components/schemas/ServerFrame"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "goes_on": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "after",
+                            "through"
+                          ],
+                          "properties": {
+                            "after": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "through": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "earlier": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The messages before the first segment that aren't left out."
+                    },
+                    "left_out": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "from",
+                          "through",
+                          "messages"
+                        ],
+                        "properties": {
+                          "from": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "through": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "messages": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/history/left-out": {
+      "get": {
+        "operationId": "previewLeaveOut",
+        "summary": "Say what going on from an earlier point would leave out",
+        "description": "For the question a page asks first (ADR-0048): how many messages would be left out if the task went on from before the message at from, and how many files differ now from what they were just before that message went out, whoever changed them. Reads only and starts no sandbox. The task's owner only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "The sequence of the first message that would be left out.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the task's owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task, or from is no message of it that is still in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "What a point there would leave out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WouldLeaveOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "leaveOut",
+        "summary": "Go on from an earlier point of a task",
+        "description": "The message at from and everything after it are left out of what the model gets, until they are brought back (ADR-0048). Nothing is deleted, and no event is written: every later turn carries the list, whoever starts it, and the task's runtime journals it with the next one. Parts with nothing between them become one. The same request again changes nothing and gives the same answer. The task's owner only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Must equal public_origin; when absent, Sec-Fetch-Site: same-origin is accepted."
+            }
+          },
+          {
+            "name": "Sec-Fetch-Site",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "enum": [
+                "same-origin"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "last_seq",
+                  "left_out"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807,
+                    "description": "The sequence of the first message that is left out."
+                  },
+                  "last_seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9223372036854775807,
+                    "description": "The last event the page has seen."
+                  },
+                  "left_out": {
+                    "$ref": "#/components/schemas/LeftOutParts",
+                    "description": "What the page shows as left out."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the task's owner, or team_helper: an agent team's helper has no points of its own",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task, or from is no message of it that is still in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "run_active: a run goes; message_waiting: a message waits for a slot, its sandbox or the end of a Take over (take it back first, or wait until it has gone); history_changed: something newer than last_seq is there, or the page shows another list than the gateway keeps (read the task again); message_unanswered: the newest message has no answer yet (its sandbox was lost before a run started for it; the next message has it answered first); conversation_deleted. helpers_started: the task leads an agent team that hasn't ended, and its helpers were started after that point; too_many_left_out: it would be a 65th part.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "What is left out of the task now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeftOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/history/left-out/bring-back": {
+      "post": {
+        "operationId": "bringBack",
+        "summary": "Bring back what was left out of a task",
+        "description": "The part that begins at from, or everything without it, is in again from the next turn (ADR-0048); what was sent since stays. The same request again changes nothing and gives the same answer. A POST, as some proxies drop the body of a DELETE. The task's owner only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Must equal public_origin; when absent, Sec-Fetch-Site: same-origin is accepted."
+            }
+          },
+          {
+            "name": "Sec-Fetch-Site",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "enum": [
+                "same-origin"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "last_seq",
+                  "left_out"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807,
+                    "description": "The first message of the part to bring back; everything when it is missing."
+                  },
+                  "last_seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9223372036854775807,
+                    "description": "The last event the page has seen."
+                  },
+                  "left_out": {
+                    "$ref": "#/components/schemas/LeftOutParts",
+                    "description": "What the page shows as left out."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or unsupported protocol",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the task's owner, or team_helper",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task, or no part begins at from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "run_active: a run goes; message_waiting: a message waits for a slot, its sandbox or the end of a Take over (take it back first, or wait until it has gone); history_changed: something newer than last_seq is there, or the page shows another list than the gateway keeps (read the task again); message_unanswered: the newest message has no answer yet (its sandbox was lost before a run started for it; the next message has it answered first); conversation_deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate or capacity limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "I/O deadline exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "What is left out of the task now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeftOut"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/users": {
@@ -6803,6 +7606,16 @@
               "maximum": 500,
               "default": 200
             }
+          },
+          {
+            "name": "if_awake",
+            "in": "query",
+            "required": false,
+            "description": "true: list the folder only if that starts no sandbox. With no live sandbox on a microVM workspace the answer is 409 sandbox_not_ready at once: none is started and no idle one is asked to retire. For a page that asks by itself; everything else is as without it, and on Docker it changes nothing.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "security": [
@@ -6939,6 +7752,16 @@
             "description": "A path relative to the workspace root: no leading /, no . or .. segment, at most 1024 bytes; never under .tqa/.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "if_awake",
+            "in": "query",
+            "required": false,
+            "description": "true: read the file only if that starts no sandbox. With no live sandbox on a microVM workspace the answer is 409 sandbox_not_ready at once: none is started and no idle one is asked to retire. For a page that shows a file by itself; everything else is as without it, and on Docker it changes nothing.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -7087,6 +7910,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "if_awake",
+            "in": "query",
+            "required": false,
+            "description": "true: read the file only if that starts no sandbox. With no live sandbox on a microVM workspace the answer is 409 sandbox_not_ready at once: none is started and no idle one is asked to retire. For a page that shows a file by itself; everything else is as without it, and on Docker it changes nothing.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "security": [
@@ -7224,6 +8057,16 @@
             "description": "A path relative to the workspace root: no leading /, no . or .. segment, at most 1024 bytes; never under .tqa/.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "if_awake",
+            "in": "query",
+            "required": false,
+            "description": "true: read the file only if that starts no sandbox, as for its preview: 409 sandbox_not_ready otherwise. For a page that reads an open file again by itself once it changed.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -7380,6 +8223,16 @@
             "description": "The sheet's name; the first sheet when absent.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "if_awake",
+            "in": "query",
+            "required": false,
+            "description": "true: read the file only if that starts no sandbox, as for its preview: 409 sandbox_not_ready otherwise. For a page that reads an open file again by itself once it changed.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -8246,6 +9099,16 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,64}$"
             }
+          },
+          {
+            "name": "if_awake",
+            "in": "query",
+            "required": false,
+            "description": "true: read the changes only if that starts no sandbox. With no closing record of the run and no live sandbox on a microVM workspace the answer is 409 sandbox_not_ready at once: none is started and no idle one is asked to retire. For a page that asks by itself; everything else is as without it, and on Docker it changes nothing.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "security": [
@@ -8391,6 +9254,16 @@
             "description": "A changed file of the run, relative to the workspace root.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "if_awake",
+            "in": "query",
+            "required": false,
+            "description": "true: read the changes only if that starts no sandbox. With no closing record of the run and no live sandbox on a microVM workspace the answer is 409 sandbox_not_ready at once: none is started and no idle one is asked to retire. For a page that asks by itself; everything else is as without it, and on Docker it changes nothing.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -18371,6 +19244,103 @@
         }
       }
     },
+    "/api/v1/conversations/{id}/egress-refusals": {
+      "get": {
+        "operationId": "conversationEgressRefusals",
+        "summary": "A task's refused sites",
+        "description": "The sites the network list, or another rule of the proxy, refused to the task's commands, newest first: each row is one site of one run with one reason. The host is the one the program asked for, never an address it resolved to; never a path, a query or a header. The first 50 of a run are shown, and `more` says when there were more. Readable by whoever may read the task's events (ADR-0035).",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Refused sites, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskEgressRefusals"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid paging",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Ownership or role denied: another member's task, as its events answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record not found: no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/conversations/{id}/key-uses": {
       "get": {
         "operationId": "conversationKeyUses",
@@ -19781,6 +20751,18 @@
                           ],
                           "description": "The team view's word for the helper's state."
                         },
+                        "position": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "description": "Its one-based place in the slot queue, null when it has no slot position."
+                        },
+                        "reason": {
+                          "type": "string",
+                          "description": "While queued: slot, workspace, own_sandbox, desktop_sessions, own_limit or environment_build; starting once it has its place. Treat an unknown reason as absent."
+                        },
                         "step": {
                           "type": "integer",
                           "minimum": 1
@@ -20839,7 +21821,7 @@
       "get": {
         "operationId": "listWatchers",
         "summary": "List the task's running watchers",
-        "description": "A task's watchers (ADR-0042) are commands its agent started with tqa-watch in its sandbox: each line one prints wakes the task. Lists those running in the task's sandbox now, oldest first, from the task's journal: a watcher whose start was journaled in this sandbox and whose end wasn't. None while no sandbox runs.",
+        "description": "A task's watchers (ADR-0042) are commands its agent started with tqa-watch in its sandbox: each line one prints wakes the task. Lists those running in the task's sandbox now, oldest first: as its runtime says while it is connected, also during a run (the stream frame watchers.now tells of each change); otherwise, and with a runtime below revision 19, from the task's journal, which has a watcher's start and end only once the run is over. None while no sandbox runs.",
         "security": [
           {
             "sessionCookie": []
@@ -20991,6 +21973,247 @@
           },
           "409": {
             "description": "sandbox_not_ready: watchers run but the task's runtime can't be reached now; nothing was stopped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/watchers/lines/send": {
+      "post": {
+        "operationId": "sendWatcherLines",
+        "summary": "Send a watcher's waiting lines to the agent now",
+        "description": "After a run whose content the model's server refused, what the task's watchers print waits (waiting_lines in the list of waiting messages, ADR-0048). This lets it go now: at most one turn's worth, the newest lines, which say how many older ones are left out. The same request again does nothing. The task's owner only.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Must equal public_origin; when absent, Sec-Fetch-Site: same-origin is accepted."
+            }
+          },
+          {
+            "name": "Sec-Fetch-Site",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "enum": [
+                "same-origin"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, also when none waited"
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: conversation ownership is required (another person's task)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "As a message to the task is refused, for example conversation_deleted. The lines still wait.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or gateway restarting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/watchers/lines/drop": {
+      "post": {
+        "operationId": "dropWatcherLines",
+        "summary": "Throw a watcher's waiting lines away",
+        "description": "The agent never gets them; they stay in the task's history. Only lines up to through, the newest one the person has seen, go. The task's owner only.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "personalToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Must equal public_origin; when absent, Sec-Fetch-Site: same-origin is accepted."
+            }
+          },
+          {
+            "name": "Sec-Fetch-Site",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "enum": [
+                "same-origin"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "through"
+                ],
+                "properties": {
+                  "through": {
+                    "type": "string",
+                    "description": "The id of the newest line the person has seen, from the list of waiting messages."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done, also when none waited"
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: conversation ownership is required (another person's task)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such task",
             "content": {
               "application/json": {
                 "schema": {
@@ -21414,6 +22637,16 @@
               }
             }
           },
+          "409": {
+            "description": "sandbox_not_ready: the workspace is read through a sandbox and none is live; a site's file starts none, however often the page asks (a new pass does)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "413": {
             "description": "body_too_large: above the page or download limit",
             "content": {
@@ -21497,6 +22730,16 @@
           },
           "404": {
             "description": "not_found: an unknown or expired pass, a path that climbs, or no such file and no index.html",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "sandbox_not_ready: the workspace is read through a sandbox and none is live; a site's file starts none, however often the page asks (a new pass does)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22472,6 +23715,14 @@
             "type": "boolean",
             "description": "Whether the task has notices to read at /conversations/{id}/screen/notices (a desktop's screen, or an administrator's stop of its sandbox); present only on one task's own read, so the task's page asks for them only when there is one (GW-U-218)."
           },
+          "left_out": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LeftOutParts"
+              }
+            ],
+            "description": "What the person left out of the task (ADR-0048); empty when nothing is. Present only on one task's own read."
+          },
           "cannot_run": {
             "type": "string",
             "enum": [
@@ -22633,6 +23884,72 @@
         "required": [
           "title"
         ]
+      },
+      "LeftOutPart": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "through"
+        ],
+        "description": "Whole turns that the model gets nothing of: from a message to the last event before the point where the person went on.",
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807,
+            "description": "The sequence of its first message."
+          },
+          "through": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807,
+            "description": "The sequence of its last event."
+          }
+        }
+      },
+      "LeftOutParts": {
+        "type": "array",
+        "maxItems": 64,
+        "description": "In the history's order, never overlapping.",
+        "items": {
+          "$ref": "#/components/schemas/LeftOutPart"
+        }
+      },
+      "WouldLeaveOut": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "messages",
+          "files_changed"
+        ],
+        "properties": {
+          "messages": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The messages from that point on that aren't left out already."
+          },
+          "files_changed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "null when nobody recorded the files then, a record was cut at a bound, or only a sandbox that isn't running could say."
+          }
+        }
+      },
+      "LeftOut": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "left_out"
+        ],
+        "properties": {
+          "left_out": {
+            "$ref": "#/components/schemas/LeftOutParts"
+          }
+        }
       },
       "PatchConversation": {
         "type": "object",
@@ -24491,7 +25808,12 @@
           },
           "watching": {
             "type": "boolean",
-            "description": "One of the task's watchers runs in it: it stays until its watchers have ended, whatever the limits say, so stops_at is null; stoppable, and its watchers end with it."
+            "description": "One of the task's watchers runs in it: it stays until its watchers have ended, whatever the limits say, so stops_at is null; stoppable: its task is then told, and starts its watchers again."
+          },
+          "watchers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of the task's watchers run in it and are started again after a Stop: 0 where tasks.watcher_wakes_per_hour is 0, as the task isn't told then. Their commands are the task's own and aren't said here."
           },
           "size": {
             "$ref": "#/components/schemas/AdminSandboxSize"
@@ -24547,6 +25869,7 @@
           "stops_at",
           "kept_on",
           "watching",
+          "watchers",
           "size",
           "usage",
           "can_stop",
@@ -29662,9 +30985,10 @@
               "held",
               "waiting_for_slot",
               "dropped",
-              "sent"
+              "sent",
+              "waiting"
             ],
-            "description": "waiting_for_slot: a message not behind a run that has not gone out yet (the task waits for a slot or its sandbox is starting); it can be cancelled like a held one. dropped: a message held behind a run that failed or was stopped, or one whose environment never started (reason says which), listed held or not, so a client that reloads still shows it with Send again."
+            "description": "waiting_for_slot: a message not behind a run that has not gone out yet (the task waits for a slot or its sandbox is starting); it can be cancelled like a held one. dropped: a message held behind a run that failed or was stopped, or one whose environment never started (reason says which), listed held or not, so a client that reloads still shows it with Send again. waiting: what a watcher printed after a run whose content was refused (ADR-0048), in waiting_lines only."
           },
           "reason": {
             "enum": [
@@ -29679,7 +31003,7 @@
           "cause": {
             "type": "string",
             "maxLength": 64,
-            "description": "Why the environment didn't start, beside a reason of sandbox_failed or runtime_start_failed, when more is known: memory (it ran out of memory; a new task in the same workspace, or more memory, helps), killed (the system ended it, most likely because it ran out of memory; the same helps) or history (the task's history is over the runtime's limit; a new task in the same workspace goes on). On a `held` message, workspace_quota: it waits for room in its full workspace and goes once there is some. An open list: a later version may name more, and a client that doesn't know the word goes by the reason."
+            "description": "Why the environment didn't start, beside a reason of sandbox_failed or runtime_start_failed, when more is known: engine (the container engine refused), host (the host lacks something), image (the image is gone or was replaced), setting (a size or value of the environment isn't valid), slow (the start took too long), environment (the environment itself failed), network (it got no network), agent_settings (the agent couldn't read its settings), no_answer (the gateway didn't take the agent in within its time), too_old (the environment's runtime is older than what is asked of it, for example than what its person left out of the task, so the message wasn't sent; an administrator rebuilds the environment), memory (it ran out of memory; a new task in the same workspace, or more memory, helps), killed (the system ended it, most likely because it ran out of memory; the same helps) or history (the task's history is over the runtime's limit; a new task in the same workspace goes on). The gateway's log has the details. On a `held` message, workspace_quota: it waits for room in its full workspace and goes once there is some. An open list: a later version may name more, and a client that doesn't know the word goes by the reason."
           },
           "sent_at": {
             "type": "string",
@@ -29807,11 +31131,43 @@
             "type": "integer",
             "minimum": 0,
             "description": "The sequence of the task's last event when the list was read, 0 before the first. A message listed as waiting, or as sent and not taken, is in no event up to it; a client whose events don't reach it yet catches up before it goes by the list. Absent from an older gateway."
+          },
+          "waiting_lines": {
+            "$ref": "#/components/schemas/WaitingLines"
+          },
+          "next_try_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the gateway wakes this agent again by itself, after runs that failed in a row while a message of its team or channel waits for it. Absent when nothing wakes it by itself, when a turn is on its way, and when it is woken within seconds. A bound on its channel's wakes may make it later."
           }
         },
         "required": [
           "items"
         ]
+      },
+      "WaitingLines": {
+        "type": "object",
+        "description": "What a task's watchers printed that waits behind a run whose content the model's server refused, until a run ends well or the person sends it; absent when none waits.",
+        "additionalProperties": false,
+        "required": [
+          "count",
+          "items"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many lines wait, also beyond those listed."
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/QueuedMessage"
+            },
+            "description": "The newest of them, oldest first, each with the state waiting. They stand here and not among the messages, so that a page older than this state still reads those."
+          }
+        }
       },
       "EnvironmentSize": {
         "type": "object",
@@ -30769,6 +32125,83 @@
           }
         }
       },
+      "TaskEgressRefusal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "run_id",
+          "host",
+          "port",
+          "reason",
+          "first_at",
+          "last_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The row; a page's `before`."
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The run; null for a refusal while the task had no running run."
+          },
+          "host": {
+            "type": "string",
+            "description": "As the program asked for it, canonical: an IPv6 address bare."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "reason": {
+            "type": "string",
+            "description": "`not_listed`, `private`, `disabled`, `internal_forbidden`, `internal_unconfigured`, `internal_unverified` or `key_over_plain_http`; a later release may add one."
+          },
+          "first_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TaskEgressRefusals": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next",
+          "more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskEgressRefusal"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The `before` of the next page, if there is one."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether a run was refused more sites than are kept."
+          }
+        }
+      },
       "TaskKeyUses": {
         "type": "object",
         "additionalProperties": false,
@@ -30872,6 +32305,14 @@
           "name": {
             "type": "string",
             "description": "A member's name (its own person only)."
+          },
+          "workspace": {
+            "type": "string",
+            "enum": [
+              "own_copy",
+              "my_files"
+            ],
+            "description": "Whose files a helper works on (its own person only). Omitted when unknown."
           },
           "helper_state": {
             "type": "string",
@@ -31232,7 +32673,11 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Its place in the queue while queued."
+            "description": "Its one-based place in the slot queue, null when it has no slot position."
+          },
+          "reason": {
+            "type": "string",
+            "description": "While queued: slot, workspace, own_sandbox, desktop_sessions, own_limit or environment_build; starting once it has its place. Treat an unknown reason as absent."
           },
           "tokens": {
             "type": "integer",
@@ -31867,6 +33312,11 @@
           "folder": {
             "type": "string",
             "description": "A folder relative to the workspace root (no leading /, no . or .. segment, at most 1024 bytes; never under .tqa/), or an empty string for the root; it must exist."
+          },
+          "if_awake": {
+            "type": "boolean",
+            "default": false,
+            "description": "true: only if that starts no sandbox, 409 sandbox_not_ready otherwise. For a page that takes a new pass by itself."
           }
         }
       },
@@ -32014,7 +33464,7 @@
           "started_at": {
             "type": "string",
             "format": "date-time",
-            "description": "When its start was journaled."
+            "description": "When it started, by the clock of the task's sandbox."
           }
         }
       },

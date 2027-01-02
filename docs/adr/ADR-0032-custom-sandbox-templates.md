@@ -118,6 +118,8 @@ manifest.
      repository digests: exactly one build may list it, and none or several is refused by name (SBX-F-022).
    - The rootfs is an operator step (`images/rootfs/build_rootfs.py`). A rootfs built by another VM host image is `outdated` and refused
      at create, since its guest init lacks newer guarantees; create and the status share one check, so they always agree.
+   - Since 29 Nov 2026 the gateway builds it (ADR-0006). While that build is under way, a missing or outdated rootfs refuses nothing;
+     at the build's end, good or bad, the template is checked again (GW-I-750).
 9. **The gateway never deletes images or rootfs builds.** Removing them is an operator action.
 
 ## Consequences

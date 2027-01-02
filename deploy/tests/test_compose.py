@@ -427,6 +427,9 @@ class TeardownTests(unittest.TestCase):
             compose.teardown_on_signals()
             with self.assertRaises(KeyboardInterrupt):
                 compose.signal.raise_signal(compose.signal.SIGTERM)
+            # One that comes while the stack is taken down doesn't break that off.
+            for number in previous:
+                compose.signal.raise_signal(number)
         finally:
             for number, handler in previous.items():
                 compose.signal.signal(number, handler)

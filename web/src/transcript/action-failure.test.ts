@@ -15,6 +15,7 @@ import {
   requestFailureMessage,
 } from "./action-failure";
 import { knownFailure } from "./failure-keys";
+import { startFailure } from "./not-started";
 import { noticeText } from "./notice-copy";
 import { apply, emptyTranscript } from "./reducer";
 
@@ -169,5 +170,74 @@ describe("WEB-U-236 every error a person can meet in its own words", () => {
       expect(words(status, "invalid_response")).toBe(lost);
     expect(words(200, "invalid_response")).not.toBe(lost);
     expect(words(503, "sandbox_failed")).not.toBe(lost);
+  });
+});
+
+// WEB-U-822: every cause the protocol knows has words by who can help; one more there fails here until it has some.
+describe("WEB-U-822 a failed start's words by who can help", () => {
+  const causes = protocolSchema.definitions.StartCause.oneOf.map(
+    (entry) => entry.const,
+  );
+  it("has a group for every cause, and only those", () => {
+    const groups = Object.fromEntries(
+      causes.map((cause) => [
+        cause,
+        knownFailure(startFailure("sandbox_failed", cause), "")?.reason,
+      ]),
+    );
+    expect(groups).toEqual({
+      memory: "fail.memory",
+      killed: "fail.killed",
+      history: "fail.historyFull",
+      too_old: "fail.environment",
+      image: "fail.environment",
+      setting: "fail.environment",
+      environment: "fail.environment",
+      engine: "fail.server",
+      host: "fail.server",
+      network: "fail.server",
+      agent_settings: "fail.server",
+      slow: "fail.slowStart",
+      no_answer: "fail.slowStart",
+    });
+    expect(startFailure("runtime_start_failed", null)).toBe(
+      "runtime_start_failed",
+    );
+  });
+
+  it("never sends an administrator to an administrator", () => {
+    for (const cause of ["image", "host", "slow"]) {
+      const failure = actionFailure(startFailure("sandbox_failed", cause));
+      expect(failureSentence(failure)).toMatch(/an administrator/);
+      expect(failureSentence(failure, english, true)).not.toMatch(
+        /an administrator/,
+      );
+    }
+  });
+});
+
+// TEST: WEB-U-887
+// Found on 29 Dec 2026 by a reading of the join: "too old" is one word of the gateway for two things, and a list may name a
+// cause that is newer than the page.
+describe("WEB-U-887 a cause never says more than is true", () => {
+  const words = (code: string, cause: string | null, leftOut = false) =>
+    failureSentence(actionFailure(startFailure(code, cause, leftOut)));
+
+  it("speaks of what was left out only where something is", () => {
+    expect(words("sandbox_failed", "too_old")).not.toMatch(
+      /leave out|left out/,
+    );
+    expect(words("sandbox_failed", "too_old", true)).toMatch(/left out/);
+    // The gateway's own code for it always means that.
+    expect(words("runtime_too_old", "too_old")).toMatch(/left out/);
+  });
+
+  it("says an unknown cause as a start that failed, not as a refusal", () => {
+    expect(words("sandbox_failed", "of_tomorrow")).toBe(
+      words("sandbox_failed", null),
+    );
+    expect(words("sandbox_failed", "of_tomorrow")).not.toMatch(/refused/);
+    // A code that is no start's stays what it was.
+    expect(actionFailure("of_tomorrow").reason).toBe("refuse.unknown");
   });
 });

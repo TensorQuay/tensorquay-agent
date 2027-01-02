@@ -10,10 +10,12 @@ pub(crate) mod recent;
 mod refusal;
 mod rules;
 mod scrub;
+mod stored;
 pub(crate) use rules::{
     ANY_HOST, AllowList, Decision, RuleError, RuleInput, canonical, canonical_host, guarded,
 };
 pub(crate) use scrub::Scrubbers;
+pub(crate) use stored::list as refusals_of_a_task;
 
 use crate::{GatewayError, app::State};
 

@@ -75,7 +75,7 @@ impl<'a> Keyed<'a> {
         let lock = i64::from_be_bytes(hash[..8].try_into().map_err(|_| GatewayError::Io)?);
         let retention = f64::from(state.config.limits.idempotency_hours) * 3600.0;
         crate::db::queue(&mut *connection, crate::db::Queue::Key(lock)).await?;
-        sqlx::query!("DELETE FROM idempotency WHERE key=$1 AND user_id=$2 AND execution_status<>'queued' AND created_at<=CURRENT_TIMESTAMP-make_interval(secs=>$3::double precision)", self.key.as_ref(), self.owner, retention).execute(&mut *connection).await?;
+        sqlx::query!("DELETE FROM idempotency WHERE key=$1 AND user_id=$2 AND execution_status NOT IN ('queued','waiting') AND created_at<=CURRENT_TIMESTAMP-make_interval(secs=>$3::double precision)", self.key.as_ref(), self.owner, retention).execute(&mut *connection).await?;
         let cached = sqlx::query!("SELECT route,response_status,response_body,body_hash,execution_status FROM idempotency WHERE key=$1 AND user_id=$2", self.key.as_ref(), self.owner)
             .fetch_optional(&mut *connection).await?;
         let Some(cached) = cached else {

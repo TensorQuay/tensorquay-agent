@@ -1,5 +1,5 @@
 # Watchers and task messages: a task that waits, and tasks that talk
-<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, WEB-E2E-336 to WEB-E2E-339, WEB-E2E-360 to WEB-E2E-363, GW-I-413 to GW-I-422, GW-I-605, GW-I-606. -->
+<!-- Tests: WEB-U-569, WEB-U-570, WEB-U-571, WEB-U-572, WEB-E2E-160, WEB-E2E-161, WEB-E2E-336 to WEB-E2E-339, WEB-E2E-360 to WEB-E2E-363, GW-I-413 to GW-I-422, GW-I-605, GW-I-606, GW-I-596, WEB-U-808. -->
 From 18.5.
 
 A task's agent works while a run goes on, and a run ends when the agent has answered. Two things let a task go on
@@ -25,22 +25,31 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
   it, but what they had reported in that run is gone. A watcher's wakes that wait together go to the agent as one turn, so they are one line that says how
   many reports it holds, and its button drops them all. Those of a watcher that was stopped are dropped. While you have
   taken over the desktop, they wait until you hand it back, and the line says so.
+- When a model's provider refuses what a run has to read, what a watcher reports next waits instead of starting a run that would
+  be refused as well (from 18.7). One line over the message box says how many reports wait and shows the newest: **Send
+  them now** lets them go, **Cancel** drops them. They also go once a run of the task has ended well, or when you
+  [go back to an earlier point](tasks.md#go-back-to-an-earlier-point). If very many wait, the agent gets the newest and is
+  told how many older ones were left out. After any other failure, for example while the model's server is away, nothing
+  waits: the next report starts the next run. A report whose own run failed isn't sent again by itself: write to the task
+  to have it answered.
   Reports that wait still go to the agent after you press **Stop**, one after the other, once it has done what you write
   then. **Stop watchers** ends the watchers and drops what they still have waiting; **Cancel** drops one line. If the
   task's environment can't start, a report isn't sent, and the task says so.
 - A watcher that prints a lot doesn't flood its task: it wakes it once in 10 seconds at most, with up to 20 lines, and says
   how many more were left out. So let it print only what matters, and keep the rest in a file.
+- Each line must leave the program at once. Many programs hold their output back while it goes to another program and not to a
+  screen: `grep`, `sed`, `awk`, `jq` and most programs in C or Perl. Such a watcher runs, and its task hears nothing. The agent
+  is told this when it starts one; Python is set up for it already.
 - A task runs at most 3 watchers at once. A watcher runs until it ends by itself, or you or the agent stop it, for days if
-  need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task or changing its
-  environment stops them, and an administrator can stop the sandbox.
+  need be: neither idle time nor the longest environment life ends its sandbox. Deleting the task stops them for good.
 - While a watcher runs, its task also keeps its workspace. Another task on the same workspace waits until the watchers have
   ended, so start such a task on a workspace of its own, or stop the watchers first. The same holds in a team: helpers that work on the
   lead's own files wait while the lead watches. Helpers with their own copy don't.
   The lead is told as it starts such a helper, and can give the helper a copy, or stop its watchers if their work is done.
-- When the sandbox ends while watchers run, because it stopped unexpectedly or was gone
-  after a restart of the server's computer, the task wakes once with a message from the first of them saying which watchers stopped and why.
-  The agent starts again the ones it still needs, so a task keeps watching across a new sandbox. After **Stop
-  watchers**, a delete or a change of environment nothing wakes the task.
+- When the sandbox ends while watchers run, the task wakes once with a message from the first of them saying which watchers
+  stopped and why, and the agent starts them again in a new sandbox. So it is when the sandbox stopped unexpectedly or was
+  gone after a restart of the server's computer, when an administrator stopped it, when you changed the task's environment,
+  and when it was ended as its workspace is over its quota. After **Stop watchers** or a delete nothing wakes the task.
 - Your administrator bounds how many times an hour a task's watchers may wake it (60 by default); past that the task is
   told once, and later wakes are dropped until the hour has passed.
 

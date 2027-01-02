@@ -1,26 +1,4 @@
 import { ApiError } from "../api/error";
-import type { MessageKey } from "../i18n/translate";
-
-/** What the panel says when the gateway refuses; `gone` names the missing folder or file. */
-export function filesFailure(
-  error: unknown,
-  gone: MessageKey,
-): { key: MessageKey; gone: boolean } {
-  const code = error instanceof ApiError ? error.code : "";
-  if (code === "files_unavailable")
-    return { key: "files.unavailable", gone: false };
-  if (code === "not_found" || code === "path_invalid")
-    return { key: gone, gone: true };
-  if (code === "forbidden") return { key: "files.noAccess", gone: false };
-  if (code === "workspace_editor_needed")
-    return { key: "files.needsEditor", gone: false };
-  if (code === "busy") return { key: "files.busy", gone: false };
-  return { key: "files.failed", gone: false };
-}
-
-/** Whether asking again may help: not once the reader has no access, nor where the file or folder is gone. */
-export const mayLoadLater = (key: MessageKey) =>
-  key === "files.failed" || key === "files.busy" || key === "files.needsEditor";
 
 /**
  * A read refused because every slot is in use (`429 busy`): on a microVM task the files need the task's sandbox,

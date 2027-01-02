@@ -80,6 +80,7 @@ export default defineConfig({
         "queue-stack.spec.ts",
         "egress-stack.spec.ts",
         "admin-stack.spec.ts",
+        "refused-stays-stack.spec.ts",
         "connector-stack.spec.ts",
         // Captures the UX review's screenshots; it does not gate (UI-GUIDELINES §17).
         "ux-review-stack.spec.ts",

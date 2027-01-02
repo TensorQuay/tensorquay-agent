@@ -255,6 +255,7 @@ async fn gw_i_006_replacement_cancels_the_old_link_without_unregistering_the_new
         text: "hello".into(),
         attachments: vec![],
         host_keys: Vec::new(),
+        left_out: None,
     };
     let (sent, received) = tokio::sync::oneshot::channel();
     registry.reserve(&id)?.send(super::registry::Delivery {

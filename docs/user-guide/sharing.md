@@ -30,6 +30,10 @@ People you share with never see your tasks, and you never see theirs. They see t
 tasks wrote there. Anyone with **Can edit** can change the files through their own tasks, so make a copy of the
 workspace first if you want to keep a version nobody else changes.
 
+Treat everything your tasks have done in a shared workspace as visible to the people you share it with, also what
+**Files** doesn't show, such as older messages of a long task. If they must not know it, share a new workspace that
+holds only the files they need.
+
 ## What administrators can see
 An administrator can see that a task exists and its details (owner, dates, environment, model and state), but not its
 content. Opening another person's task shows **Private task** with those details only.

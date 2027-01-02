@@ -1,12 +1,16 @@
 """SOAK-005's link cuts on microVMs: they wait for a quiet task, last longer than a runtime may go unheard, and are over
 only when the runtime has finished a step after them."""
+import json
+import subprocess
+from pathlib import Path
 import types
 import unittest
 from unittest import mock
 
 import soak
+import soak_stack
 import soak_vm_cuts
-from soak_audit import AuditError
+from soak_audit import AuditError, require
 from soak_chaos import restart_times, schedule
 from soak_disruptions import (GLOBAL, KINDS, LONGEST_CUT, RECOVERY, backend_kinds, disruptions, link_slots, slot_backend,
                               vm_slots)
@@ -236,6 +240,7 @@ class Cut(unittest.TestCase):
         driver, injected = self.driver(rehearsal=rehearsal), []
         self.turn(driver)
         driver.seconds, driver.plan = 300, [{"at": 0, "kind": "gateway_restart"}]
+        driver.stack.output = Path("/nonexistent")  # no `end-now` in it
         driver.mix = types.SimpleNamespace(options=types.SimpleNamespace(on=False), start=mock.Mock(), begin=mock.Mock(),
                                            check=mock.Mock())
         driver.poll = driver.io_recoveries = driver.store_recoveries = driver.measure = driver.collect_logs = mock.Mock()
@@ -305,6 +310,122 @@ class Summary(unittest.TestCase):
         for options in ({"hours": 24, "rehearsal": True}, {"hours": 2, "rehearsal": False}):
             with self.subTest(options), self.assertRaises(InterruptedError):
                 judged(**options)
+
+
+
+class Engine:
+    """Docker's shared network as far as a cut needs it: the lowest free address goes to whoever asks next."""
+
+    def __init__(self):
+        self.addresses, self.calls, self.refuse = {"gateway": "192.0.2.2"}, [], None
+
+    def free(self):
+        return next(address for address in map("192.0.2.{}".format, range(3, 250))
+                    if address not in self.addresses.values())
+
+    def join(self, container, address=None):
+        if address in self.addresses.values():
+            raise subprocess.CalledProcessError(1, "docker", stderr="Address already in use")
+        self.addresses[container] = address or self.free()
+
+    def __call__(self, arguments, env=None, capture=False, timeout=90):
+        self.calls.append(arguments)
+        verb, out = arguments[1:3], ""
+        address = arguments[arguments.index("--ip") + 1] if "--ip" in arguments else None
+        if self.refuse and self.refuse in arguments:
+            raise subprocess.CalledProcessError(125, "docker", stderr="refused")
+        if verb == ["network", "disconnect"]:
+            self.addresses.pop(arguments[-1])
+        elif verb == ["network", "connect"]:
+            self.join(arguments[-1], address)
+        elif verb[0] == "run":
+            self.join("holder", address)
+            out = "f" * 64
+        elif verb == ["rm", "--force"]:
+            require(set(arguments[3:]) == {"f" * 64}, "only the holder goes")
+            self.addresses.pop("holder", None)
+        elif verb == ["network", "inspect"]:
+            out = json.dumps([{"Containers": {name: {"Name": "name-of-" + name, "IPv4Address": address + "/24"}
+                                              for name, address in self.addresses.items()}}])
+        elif verb[0] == "ps":
+            out = "f" * 64 if "holder" in self.addresses else ""
+        return types.SimpleNamespace(stdout=out + "\n", stderr="")
+
+
+# Found on 31 Dec 2026, 10.7 h into a run: a cut frees its address, a new task's microVM took it, and the cut one couldn't
+# have it back.
+class HeldAddress(unittest.TestCase):
+    def stack(self, network="tqa-x-vm"):
+        engine = Engine()
+        stack = soak_stack.Stack.__new__(soak_stack.Stack)
+        stack.env, stack.backend = {"TQA_SANDBOX_NETWORK": "tqa-x", "COMPOSE_PROJECT_NAME": "tqa-compose-x"}, "beside"
+        stack.cuts, stack.holders, stack.slow_commands, stack.on_slow = {}, {}, [], None
+        engine.join("vm")
+        record = lambda *_: {"Id": "vm", "Config": {"Labels": {"tqa.conversation": "task-7"}}, "NetworkSettings": {"Networks": {
+            network: {"IPAddress": engine.addresses.get("vm", "")}}}}
+        stack.sandbox = stack.inspect = record
+        patch = mock.patch.object(soak_stack.compose, "command", engine)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return stack, engine
+
+    def test_a_microvm_started_during_a_cut_gets_another_address_and_the_old_one_comes_back(self):
+        stack, engine = self.stack()
+        before = stack.cut_link("c")["networks"]
+        engine.join("new task")
+        self.assertNotEqual(engine.addresses["new task"], before["tqa-x-vm"])
+        self.assertEqual(stack.restore_link("c"), before)
+        self.assertNotIn("holder", engine.addresses)
+
+    def test_what_holds_it_is_as_silent_as_the_cut_line_and_known_as_the_runs_own(self):
+        stack, engine = self.stack()
+        stack.cut_link("c")
+        run = next(call for call in engine.calls if call[1] == "run")
+        self.assertIn("tqa.soak.helper=tqa-compose-x", run)
+        for words in (["--cap-drop", "ALL"], ["--pull", "never"], ["--cap-add", "NET_ADMIN"], ["--network", "tqa-x-vm"],
+                      ["--security-opt", "no-new-privileges"]):
+            self.assertEqual(run[run.index(words[0]) + 1], words[1])
+        self.assertIn("--read-only", run)
+        # Up, it would answer for the microVM (a reset), and the server would hear of every cut at once.
+        self.assertEqual(run[-3:], ["sh", "-c", "ifconfig eth0 down && exec sleep 86400"])
+
+    def test_a_docker_sandboxs_own_network_needs_none(self):
+        stack, engine = self.stack("tqa-sbx-1")
+        before = stack.cut_link("c")["networks"]
+        self.assertFalse(any(call[1] == "run" for call in engine.calls))
+        self.assertEqual(stack.restore_link("c"), before)
+
+    def test_it_goes_on_every_way_out(self):
+        stack, engine = self.stack()
+        stack.cut_link("c")
+        stack.cleanup_faults()
+        self.assertEqual((stack.cuts, "holder" in engine.addresses), ({}, False))
+        stack, engine = self.stack()
+        stack.cut_link("c")
+        stack.cleanup_helpers()
+        self.assertNotIn("holder", engine.addresses)
+
+    def test_an_address_that_cant_be_held_is_said_at_once(self):
+        stack, engine = self.stack()
+        engine.refuse = "run"
+        with self.assertRaisesRegex(AuditError, "held: 192.0.2.3 of tqa-x-vm: nobody has it .refused"):
+            stack.cut_link("c")
+        engine.refuse = None
+        stack.cleanup_faults()
+        self.assertIn("vm", engine.addresses, "the cut one is back all the same")
+
+    def test_who_has_the_address_is_said(self):
+        stack, engine = self.stack()
+        stack.cut_link("c")
+        # The holder is gone too early, and a new task comes before the line is back.
+        engine.addresses["new task"] = engine.addresses.pop("holder")
+        self.assertNotEqual(stack.restore_link("c"), {"tqa-x-vm": "192.0.2.3"})
+        self.assertEqual(stack.taken, "192.0.2.3 of tqa-x-vm: name-of-new task has it (task task-7)")
+        soak_run = types.SimpleNamespace(stack=types.SimpleNamespace(restore_link=lambda _: {"n": "other"}, taken=stack.taken),
+                                         conversations=["c"], audits=[types.SimpleNamespace(step_times=[])])
+        fault = {"target": 0, "cut": {"networks": {"n": "one"}}, "sent_at": 1, "restored": None, "resume_at": 0}
+        with self.assertRaisesRegex(AuditError, "another address .*name-of-new task has it"):
+            soak_vm_cuts.advance(soak_run, fault, 1)
 
 
 if __name__ == "__main__":

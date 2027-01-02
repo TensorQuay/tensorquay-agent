@@ -4,7 +4,7 @@
 //! journal keeps that text and the brief itself, which a client shows as the brief from the lead.
 use super::UserTurn;
 use crate::CoreError;
-use tqa_types::{Event, LeadBrief, WorkspaceMode};
+use tqa_types::{Event, LeadBrief, ServerFrame, WorkspaceMode};
 
 /// The text the journal and the model get for `turn`: its own text, then the lead's brief in its block when there is
 /// one.
@@ -31,6 +31,16 @@ pub(super) fn message_event(turn: UserTurn) -> Result<Event, CoreError> {
         team_wake: turn.team_wake,
         channel_wake: turn.channel_wake,
         origin: turn.origin,
+    })
+}
+
+/// The journal entry of what `turn` says is left out of the task, before the turn's own: only when it differs from the
+/// last one in `history`, since every turn repeats it (ADR-0048). Nothing was ever left out: an empty list is no change.
+pub(super) fn choice_event(history: &[ServerFrame], turn: &UserTurn) -> Option<Event> {
+    let parts = turn.left_out.as_ref()?;
+    let last = tqa_context::last_choice(history).map_or(&[][..], |(_, parts)| parts);
+    (last != parts.as_slice()).then(|| Event::HistoryLeftOut {
+        parts: parts.clone(),
     })
 }
 
@@ -67,6 +77,7 @@ mod tests {
     fn turn(lead_brief: Option<LeadBrief>) -> UserTurn {
         let lead_brief = lead_brief.map(Box::new);
         UserTurn {
+            left_out: None,
             text: "You are researcher, a helper of this task's lead. Report with send_to_lead."
                 .into(),
             attachments: Vec::new(),
@@ -116,6 +127,7 @@ mod tests {
         let wake = TeamWake { after: 7 };
         let sentence = "New messages from your lead since message 7. Read them with wait_for_lead.";
         let event = message_event(UserTurn {
+            left_out: None,
             text: sentence.into(),
             attachments: Vec::new(),
             lead_brief: None,

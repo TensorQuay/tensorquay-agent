@@ -4,6 +4,7 @@ import { appendFileSync } from "node:fs";
 import { admissionStatus, advanceQueue, queueMessage } from "./admission.mjs";
 import { withContext } from "./context.mjs";
 import { driftLog } from "./contract.mjs";
+import { keepRefusal } from "./egress.mjs";
 import {
   EVERY_ITEM,
   everyItemFrames,
@@ -20,7 +21,7 @@ import {
   validFrame,
 } from "./fixtures.mjs";
 import { longTranscriptFrames } from "./long-transcript.mjs";
-import { markdownFrames, tableAnswer } from "./markdown.mjs";
+import { answerFrames, tableAnswer } from "./markdown.mjs";
 import {
   DESKTOP_GAPS_RUN,
   DESKTOP_RUN,
@@ -480,14 +481,14 @@ function beginRun(conversation, text, message = null) {
   }
   const start = conversation.history.length;
   const startedAt = Date.now();
-  const markdown = text.startsWith("Stream Markdown");
+  const markdown = answerFrames(text);
   const values = withContext(
     text,
-    (markdown
-      ? markdownFrames
-      : text === "Create a hello project and show it"
+    (
+      markdown ??
+      (text === "Create a hello project and show it"
         ? messagesFrames
-        : transcriptFrames
+        : transcriptFrames)
     )
       .filter((value) => value.type === "event")
       .map((value, index, frames) => {
@@ -912,7 +913,7 @@ function blockedFetch(event) {
     Object.assign(event, { status: "error", content: deniedResult });
 }
 
-/** The gateway's live-only refusal frame, sent twice to prove the per-minute limit; never stored. */
+/** The gateway's refusal: one row of the run, then its live-only frame, sent twice to prove the page's per-minute limit. */
 function denyEgress(conversation) {
   const value = {
     type: "error",
@@ -922,6 +923,7 @@ function denyEgress(conversation) {
     target: blockedTarget,
   };
   checked(value);
+  keepRefusal(conversation, blockedTarget);
   for (let repeat = 0; repeat < 2; repeat += 1)
     for (const response of conversation.streams) write(response, value);
 }

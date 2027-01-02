@@ -1,9 +1,11 @@
-//! WEB-E2E-004, LLM-C-002/019 and TK-U-035/036/037/038/039/040/042/046/047/048/056: the demo's real standalone endpoint
+//! WEB-E2E-004, LLM-C-002/019 and TK-U-035/036/037/038/039/040/042/046/047/048/056/069: the demo's real standalone endpoint
 //! contract.
 #[path = "standalone/cut_and_fail.rs"]
 mod cut_and_fail;
 #[path = "standalone/engines.rs"]
 mod engines;
+#[path = "standalone/history_word.rs"]
+mod history_word;
 #[path = "standalone/hold.rs"]
 mod hold;
 #[path = "standalone/long_scenario.rs"]

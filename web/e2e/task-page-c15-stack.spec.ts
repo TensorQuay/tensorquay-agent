@@ -303,9 +303,9 @@ test("WEB-E2E-054 the model chosen on New task is the task's", async ({
   }
 });
 
-// WEB-U-046: the Context tab shows what the latest run loaded. The first run writes AGENTS.md at the
-// workspace's root; the second run loads it, and the tab lists it under Instructions.
-test("WEB-E2E-053 the Context tab lists the instructions the run loaded", async ({
+// WEB-U-046: what the latest run loaded, from the task's menu. The first run writes AGENTS.md at the workspace's root; the
+// second run loads it, and "What the agent read" lists it under Instructions.
+test("WEB-E2E-053 what the agent read lists the instructions the run loaded", async ({
   page,
   baseURL,
 }) => {
@@ -321,15 +321,15 @@ test("WEB-E2E-053 the Context tab lists the instructions the run loaded", async 
     timeout: afterStart(120_000),
   });
   await expect(status).toHaveText(/^Done/, { timeout: afterStart(60_000) });
-  const toggle = page.getByRole("button", { name: "Files", exact: true });
-  if ((await toggle.getAttribute("aria-expanded")) !== "true")
-    await toggle.click();
-  const panel = page.getByRole("complementary", { name: "Files" });
-  await panel
-    .getByRole("tablist", { name: "Task views" })
-    .getByRole("tab", { name: "Context" })
+  // It opens the panel, also a closed one (WEB-U-902).
+  await page
+    .getByRole("region", { name: "Task header" })
+    .getByRole("button", { name: /^More actions for / })
     .click();
-  const view = panel.getByRole("tabpanel", { name: "Context" });
+  await page.getByRole("menuitem", { name: "What the agent read" }).click();
+  const view = page
+    .getByRole("complementary", { name: "Files" })
+    .getByRole("region", { name: "What the agent read" });
   await expect(
     view
       .getByRole("region", { name: /^Instructions · / })

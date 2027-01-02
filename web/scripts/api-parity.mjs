@@ -24,7 +24,11 @@ import ts from "typescript";
 const ROOT = "src";
 const TABLE = join("src", "api", "operations.ts");
 const SETTINGS_TABLE = join("src", "settings", "operations.ts");
-const TABLES = [TABLE, SETTINGS_TABLE];
+// Leaving out a part of a task (ADR-0048): loaded with its question, never with a task page's first scripts.
+const LEFT_OUT_TABLE = join("src", "left-out", "operations.ts");
+// A watcher's waiting lines (ADR-0048): loaded with their row.
+const LINES_TABLE = join("src", "transcript", "lines-operations.ts");
+const TABLES = [TABLE, SETTINGS_TABLE, LEFT_OUT_TABLE, LINES_TABLE];
 const CLIENT = `${join("src", "api")}${sep}`;
 const OPENAPI = join("..", "crates", "tqa-gateway", "openapi.json");
 const PROTOCOL = join(

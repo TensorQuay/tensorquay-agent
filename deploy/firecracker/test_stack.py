@@ -1,8 +1,11 @@
 """SBX-F-020 (unit): the Firecracker stack's configuration and rootfs reuse, without Docker or KVM."""
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -146,6 +149,24 @@ class RootfsCache(unittest.TestCase):
         (directory / "manifest.json").write_text("{")
         self.assertIsNone(stack.cached_rootfs(str(root), RUNTIME, VMM))
         self.assertIsNone(stack.cached_rootfs(None, RUNTIME, VMM))
+
+    def test_the_workstations_rootfs_comes_along_only_when_asked_for_and_cached(self):
+        root, directory = self.cache(VMM)
+        other = "sha256:" + "d" * 64
+        for asked, there, expected in ((other, True, [directory.name, "d" * 64]), (other, False, [directory.name]),
+                                       (None, True, [directory.name]), (RUNTIME, True, [directory.name])):
+            with self.subTest(asked=asked, there=there), tempfile.TemporaryDirectory() as temporary:
+                kernel, storage, cache = (Path(temporary) / name for name in ("kernel", "storage", "cache"))
+                for made in (kernel, storage):
+                    made.mkdir()
+                for name in ("vmlinux", "manifest.json"):
+                    (kernel / name).write_text(name)
+                shutil.copytree(root, cache)
+                if there:
+                    shutil.copytree(cache / directory.name, cache / ("d" * 64))
+                env = {"TQA_FC_KERNEL_DIR": str(kernel), "TQA_FC_ROOTFS_DIR": str(cache), "PATH": os.environ["PATH"]}
+                stack.artefacts(storage, env, RUNTIME, VMM, workstation=asked)
+                self.assertEqual(sorted(path.name for path in (storage / "images").iterdir()), sorted(expected))
 
 
 
@@ -555,6 +576,87 @@ class MidRun(unittest.TestCase):
     def test_a_watcher_done_before_the_replacement_fails(self):
         with self.assertRaisesRegex(AssertionError, "the watcher still waited"):
             self.run_with(woken_early=True)
+
+
+class WhileAnEnvironmentIsBuilt(unittest.TestCase):
+    """The gateway builds the file systems its environments lack at its start, and their tasks wait (GW-I-745)."""
+
+    def test_a_measurement_waits_until_every_environment_is_built(self):
+        views = [{}, {"minimal": "ready", "workstation": "missing"}, {"minimal": "ready", "workstation": "building"},
+                 {"minimal": "ready", "workstation": "ready"}]
+        there = mock.Mock()
+        there.request.side_effect = [
+            {"environments": [{"name": name, "rootfs": state} for name, state in view.items()]} for view in views]
+        with mock.patch("time.sleep"):
+            self.assertEqual(stack.environments_built(there), views[-1])
+        self.assertEqual(there.request.call_count, 4)
+
+    def test_a_failed_build_ends_the_wait(self):
+        there = mock.Mock()
+        there.request.return_value = {"environments": [{"name": "workstation", "rootfs": "failed"}]}
+        with mock.patch("time.sleep"), self.assertRaisesRegex(AssertionError, "failed"):
+            stack.environments_built(there)
+        self.assertEqual(there.request.call_count, 1)
+
+    def test_a_silent_stream_is_opened_again_until_the_failure_is_told(self):
+        notice = {"type": "error", "code": "sandbox_failed", "retryable": True}
+        waiting = b'data: {"type": "session.ready", "queue": {"reason": "environment_build"}}\n'
+
+        def opened(*lines):
+            response = mock.MagicMock()
+            response.__enter__.return_value.readline.side_effect = lines
+            return response
+        there = mock.Mock(origin="http://gw")
+        there.client.open.side_effect = [opened(waiting, TimeoutError("timed out")), opened(TimeoutError("timed out")),
+                                         opened(waiting, b"data: " + json.dumps(notice).encode() + b"\n")]
+        with mock.patch("time.sleep"):
+            self.assertEqual(stack.failure_notice(there, "c1"), notice)
+        self.assertEqual(there.client.open.call_count, 3)
+
+
+class GivesPlace(unittest.TestCase):
+    """SBX-F-053's own check: the lead's woken run, the one that reads the report, is waited for and ends well."""
+
+    def play(self, woken):
+        """The story with the lead's stored events: its first run, then `woken`'s events, one more at each look."""
+        import stack_stories
+        import stack_watchers
+
+        def frame(kind, **fields):
+            return {"event": dict(fields, type=kind)}
+        done = frame("run.completed")
+        helper = [frame("tool.result", content="boot a"), done, frame("tool.result", content="place.md: mine\nboot b"), done]
+        looks = {"Lead": 0}
+
+        def events(_stack, task, *_):
+            if task != "Lead":
+                return helper if task == "helper" else [done]
+            looks["Lead"] += 1
+            return [done] + woken[:max(0, looks["Lead"] - 2)]
+
+        def request(path, body=None):
+            if path.endswith("/team"):
+                return {"helpers": [{"conversation": "helper"}], "round": 1, "state": "ended", "stop_reason": "done"}
+            return {"id": (body or {}).get("title", "")}
+        stack = mock.Mock(vm_hosts=lambda: ["a", "b"])
+        stack.request.side_effect = request
+        clock = iter(range(0, 100000, 5))
+        with mock.patch.object(stack_stories, "events", events), mock.patch.object(stack_watchers, "events", events), \
+                mock.patch("time.sleep"), mock.patch("time.monotonic", lambda: next(clock)), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            stack_stories.gives_place(stack)
+        return said.getvalue(), looks["Lead"]
+
+    def test_the_woken_run_is_waited_for(self):
+        said, looks = self.play([{"event": {"type": "run.started"}}, {"event": {"type": "run.completed"}}])
+        self.assertIn("every run ended", said)
+        self.assertGreaterEqual(looks, 4, "the lead's events were read until its second run ended")
+
+    def test_a_woken_run_that_fails_or_never_ends_fails_the_story(self):
+        for woken, reason in (([{"event": {"type": "run.started"}}, {"event": {"type": "run.failed"}}], "run.failed"),
+                              ([{"event": {"type": "run.started"}}], "2 runs not completed")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(AssertionError, reason):
+                self.play(woken)
 
 
 if __name__ == "__main__":

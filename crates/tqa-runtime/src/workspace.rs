@@ -78,7 +78,7 @@ impl WorkspaceInitializer {
         sink: &dyn EventSink,
         cancel: &CancellationToken,
     ) -> Result<Option<WorkspaceFailure>, RuntimeError> {
-        let previous = history.iter().rev().find_map(|frame| match frame {
+        let previous = tqa_context::newest_first(history).find_map(|frame| match frame {
             ServerFrame::Event {
                 event: Event::WorkspaceClone { status, code, .. },
                 ..

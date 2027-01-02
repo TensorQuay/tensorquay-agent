@@ -1,5 +1,6 @@
 "use client";
 
+import "../auth/account-catalogue";
 import { useLanguage, useT } from "../i18n/I18nProvider";
 import type { User } from "../protocol/generated/api";
 import { ThemeSelect } from "../shell/ThemeSelect";

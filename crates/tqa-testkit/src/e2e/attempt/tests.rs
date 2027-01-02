@@ -250,7 +250,13 @@ async fn tk_u_006_budget_and_deadline_cancel_the_run() -> TestResult {
     let over = vec![
         event(1, Event::RunStarted { run_id: run_id()? }),
         usage(2, 500),
-        event(3, Event::RunCancelled { run_id: run_id()? }),
+        event(
+            3,
+            Event::RunCancelled {
+                run_id: run_id()?,
+                cause: None,
+            },
+        ),
     ];
     let (followed, requests) = attempt(
         vec![Script {
@@ -396,6 +402,8 @@ async fn tk_u_006_a_failed_run_sends_no_follow_up() -> TestResult {
                 code: tqa_types::ErrorCode::Budget,
                 provider_message: None,
                 too_long: None,
+                provider_code: None,
+                failure: None,
             },
         ),
     ];

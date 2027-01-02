@@ -2,7 +2,7 @@
 //! previews design). The page is untrusted: its policy gives it an opaque origin, so its scripts never reach the
 //! person's session or the API, and blocks every network request, form, popup and top-level navigation. The panel
 //! frames it with the same sandbox; the header also holds when the URL is opened on its own.
-use super::endpoints::{FileQuery, Tree, directory_download, tree};
+use super::endpoints::{ReadQuery, Tree, directory_download, tree};
 use super::linked;
 use super::path::WorkspacePath;
 use crate::{GatewayError, app::State, auth::Authz};
@@ -71,12 +71,12 @@ pub(super) fn sandbox(headers: &mut HeaderMap, size: u64) {
 ///
 /// # Errors
 /// `415 preview_unsupported` for any other file type, `413 body_too_large` over `files.preview_html_bytes`, and as
-/// the file download otherwise (access, `path_invalid`, a missing file).
+/// the file download otherwise (access, `path_invalid`, a missing file; `if_awake` for a file that changed while open).
 pub(crate) async fn view(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
     UrlPath(id): UrlPath<ConversationId>,
-    Query(query): Query<FileQuery>,
+    Query(query): Query<ReadQuery>,
 ) -> Result<Response, GatewayError> {
     let target = WorkspacePath::parse(&query.path)?;
     if !viewable_path(&target) {
@@ -84,7 +84,7 @@ pub(crate) async fn view(
     }
     let files = &state.config.files;
     let limit = files.preview(files.preview_html_bytes);
-    let (size, body) = match tree(&state, &user, &id, (true, false)).await? {
+    let (size, body) = match tree(&state, &user, &id, (!query.if_awake, false)).await? {
         Tree::Directory(root) => directory_download(root, target, limit).await?,
         Tree::Runtime(link) => {
             let (size, stream) = linked::download(state.clone(), link, &target, limit).await?;

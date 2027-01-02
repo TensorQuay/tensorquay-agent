@@ -126,6 +126,7 @@ pub async fn cancelled_and_reset(
             ts: "2026-10-05T12:00:01Z".into(),
             event: Event::RunCancelled {
                 run_id: "r-1".parse()?,
+                cause: None,
             },
         })
         .await?;

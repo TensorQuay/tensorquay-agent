@@ -315,5 +315,23 @@ class FirecrackerComponent(unittest.TestCase):
         self.assertEqual(entry["checksums"], [{"algorithm": "SHA256", "checksumValue": pinned}])
 
 
+class OwnBinaries(unittest.TestCase):
+    """The check on a built image refuses a file nobody owns, but it needs the images. `tqa-watch` was in all three
+    environments and in no list until 30 Dec 2026, as nothing without Docker compared the two."""
+
+    def test_every_binary_of_ours_in_an_environment_is_in_its_list(self):
+        import re
+
+        import sbom_artefacts as artefacts
+
+        dockerfile = (artefacts.REPOSITORY / artefacts.RUNTIME).read_text()
+        stages = dict(re.findall(r"^FROM [^\n]* AS (\S+)\n(.*?)(?=^FROM |\Z)", dockerfile, re.M | re.S))
+        for stage in ("base", "workstation", "desktop"):
+            shipped = re.findall(r"^COPY --from=build \S+ (\S+)$", stages[stage], re.M)
+            with self.subTest(stage):
+                self.assertIn("/usr/local/bin/tqa-runtime", shipped)
+                self.assertEqual(sorted(set(shipped) - set(artefacts.ARTEFACTS["runtime-" + stage].own_paths)), [])
+
+
 if __name__ == "__main__":
     unittest.main()

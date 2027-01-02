@@ -55,10 +55,20 @@ pub(crate) async fn run_activity(
     })
 }
 
-/// When the gateway stored each message of `task` after one place in its journal and before another, in order, whoever
-/// sent it: the one way to know a message whatever its size (GW-I-633). An event over the size kept in the table, or with
-/// a zero byte, is a file there, and the row doesn't say what it is; such files are read, but only of events outside any
-/// run, as a message always is. One that can't be read counts as a message: answered late is better than done twice.
+/// A message in a task's journal, whoever sent it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Message {
+    pub seq: i64,
+    /// When the gateway stored it.
+    pub at: OffsetDateTime,
+    /// `false` when its event is kept as a file that can't be read, so that it may be another event.
+    pub read: bool,
+}
+
+/// The messages of `task` after one place in its journal and before another, in order: the one way to know a message
+/// whatever its size (GW-I-633). An event over the size kept in the table, or with a zero byte, is a file there, and the
+/// row doesn't say what it is; such files are read, but only of events outside any run, as a message always is. One that
+/// can't be read counts as a message: answered late is better than done twice.
 ///
 /// # Errors
 /// Fails on a storage error of the database.
@@ -67,7 +77,7 @@ pub(crate) async fn messages(
     storage: &Storage,
     task: Uuid,
     (after, before): (i64, Option<i64>),
-) -> Result<Vec<OffsetDateTime>, GatewayError> {
+) -> Result<Vec<Message>, GatewayError> {
     let rows = sqlx::query!(
         "SELECT seq, created_at, blob_key FROM events WHERE conversation_id=$1 AND seq>$2 \
          AND ($3::bigint IS NULL OR seq<$3) AND (frame->'event'->>'type'='message.user' \
@@ -80,15 +90,23 @@ pub(crate) async fn messages(
     .await?;
     let mut found = Vec::new();
     for row in rows {
-        if let Some(key) = row.blob_key {
-            match is_message(storage, task, row.seq, &key).await {
-                Some(true) => {}
+        let read = match row.blob_key {
+            None => true,
+            Some(key) => match is_message(storage, task, row.seq, &key).await {
                 Some(false) => continue,
-                None => tracing::warn!(conversation_id = %task, seq = row.seq,
-                    "an event kept as a file can't be read; it counts as a message"),
-            }
-        }
-        found.push(row.created_at);
+                Some(true) => true,
+                None => {
+                    tracing::warn!(conversation_id = %task, seq = row.seq,
+                        "an event kept as a file can't be read; it counts as a message");
+                    false
+                }
+            },
+        };
+        found.push(Message {
+            seq: row.seq,
+            at: row.created_at,
+            read,
+        });
     }
     Ok(found)
 }
@@ -106,8 +124,8 @@ async fn is_message(storage: &Storage, task: Uuid, seq: i64, key: &str) -> Optio
     ))
 }
 
-/// When the gateway stored each message at the journal's end that no run was started for, as a runtime that resumes asks
-/// it (`tqa_context`, GW-I-559): its next runtime starts that run.
+/// The messages at the journal's end that no run was started for, as a runtime that resumes asks it
+/// (`tqa_context`, GW-I-559): its next runtime starts that run.
 ///
 /// # Errors
 /// As [`messages`].
@@ -115,7 +133,7 @@ pub(crate) async fn unanswered(
     connection: &mut PgConnection,
     storage: &Storage,
     task: Uuid,
-) -> Result<Vec<OffsetDateTime>, GatewayError> {
+) -> Result<Vec<Message>, GatewayError> {
     let started = sqlx::query_scalar!(
         "SELECT MAX(seq) FROM events WHERE conversation_id=$1 AND lifecycle='run.started'",
         task

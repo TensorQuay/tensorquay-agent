@@ -24,6 +24,29 @@ def same_path(value, expected):
         return False
 
 
+def compose_files(labels, service):
+    """The Compose files a container was started with. The installer's first start adds first-start.yml, and its second
+    `up`, without that file, leaves web as it is because nothing of web's differs: there it is no file of a person's."""
+    files = set(labels.get(LABEL + "project.config_files", "").split(","))
+    if service == "web":
+        files -= {str(Path(file).with_name("first-start.yml")) for file in files if Path(file).name == "docker.yml"}
+    return files
+
+
+def one_file(files):
+    """The gateway's and web's Compose file, if it is the only one. The database may still name the same file in the
+    folder of an earlier checkout: an upgrade from a new one re-creates the gateway and web, and leaves it running."""
+    found = set().union(*(names for service, names in files.items() if service != "postgres"))
+    def release_file(names):
+        return len(names) == 1 and all(Path(name).is_absolute() and name.endswith("/" + FILE) for name in names)
+    if not (release_file(found) and release_file(files["postgres"])):
+        found |= files["postgres"]
+    require(len(found) == 1 and Path(next(iter(found))).is_absolute(),
+            "This script upgrades an installation with one Compose file. For yours follow deploy/README.md, "
+            "Upgrading to a new release, with all its -f files in every command.")
+    return found.pop()
+
+
 def config(system, folder):
     env = {}
     for line in system.read(folder / "compose.env").splitlines():
@@ -48,7 +71,7 @@ def config(system, folder):
 def stack(system, folder, project):
     ids = system.run("docker", "ps", "-q", "--filter", "label=" + LABEL + "project").split()
     require(ids, "No running installation. Check Docker and --install-dir.")
-    services, files, others = {}, set(), set()
+    services, files, others = {}, {}, set()
     env = folder / "compose.env"
     for item in json.loads(system.run("docker", "container", "inspect", *ids)):
         labels = item["Config"]["Labels"]
@@ -62,20 +85,18 @@ def stack(system, folder, project):
             continue
         require("," not in source and same_path(source, env),
                 "Check that the project uses only this folder's compose.env.")
-        files.update(labels.get(LABEL + "project.config_files", "").split(","))
+        files[name] = compose_files(labels, name)
         require(name not in services, "Resolve duplicate services in this project.")
         services[name] = item
     require(services.keys() >= {"gateway", "web", "postgres"}, "Check the installation project and start its services.")
-    require(len(files) == 1 and Path(next(iter(files))).is_absolute(),
-            "This script upgrades an installation with one Compose file. For yours follow deploy/README.md, "
-            "Upgrading to a new release, with all its -f files in every command.")
+    file = one_file(files)
     gateway = services["gateway"]
     mounts = {m["Destination"]: m["Source"] for m in gateway["Mounts"]}
     for name in ("gateway.toml", "models.toml"):
         require(same_path(mounts.get("/etc/tqa/" + name), folder / name), "Check the gateway mounts and --install-dir.")
     if others:
         print("Other installations:", ", ".join(sorted(others)), "use shared tqa-runtime:* tags at their next start.")
-    return services, ["docker", "compose", "-p", project, "--env-file", str(env), "-f", files.pop()]
+    return services, ["docker", "compose", "-p", project, "--env-file", str(env), "-f", file]
 
 
 def networks(system, folder, project, settings):

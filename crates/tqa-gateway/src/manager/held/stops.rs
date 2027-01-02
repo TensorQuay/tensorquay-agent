@@ -65,7 +65,8 @@ impl SandboxManager {
     /// before the first press of its Stop are behind a stopped run, by the order in which they were stored: what a person
     /// writes after it is meant as the next thing. Without a Stop on record (a failure, a Take over) its end counts. A run
     /// someone pressed Send now on drops none: they go out as the next turn. What no person typed stays whatever ended the
-    /// run (GW-I-676, GW-I-677): nobody could send it again.
+    /// run (GW-I-676, GW-I-677): nobody could send it again. A watcher's reports behind a run whose content was refused wait
+    /// (ADR-0048 section 14).
     ///
     /// Answers the place of that first press, if the run was stopped by one.
     pub(super) async fn drop_after(
@@ -90,6 +91,15 @@ impl SandboxManager {
             .as_deref()
             .filter(|_| latest.kind == "run.cancelled")
             .map_or_else(String::new, |run| held::stop_route(id, run));
+        // Behind a stopped run too: the refusal before it still stands (GW-I-735).
+        let aside = self
+            .bounded(crate::watchers::waiting::put_aside(
+                &self.services.pool,
+                conversation,
+                latest.at,
+                &sent_now,
+            ))
+            .await?;
         let (stop, dropped) = self.bounded(async {
             let stop = sqlx::query_scalar!("SELECT MIN(ordinal) FROM idempotency WHERE conversation_id=$1 AND route=$2", conversation, stopped)
                 .fetch_one(&self.services.pool).await?;
@@ -109,6 +119,11 @@ impl SandboxManager {
         }).await?;
         if dropped > 0 {
             tracing::info!(conversation_id = %id, count = dropped, reason, "held messages dropped with their run");
+        }
+        if aside > 0 {
+            tracing::info!(conversation_id = %id, count = aside, "a watcher's reports wait behind a refused run");
+        }
+        if aside > 0 || dropped > 0 {
             self.notify_queue(id, None).await;
         }
         Ok(stop)

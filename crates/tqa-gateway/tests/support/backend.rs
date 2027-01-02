@@ -26,6 +26,8 @@ pub struct Backend {
     history: Mutex<Vec<(ConversationId, &'static str, Instant)>>,
     pub destroys: AtomicUsize,
     pub fail_create: AtomicBool,
+    /// The revision that every environment's image is labelled with; 0: the engine doesn't say.
+    pub image_revision: std::sync::atomic::AtomicU16,
     /// While set, `create` finds the per-sandbox network pool exhausted.
     pub pool_exhausted: AtomicBool,
     pub fail_address: AtomicBool,
@@ -71,6 +73,7 @@ impl Backend {
             history: Mutex::new(Vec::new()),
             destroys: AtomicUsize::new(0),
             fail_create: AtomicBool::new(false),
+            image_revision: std::sync::atomic::AtomicU16::new(0),
             pool_exhausted: AtomicBool::new(false),
             fail_address: AtomicBool::new(false),
             without_address: Mutex::new(std::collections::HashSet::new()),
@@ -268,6 +271,13 @@ impl SandboxBackend for Backend {
             .map_err(|_| SandboxError::NotFound)?
             .insert(spec.conversation_id.clone(), spec);
         Ok(handle)
+    }
+    async fn image_revision(
+        &self,
+        _image: &tqa_sandbox::ImageRef,
+    ) -> Result<Option<u16>, SandboxError> {
+        let revision = self.image_revision.load(Ordering::SeqCst);
+        Ok((revision > 0).then_some(revision))
     }
     async fn address(&self, handle: &SandboxHandle) -> Result<std::net::IpAddr, SandboxError> {
         if let Ok(mut asked) = self.address_asked.lock() {

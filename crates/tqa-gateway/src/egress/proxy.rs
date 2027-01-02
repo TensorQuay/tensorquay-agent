@@ -36,6 +36,7 @@ type Opened = (TcpStream, Option<(ConversationId, String, u16)>);
 enum Refusal {
     Unidentified,
     Denied {
+        conversation: ConversationId,
         host: String,
         port: u16,
         reason: &'static str,
@@ -87,12 +88,19 @@ impl Proxy {
             Err(refusal) => {
                 let status = match refusal {
                     Refusal::Unidentified => "407 Proxy Authentication Required",
-                    Refusal::Denied { host, port, reason } => {
-                        self.state.recent_refusals.refused(&host, port, reason);
+                    Refusal::Denied {
+                        conversation,
+                        host,
+                        port,
+                        reason,
+                    } => {
                         let response = super::refusal::denied(&host, port, reason);
                         let _ =
                             tokio::time::timeout(deadline, client.write_all(response.as_bytes()))
                                 .await;
+                        // The program has its answer before anything is stored.
+                        drop(client);
+                        self.denied(&conversation, &host, port, reason).await;
                         return;
                     }
                     Refusal::Malformed => "400 Bad Request",
@@ -120,34 +128,27 @@ impl Proxy {
         // A key never goes over plain http: a placeholder in a forwarded request is refused (ADR-0037 §4).
         if forward.is_some() && holds_placeholder(bytes) {
             return Err(Refusal::Denied {
+                conversation,
                 host,
                 port,
                 reason: super::refusal::PLAIN_HTTP_KEY,
             });
         }
         let tunnelled = forward.is_none();
-        match self.connect(&host, port).await {
-            Ok(mut upstream) => {
-                if let Some(head) = forward {
-                    upstream
-                        .write_all(&head)
-                        .await
-                        .map_err(|_| Refusal::Unreachable)?;
-                } else {
-                    client
-                        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-                        .await
-                        .map_err(|_| Refusal::Unreachable)?;
-                }
-                let tunnel = tunnelled.then_some((conversation, host, port));
-                Ok((upstream, tunnel))
-            }
-            Err(Refusal::Denied { host, port, reason }) => {
-                self.denied(&conversation, &host, port, reason);
-                Err(Refusal::Denied { host, port, reason })
-            }
-            Err(other) => Err(other),
+        let mut upstream = self.connect(&conversation, &host, port).await?;
+        if let Some(head) = forward {
+            upstream
+                .write_all(&head)
+                .await
+                .map_err(|_| Refusal::Unreachable)?;
+        } else {
+            client
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .map_err(|_| Refusal::Unreachable)?;
         }
+        let tunnel = tunnelled.then_some((conversation, host, port));
+        Ok((upstream, tunnel))
     }
 
     async fn identify(
@@ -161,11 +162,21 @@ impl Proxy {
     }
 
     /// Resolves once, refuses if any answer is guarded, and connects only to the checked addresses (no re-resolution).
-    async fn connect(&self, host: &str, port: u16) -> Result<TcpStream, Refusal> {
+    async fn connect(
+        &self,
+        conversation: &ConversationId,
+        host: &str,
+        port: u16,
+    ) -> Result<TcpStream, Refusal> {
         let addresses = pinned(&self.state, self.resolver.as_ref(), host, port)
             .await
             .map_err(|refused| match refused {
-                Pinning::Denied(reason) => denied(host, port, reason),
+                Pinning::Denied(reason) => Refusal::Denied {
+                    conversation: conversation.clone(),
+                    host: host.to_owned(),
+                    port,
+                    reason,
+                },
                 Pinning::Unreachable => Refusal::Unreachable,
             })?;
         for address in addresses {
@@ -182,13 +193,49 @@ impl Proxy {
         Err(Refusal::Unreachable)
     }
 
-    fn denied(&self, conversation: &ConversationId, host: &str, port: u16, reason: &'static str) {
-        tracing::warn!(conversation_id = %conversation, host, port, decision = "denied", reason, "egress denied");
-        if !self
-            .notices
-            .due(conversation, host, port, std::time::Instant::now())
-        {
+    /// Tells one refusal: the log, Recently refused, the task's kept refusals, then the page that is open. The host is told
+    /// as the allow-list writes it; one that isn't a host, or that holds a key's placeholder, is only logged, without it.
+    async fn denied(
+        &self,
+        conversation: &ConversationId,
+        host: &str,
+        port: u16,
+        reason: &'static str,
+    ) {
+        let canonical = super::canonical_host(host)
+            .ok()
+            .filter(|host| !host.starts_with("*.") && !holds_placeholder(host.as_bytes()));
+        let Some(host) = canonical.as_deref() else {
+            tracing::warn!(conversation_id = %conversation, port, decision = "denied", reason, "egress denied");
             return;
+        };
+        tracing::warn!(conversation_id = %conversation, host, port, decision = "denied", reason, "egress denied");
+        self.state.recent_refusals.refused(host, port, reason);
+        let run = super::stored::open_run(&self.state, conversation)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(
+                    code = error.code(),
+                    "the refused task's run couldn't be read"
+                );
+                None
+            });
+        let refused = super::notice::Refused {
+            conversation: conversation.clone(),
+            run,
+            host: host.to_owned(),
+            port,
+            reason: super::recent::code(reason).unwrap_or(reason),
+        };
+        if !self.notices.due(&refused, std::time::Instant::now()) {
+            return;
+        }
+        // For a page opened later. Without its row the open page is told all the same.
+        if let Err(error) = super::stored::keep(&self.state, &refused).await {
+            tracing::warn!(
+                code = error.code(),
+                "a refused site couldn't be kept for its task"
+            );
         }
         let target = ErrorTarget::new(host, port).ok();
         let notice = ServerFrame::Error {
@@ -282,14 +329,6 @@ pub(crate) async fn pinned(
         return Err(Pinning::Denied(super::refusal::PRIVATE));
     }
     Ok(addresses)
-}
-
-fn denied(host: &str, port: u16, reason: &'static str) -> Refusal {
-    Refusal::Denied {
-        host: host.to_owned(),
-        port,
-        reason,
-    }
 }
 
 /// Reads up to the blank line that ends the head, bounded by `MAX_HEAD_BYTES`. Bytes after it are not expected:

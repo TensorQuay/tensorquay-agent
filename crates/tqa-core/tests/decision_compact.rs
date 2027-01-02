@@ -156,6 +156,7 @@ async fn run(
     h.deps.decision = engine;
     let (sink, provider) = (h.sink.clone(), h.provider.clone());
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -343,11 +344,13 @@ async fn core_e_053_a_task_with_two_summaries_that_end_alike_goes_on() -> TestRe
     // As that run ended: with an error, right behind the summary.
     second.truncate(3);
     second.push(Event::RunFailed {
+        provider_code: None,
         run_id: format!("r-{next}").parse()?,
         code: tqa_types::ErrorCode::Internal,
         reason: "stopped".into(),
         provider_message: None,
         too_long: None,
+        failure: None,
     });
     events.extend(second);
     let earlier = history(events)?;

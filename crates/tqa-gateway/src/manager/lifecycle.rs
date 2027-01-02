@@ -96,6 +96,8 @@ impl SandboxManager {
                     .await
                     .map_err(failure("create"))?;
             }
+            self.refuse_too_old_for_choice(id, engine.as_ref(), &spec.image)
+                .await?;
             let created = engine.create(spec, self.services.cancel.clone()).await;
             let handle = match created {
                 // No free subnet: release the slot, then the admission record, so the work waits in the queue like any

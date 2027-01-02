@@ -8,7 +8,7 @@ pub const SOCKET: &str = "tqa-watch";
 /// The most bytes of one request.
 pub const MAX_REQUEST: usize = 16 * 1024;
 /// The most bytes of a watcher's command.
-pub const MAX_COMMAND: usize = 4096;
+pub const MAX_COMMAND: usize = tqa_types::MAX_WATCHER_COMMAND_BYTES;
 
 /// What `tqa-watch` asks.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -168,7 +168,11 @@ pub fn render(asked: &Request, reply: &Reply) -> String {
             let log = reply.log.as_deref().unwrap_or("its log");
             format!(
                 "Watcher {id} started: each line it prints wakes this task with that line. Its errors go to {log}. \
-                 Stop it with: tqa-watch --stop {id}"
+                 Stop it with: tqa-watch --stop {id}\n\
+                 Each line must leave at once: many programs hold their output back when it isn't a terminal \
+                 (grep --line-buffered, sed -u, jq --unbuffered, awk -W interactive, perl $|=1; else stdbuf -oL, \
+                 or flush after each line). \
+                 A saved key works only while you answer, so this watcher can't use one."
             )
         }
         Request::Stop { id } => format!("Watcher {id} stopped."),

@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { connectorName, connectorRefusal } from "./connector-call";
+import { connectorRefusal } from "./connector-call";
+import { connectorName } from "./connector-name";
 import { toolSummary } from "./tool-summary";
 import type { ToolView } from "./types";
 

@@ -11,7 +11,8 @@ import { PanelBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
 import { Skeleton } from "../ui/Skeleton";
 
-import { connectorName, connectorRefusal } from "./connector-call";
+import { connectorRefusal } from "./connector-call";
+import { connectorName } from "./connector-name";
 import { keyUseWords } from "./host-key-use";
 import type { TurnView } from "./present";
 import { durationLabel } from "./presentation";

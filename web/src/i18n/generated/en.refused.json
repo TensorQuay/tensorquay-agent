@@ -1,0 +1,12 @@
+{
+  "language": "English",
+  "messages": {
+    "refusedSite.notListed": "The agent couldn't reach {destination}: it wasn't on the list of allowed sites. An administrator can allow it under Settings › Administration › Internet access.",
+    "refusedSite.private": "The agent couldn't reach {destination}: it is an address of a private network. An administrator can allow it as an internal server.",
+    "refusedSite.disabled": "The agent couldn't reach {destination}: internet access is turned off for this installation.",
+    "refusedSite.internalForbidden": "The agent couldn't reach {destination}: it is an internal server, and this installation doesn't allow it.",
+    "refusedSite.internalUnconfigured": "The agent couldn't reach {destination}: it is an internal server, and this installation isn't set up for internal servers.",
+    "refusedSite.internalUnverified": "The agent couldn't reach {destination}: it is an internal server, and this installation couldn't check it just then. Try again in a minute.",
+    "refusedSite.plainHttpKey": "The agent couldn't reach {destination}: a key is never sent over plain http. Use https."
+  }
+}

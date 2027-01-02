@@ -286,6 +286,7 @@ async fn tool_u_045_a_resumed_run_carries_on_from_its_journals_counts() -> TestR
         spent: Spent {
             screenshots: 2,
             actions: 3,
+            ..Spent::default()
         },
         ..grounded(1280, tqa_types::ComputerLimits::default())
     };

@@ -5,6 +5,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 
 import { filesRetry } from "./file-errors";
+import { readFor } from "./page-asks";
 
 /**
  * Whether the task's workspace has nothing in its top folder: true or false once listed, null while it isn't (or can't
@@ -17,7 +18,9 @@ export function useWorkspaceEmpty(
   const root = useInfiniteQuery({
     queryKey: ["files", conversationId, ""],
     queryFn: ({ pageParam, signal }) =>
-      api.files(conversationId, "", pageParam ?? undefined, signal),
+      readFor(["files", conversationId, ""], signal, (ifAwake) =>
+        api.files(conversationId, "", pageParam ?? undefined, signal, ifAwake),
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_after,
     ...filesRetry,

@@ -121,10 +121,11 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
     // 10's golden has the open web. Version 13's search line needs a browser and the open web, which none of these has
     // together, so they hold too; its own golden is in PROMPT-U-021. Version 17 changed two sentences of the base for
     // every environment (PROMPT-U-031), so each golden was carried over with those two sentences alone changed. Version 18
-    // shortened three sentences of the base by five words and ends every prompt with the day (PROMPT-U-033).
-    assert_eq!(PROMPT_VERSION, 18);
+    // shortened three sentences of the base by five words and ends every prompt with the day (PROMPT-U-033). Version 19
+    // says how an answer shows a file (PROMPT-U-036); eight shorter sentences make room for it.
+    assert_eq!(PROMPT_VERSION, 19);
     assert!(prompt.split_whitespace().count() < 400);
-    assert_eq!(prompt, include_str!("fixtures/system-v18.txt"));
+    assert_eq!(prompt, include_str!("fixtures/system-v19.txt"));
     let open_web = tqa_types::NetworkSnapshot {
         allowed: vec![tqa_types::NetworkEntry {
             host: "*".into(),
@@ -137,7 +138,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
             network: &open_web,
             ..facts
         }),
-        include_str!("fixtures/system-v18-open-web.txt")
+        include_str!("fixtures/system-v19-open-web.txt")
     );
     let data = tqa_types::Environment::new(
         "workstation".into(),
@@ -159,7 +160,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
     assert!(workstation.split_whitespace().count() < 400);
     assert_eq!(
         workstation,
-        include_str!("fixtures/system-v18-workstation.txt")
+        include_str!("fixtures/system-v19-workstation.txt")
     );
     for required in [
         "/workspace",
@@ -173,7 +174,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
         "Network: this task has no internet access",
         "files_with_matches",
         "start_line",
-        "numbers are not part of the file",
+        "never copy the numbers into edit_file",
         "After two failures",
         "Stop when the task is done",
         "Environment: minimal",
@@ -272,7 +273,7 @@ fn prompt_u_017_the_data_capability_says_the_python_data_libraries_are_installed
     ])?;
     assert!(
         data.contains(
-            "Capabilities: shell, python, data\nCommands: python3 (also as python)\nPython libraries: pandas, matplotlib and openpyxl are installed; use them; install no alternatives. Read PDFs with read_file. Save charts to files.\nNetwork:"
+            "Capabilities: shell, python, data\nCommands: python3 (also as python)\nPython libraries: pandas, matplotlib and openpyxl are installed; use them; install no alternatives. Read PDFs with read_file.\nNetwork:"
         ),
         "{data}"
     );
@@ -317,7 +318,7 @@ fn prompt_u_020_the_browser_capability_says_how_to_make_a_pdf()
         Capability::Data,
     ])?;
     assert!(
-        both.contains(&format!("Save charts to files.\n{line}")),
+        both.contains(&format!("Read PDFs with read_file.\n{line}")),
         "{both}"
     );
     let without = render(vec![
@@ -487,7 +488,7 @@ fn prompt_u_021_the_workstation_on_the_open_web() -> Result<(), Box<dyn std::err
     assert!(workstation.split_whitespace().count() < 485);
     assert_eq!(
         workstation,
-        include_str!("fixtures/system-v18-workstation-open-web.txt")
+        include_str!("fixtures/system-v19-workstation-open-web.txt")
     );
     Ok(())
 }

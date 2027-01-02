@@ -9,7 +9,7 @@ import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { StatusPill, type Status } from "../ui/StatusPill";
 
-import { connectorName } from "./connector-call";
+import { connectorName } from "./connector-name";
 import { unmarked } from "./marker";
 import { argumentLine, durationLabel } from "./presentation";
 import { pushFailure } from "./push-failure";

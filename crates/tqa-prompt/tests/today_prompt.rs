@@ -1,6 +1,7 @@
 //! PROMPT-U-033 (an agent dated a sale made today 9 July, on 22 Dec 2026): the prompt says today's date in the person's time zone, or in
 //! UTC when none is known. It is the last line, so a provider's prompt cache loses only the end, once a day.
 //! PROMPT-U-035: on a Desktop the prompt names the browser that is there, and that no other is needed.
+//! PROMPT-U-036: every prompt says how an answer shows a file, and that a picture drawn again gets a new name.
 use tqa_prompt::{Today, WorkspaceFacts, system_prompt};
 use tqa_types::{Capability, Environment, NetworkEntry, NetworkSnapshot};
 
@@ -115,6 +116,31 @@ fn prompt_u_035_only_a_desktop_names_its_browser() -> TestResult {
         assert!(!with.contains("can't start"));
         let words = with.split_whitespace().count();
         assert!(words < budget, "{words} words");
+    }
+    Ok(())
+}
+
+// TEST: PROMPT-U-036
+#[test]
+fn prompt_u_036_every_prompt_says_how_an_answer_shows_a_file() -> TestResult {
+    const SHOWN: &str = "The person sees files your answer names: put a picture on its own line as \
+`![what it shows](path)` and other files as `[name](path)`, once the file is there. A shown picture, drawn again, \
+gets a new name.";
+    let today = Today {
+        date: time::macros::date!(2026 - 12 - 22),
+        zone: "UTC",
+    };
+    let mut desktop = every_capability();
+    desktop.push(Capability::Desktop);
+    for environment in [
+        Environment::default(),
+        environment("workstation", every_capability())?,
+        environment("desktop", desktop)?,
+    ] {
+        for network in [NetworkSnapshot::default(), open_web()] {
+            let prompt = render(&environment, &network, today);
+            assert_eq!(prompt.matches(SHOWN).count(), 1, "{prompt}");
+        }
     }
     Ok(())
 }

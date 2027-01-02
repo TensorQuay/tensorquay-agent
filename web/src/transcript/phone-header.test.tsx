@@ -127,6 +127,22 @@ describe("WEB-U-638 the header says one word, the page the sentence", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  // WEB-U-912: after an upgrade a microVM task waits until its environment is built (GW-I-745).
+  it("says that the environment is being prepared, and that the message goes by itself", () => {
+    const words =
+      "Preparing this environment. Your message goes as soon as it's ready. This can take a few minutes.";
+    const { container, rerender } = render(
+      <RunStatus transcript={queued(0, "environment_build")} />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+    expect(container.querySelector("[data-short]")).toHaveAttribute(
+      "data-short",
+      "Waiting…",
+    );
+    rerender(<RunSentence transcript={queued(0, "environment_build")} />);
+    expect(container.textContent).toBe(words);
+  });
+
   it("says a lost environment, counting down, and the header doesn't show it", () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-16T08:00:00Z") });
     try {

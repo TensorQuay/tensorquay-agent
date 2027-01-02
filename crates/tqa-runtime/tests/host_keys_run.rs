@@ -25,6 +25,7 @@ fn keyed() -> Result<ClientFrame, Box<dyn std::error::Error>> {
             ("basic".into(), Some("x-access-token".into())),
             PLACEHOLDER.into(),
         )?],
+        left_out: None,
     })
 }
 

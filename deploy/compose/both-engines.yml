@@ -1,0 +1,10 @@
+# WEB-E2E-392: Docker and microVMs beside each other in one installation (deploy/tests/demo_both_engines.py).
+services:
+  fake-model:
+    command: ["--scenario", "/scenarios/both-engines.json"]
+    volumes:
+      - type: bind
+        source: ../tests/fixtures/both-engines.json
+        target: /scenarios/both-engines.json
+        read_only: true
+        bind: {create_host_path: false}

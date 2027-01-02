@@ -110,6 +110,26 @@ class ConcurrencyTests(unittest.TestCase):
         self.assertEqual(perf_concurrency.gaps([1, 1, 2]), ["position 2 has seq 1", "position 3 has seq 2"])
         self.assertEqual(perf_concurrency.gaps([2, 3]), ["position 1 has seq 2", "position 2 has seq 3"])
 
+    def read(self, *records):
+        client = perf_concurrency.Client(None, "task")
+        with patch.object(perf_concurrency, "stream", return_value=iter(records)):
+            client.run()
+        return client
+
+    def test_a_frame_outside_the_record_is_counted_and_no_event_is_lost(self):
+        def event(seq, kind):
+            return seq, {"type": "event", "seq": seq, "event": {"type": kind}}
+        ready, now = (None, {"type": "session.ready"}), (None, {"type": "watchers.now", "watchers": []})
+        client = self.read(ready, event(1, "user.message"), now, event(2, "run.started"), now, event(3, "run.completed"))
+        self.assertIsNone(client.failure)
+        self.assertEqual((client.seqs, client.last, client.control_frames), ([1, 2, 3], "run.completed", {"watchers.now": 2}))
+
+    def test_a_frame_that_claims_a_place_in_the_record_must_be_an_event(self):
+        for identity, frame in ((1, {"type": "later", "seq": 1}), (None, {"type": "later", "seq": 1}), (1, {"type": "later"}),
+                                (None, {"type": "event"}), (None, {}), (None, {"type": "error", "code": "io"})):
+            with self.subTest(identity=identity, frame=frame):
+                self.assertIsNotNone(self.read((identity, frame)).failure)
+
     def test_cpu_percent_is_of_the_two_cpu_allocation(self):
         self.assertAlmostEqual(perf_concurrency.cpu_percent((10.0, 0), (11.0, 1_400_000)), 70.0)
         self.assertAlmostEqual(perf_concurrency.cpu_percent((10.0, 0), (12.0, 1_000_000)), 25.0)
@@ -308,6 +328,20 @@ class MicroVmStartTests(unittest.TestCase):
         for argv in (["--busy-engine"], ["--backend", "docker", "--busy-engine"]):
             with self.subTest(argv=argv), self.assertRaises(SystemExit), patch("sys.stderr"):
                 perf_start.arguments(argv)
+
+    def test_the_environment_is_minimal_unless_a_microvm_measurement_names_another(self):
+        self.assertEqual(perf_start.arguments(["--backend", "firecracker"]).template, "minimal")
+        other = ["--template", "workstation"]
+        self.assertEqual(perf_start.arguments(["--backend", "firecracker", *other]).template, "workstation")
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            perf_start.arguments(other)
+        for template, more in (("minimal", {}), ("workstation", {"template": "workstation"})):
+            asked = []
+            stack = SimpleNamespace(request=lambda path, body: asked.append((path, body["template"])) or {"id": "c1"})
+            with self.subTest(template), patch.multiple(perf_start, vm_sample=lambda *_: 1, vm_gone=lambda *_: None,
+                                                        delete_task=lambda *_: None):
+                perf_start.vm_pair(stack, **more)
+            self.assertEqual(asked, [("/api/v1/conversations", template)])
 
     def test_the_stage_a_frame_marks(self):
         ready = {"type": "session.ready", "sandbox": {"state": "ready"}}

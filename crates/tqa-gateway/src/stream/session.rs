@@ -20,7 +20,7 @@ impl Session {
         state: Arc<State>,
         conversation: ConversationId,
         after: Seq,
-        opening: Vec<ServerFrame>,
+        mut opening: Vec<ServerFrame>,
         backend: tqa_types::SandboxBackend,
     ) -> Result<Self, GatewayError> {
         // Subscribe before taking the durable watermark: the live queue overlaps replay safely.
@@ -36,6 +36,10 @@ impl Session {
             .open_gate()
             .pass(crate::events::OpenPoint::Subscribed)
             .await;
+        // Read once the stream hears of each change. A run going on journals no watcher's start or end (GW-I-634).
+        if let Some(watchers) = state.links.watchers(&conversation) {
+            opening.push(ServerFrame::WatchersNow { watchers });
+        }
         let cursor = ReplayCursor::new(after, watermark)?;
         Ok(Self {
             state,

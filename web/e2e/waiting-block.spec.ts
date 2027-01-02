@@ -128,8 +128,13 @@ for (const colorScheme of ["light", "dark"] as const)
     expect(await said(page)).toBe("Third.\n\nSecond, edited, with its file.");
     await expect(lastTurn(page)).toContainText("notes.txt");
     await expect(page.getByText("First message.")).toHaveCount(0);
-    // The stopped run's work is kept.
-    await expect(page.getByText(NARRATION)).toBeVisible();
+    // The stopped run's work is kept, in its own turn: the next run may have begun with the same words already.
+    await expect(
+      page
+        .getByRole("article", { name: "Turn", exact: true })
+        .first()
+        .getByText(NARRATION),
+    ).toBeVisible();
     await page.screenshot({
       path: test
         .info()

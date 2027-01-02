@@ -34,10 +34,17 @@ export const AREAS = [
   // The waiting block (WEB-U-645 to 650), loaded only when something can wait: a run that works, a message held
   // (WEB-U-681).
   { name: "waiting", registration: "src/transcript/waiting-catalogue.ts" },
+  // A left-out part of a task (ADR-0048): its fold, the question before it, a refusal's advice, each loaded when it first
+  // shows (WEB-U-737, WEB-U-014).
+  { name: "left-out", registration: "src/left-out/catalogue.ts" },
+  // The files an answer shows (WEB-U-762), loaded only with an answer that names one.
+  { name: "shown", registration: "src/transcript/shown-catalogue.ts" },
   // The line over a message box whose files weren't kept (WEB-E2E-173), loaded only to show it (WEB-U-014).
   { name: "unsent", registration: "src/unsent/catalogue.ts" },
   // The line over a message box with a sound file the model can't hear (WEB-U-770), loaded only to show it.
   { name: "sound", registration: "src/files/sound-catalogue.ts" },
+  // Why a site was refused to a task's command (WEB-U-881), loaded only with a task that has one.
+  { name: "refused", registration: "src/transcript/refused-catalogue.ts" },
   // The Screen panel, its replay and its sign-out dialog, which the files panel imports lazily (WEB-U-014).
   { name: "screen", registration: "src/screen/catalogue.ts" },
   // The turns' renderers (the presenter, the activity group and lines, the summaries), which the transcript view
@@ -54,7 +61,7 @@ export const AREAS = [
   // work); failure-catalogue.test.tsx checks the two rules agree.
   {
     name: "failures",
-    keys: /^(fail|retry|retryShort|quota)\.|^refuse\.(?!(network|timeout|checkArrivedNext|unknown|unknownNext)$)/,
+    keys: /^(fail|retry|retryShort|quota)\.|^refuse\.(?!(network|timeout|checkArrivedNext|unknown|unknownNext)$)|^run\.(\w*(Budget|Cut|Error)|budget|emptyReply|fallbackParse)$/,
   },
 ];
 // A side-effect import: `import "./catalogue";`.

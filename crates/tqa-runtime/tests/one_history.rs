@@ -17,6 +17,7 @@ fn message(text: &str) -> ClientFrame {
         text: text.into(),
         attachments: vec![],
         host_keys: Vec::new(),
+        left_out: None,
     }
 }
 fn said(text: &str) -> Script {

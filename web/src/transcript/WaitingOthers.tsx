@@ -1,32 +1,29 @@
 "use client";
 
-import { useId, useRef, type ReactNode } from "react";
+import { useId } from "react";
 
 import { useT } from "../i18n/I18nProvider";
 import type { QueuedMessage } from "../protocol/generated/api";
-import { Button } from "../ui/Button";
-import { useOnGoneFocused } from "../ui/use-kept-focus";
 
 import { actionFailure, failureSentence } from "./action-failure";
 import type { HeldMessages } from "./Composer";
+import { NextTry } from "./NextTry";
 import { notStarted } from "./not-started";
-import { shownText } from "./origin-text";
 import "./turns-catalogue";
 import "./waiting-catalogue";
+import { firstWords, RowAction } from "./waiting-row";
 import {
   bytes,
   MAX_TURN_BYTES,
   SEPARATOR_BYTES,
   WaitingText,
 } from "./waiting-text";
+import { WaitingLines } from "./WaitingLines";
 
 type Origin = NonNullable<QueuedMessage["origin"]>;
 
 /** The cause of one that waits for room in its full workspace: `cause` in the task's list. */
 const NO_ROOM = "workspace_quota";
-
-/** What a row takes of a wake's words: more than any row has room for; a wake can hold kilobytes. */
-const FIRST_WORDS = 300;
 
 /**
  * The messages as the turns they go as, by the gateway's rule for turns no person typed (`actions/held.rs`
@@ -78,7 +75,8 @@ function droppedKey(
 /**
  * Under the waiting block, each on its own line: the turns no person typed (a watcher's wakes, another task's message:
  * ADR-0042), with the first words of what they hold, so that Cancel says what it throws away (WEB-U-805, WEB-U-806); then
- * the messages that weren't sent (WEB-U-079).
+ * the messages that weren't sent (WEB-U-079). Before them all, when an agent whose runs fail is woken again
+ * (WEB-U-811), and a watcher's lines that wait after a failed run (WEB-U-808).
  */
 export function WaitingOthers({
   held,
@@ -92,6 +90,8 @@ export function WaitingOthers({
     | "untilHandBack"
     | "onCancel"
     | "onSendAgain"
+    | "lines"
+    | "nextTry"
   >;
   /** A control that had the focus went with its row: the composer gives the box the focus (WEB-U-586). */
   onGone: () => void;
@@ -117,6 +117,8 @@ export function WaitingOthers({
   const mayDrop = (row: readonly QueuedMessage[]) => row.every(held.canCancel);
   return (
     <ul className="composer-others" aria-label={t("composer.heldOthers")}>
+      {held.nextTry && <NextTry at={held.nextTry} />}
+      {held.lines && <WaitingLines lines={held.lines} onGone={onGone} />}
       {rowsOf(held.held).map((row) => {
         const [first] = row;
         return (
@@ -216,15 +218,7 @@ function OriginRow({
     row.length > 1
       ? t("composer.watcherReports", { from: whose, count: row.length })
       : whose;
-  const words = firstWords(
-    row.map(({ text }) =>
-      shownText(text, origin, {
-        ended: t("prompt.watcherEnded"),
-        stderr: t("prompt.watcherStderr"),
-        limited: (limit) => t("prompt.watchersLimited", { limit }),
-      }),
-    ),
-  );
+  const words = firstWords(row, t);
   return (
     <li className="type-small composer-queued">
       <span className="composer-queued-line" id={lineId}>
@@ -248,48 +242,5 @@ function OriginRow({
         )}
       </div>
     </li>
-  );
-}
-
-/** The reports' words on one line, one report after the other, no more than a row can show. */
-function firstWords(reports: readonly string[]): string {
-  return (
-    reports
-      .map((report) => report.replace(/\s+/g, " ").trim())
-      .filter(Boolean)
-      .join(" · ")
-      .slice(0, FIRST_WORDS)
-      // Never half of a sign that takes two places, such as an emoji.
-      .replace(/[\uD800-\uDBFF]$/, "")
-  );
-}
-
-/**
- * A waiting or dropped message's own action (Cancel, Send again, Dismiss): its row goes once it is done, so if it still
- * has the focus then, the composer hands the focus to the message box (WEB-U-586), as Stop and send now's does.
- */
-function RowAction({
-  onClick,
-  onGone,
-  describedBy,
-  children,
-}: {
-  onClick: () => void;
-  onGone: () => void;
-  describedBy?: string;
-  children: ReactNode;
-}) {
-  const own = useRef<HTMLButtonElement>(null);
-  useOnGoneFocused(own, onGone);
-  return (
-    <Button
-      ref={own}
-      variant="ghost"
-      type="button"
-      aria-describedby={describedBy}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
   );
 }

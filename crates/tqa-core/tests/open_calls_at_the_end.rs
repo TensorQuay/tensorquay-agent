@@ -252,7 +252,10 @@ async fn ended(end: End) -> Result<Vec<ServerFrame>, Box<dyn Error>> {
         let run_id = "r-1".parse()?;
         h.sink
             .emit(
-                Event::RunCancelled { run_id },
+                Event::RunCancelled {
+                    run_id,
+                    cause: None,
+                },
                 EventContext {
                     run_id: Some("r-1".parse()?),
                     step: Some(1),

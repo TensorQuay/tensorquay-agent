@@ -66,11 +66,16 @@ export const offered = (item: EnvironmentItem) =>
   (item.check.state === "verified" ||
     (item.check.state === "unchecked" && item.last_set_by === "seed"));
 
-/** A check is still to come: never checked, or checked before the current version. */
+/**
+ * A check is still to come: never checked, checked before the current version, or asked for again, when the last verdict
+ * stays until the new one (WEB-U-912).
+ */
+export const awaitsCheck = ({ check, version }: EnvironmentItem) =>
+  check.checked_version === null || check.checked_version < version;
+
+/** As {@link awaitsCheck}, with no verdict to show meanwhile. */
 export const checking = (item: EnvironmentItem) =>
-  item.check.state === "unchecked" &&
-  (item.check.checked_version === null ||
-    item.check.checked_version < item.version);
+  item.check.state === "unchecked" && awaitsCheck(item);
 
 /** Where tasks run (ADR-0006's amendment of 29 Nov 2026): its query, shared with the Sandboxes page. */
 export const SANDBOX_BACKEND_KEY = ["admin-sandbox-backend"];

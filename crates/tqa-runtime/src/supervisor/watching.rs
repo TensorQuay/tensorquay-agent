@@ -1,5 +1,8 @@
 //! The task's watchers (ADR-0042): `tqa-watch`'s socket; their starts, wakes and ends journaled between runs.
+mod now;
+
 use crate::journal::{Journal, LogSize};
+use crate::link::Control;
 use crate::notices::Notices;
 use crate::watchers::{
     MAX_WATCHERS, StoppedBy, WAKE_BYTES, WAKE_GAP, WAKE_LINES, WatcherEvent, WatcherSettings,
@@ -38,6 +41,8 @@ pub(super) struct Watching {
     /// frames are contiguous (the core refuses any other sequence), so a notice never takes one of its sequences, and a
     /// run started after a notice is given it (RT-I-079).
     gate: Arc<Mutex<()>>,
+    /// Tells the gateway at once which ones run, as the journal can't while a call runs (RT-I-107).
+    telling: now::Telling,
 }
 
 /// The forwarder's channel and outlets.
@@ -67,7 +72,11 @@ fn socket_name(deps: &RuntimeDeps) -> Option<String> {
 
 /// The task's watchers, with the shell's environment and no host keys, and `tqa-watch`'s socket. Their events wait
 /// for [`Watching::forward`].
-pub(super) fn open(deps: &RuntimeDeps, journal: Arc<Journal>) -> Watching {
+pub(super) fn open(
+    deps: &RuntimeDeps,
+    journal: Arc<Journal>,
+    controls: mpsc::Sender<Control>,
+) -> Watching {
     let (sender, events) = mpsc::channel(EVENT_QUEUE);
     let desktop = Arc::new(AtomicBool::new(false));
     let gate = Arc::new(Mutex::new(()));
@@ -110,10 +119,17 @@ pub(super) fn open(deps: &RuntimeDeps, journal: Arc<Journal>) -> Watching {
             }
         }
     }
+    let closing = CancellationToken::new();
+    let telling = now::Telling::open(
+        watchers.clone(),
+        controls,
+        deps.wall_clock.clone(),
+        closing.clone(),
+    );
     Watching {
         watchers,
         socket,
-        closing: CancellationToken::new(),
+        closing,
         waiting: Some(Forwarding {
             events,
             journal,
@@ -122,6 +138,7 @@ pub(super) fn open(deps: &RuntimeDeps, journal: Arc<Journal>) -> Watching {
         forwarder: None,
         desktop,
         gate,
+        telling,
     }
 }
 
@@ -134,6 +151,11 @@ impl Watching {
         if let Some(forwarding) = self.waiting.take() {
             self.forwarder = Some(tokio::spawn(forward(forwarding, self.closing.clone())));
         }
+    }
+
+    /// The session's registration, the first or a later one, with a gateway that announces `revision`.
+    pub(super) fn registered(&self, revision: Option<u16>) {
+        self.telling.registered(revision);
     }
 
     /// The gate a run holds from the history it is given to its end, and anything else that journals apart from the

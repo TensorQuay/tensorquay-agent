@@ -4,6 +4,8 @@
 pub(crate) mod contract_check;
 mod endpoints;
 mod long_reads;
+#[cfg(feature = "testing")]
+mod microvm_builds;
 mod router;
 #[cfg(feature = "testing")]
 mod stalled_link;
@@ -24,6 +26,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tqa_llm::Registry;
 
 mod state;
+mod sweeps;
 pub(crate) use state::State;
 
 /// Owns gateway services, database connections and background upgrade/password tasks.
@@ -343,6 +346,8 @@ impl Gateway {
         let channels = events.channels().clone();
         let (undelivered, undelivered_queue) = tokio::sync::mpsc::unbounded_channel();
         let (watchers_ended, ended_queue) = tokio::sync::mpsc::unbounded_channel();
+        let no_room: Arc<crate::actions::no_room::Tasks> = Arc::default();
+        let rootfs_builds = Arc::new(crate::environments::RootfsBuilds::at_start());
         let (manager, own_backend) = Box::pin(build_manager(
             &config,
             backend,
@@ -361,11 +366,13 @@ impl Gateway {
                 channels: channels.clone(),
                 undelivered,
                 watchers_ended,
+                no_room: no_room.clone(),
+                rootfs_builds: rootfs_builds.clone(),
             },
         ))
         .await?;
         let state = Arc::new(State {
-            no_room: crate::actions::no_room::Tasks::default(),
+            no_room,
             copies: crate::workspaces::line::Line::default(),
             login_rate: LoginRate::new(config.limits.login_addresses),
             forwarders: crate::auth::Forwarders::default(),
@@ -402,7 +409,7 @@ impl Gateway {
             team_changes: crate::teams::changed::Changes::default(),
             telemetry,
             environment_images: crate::environments::Images::default(),
-            rootfs_builds: crate::environments::RootfsBuilds::default(),
+            rootfs_builds,
             purge: crate::purge::Purge::default(),
             reconciler: crate::teams::reconciler::Nudge::default(),
             cancel,
@@ -582,6 +589,30 @@ impl Gateway {
     /// A store failure.
     pub async fn rotation_reminders_now(&self) -> Result<u64, GatewayError> {
         crate::secrets::rotation::check(&self.state).await
+    }
+
+    /// Whether `run` is a run of the task, as each model call asks it (GW-I-658); for tests.
+    ///
+    /// # Errors
+    /// A store failure.
+    #[cfg(feature = "testing")]
+    pub async fn task_has_run(&self, task: uuid::Uuid, run: &str) -> Result<bool, GatewayError> {
+        self.state.events.has_run(task, run).await
+    }
+
+    /// From here on a head is made only by [`Gateway::task_heads_now`], so a test can say when; for tests.
+    #[cfg(feature = "testing")]
+    pub fn task_heads_by_hand(&self) {
+        self.state.events.heads().by_hand();
+    }
+
+    /// Makes every head that was asked for, as the worker does (GW-I-645); for tests.
+    ///
+    /// # Errors
+    /// Storage failure, or a journal that is no history.
+    #[cfg(feature = "testing")]
+    pub async fn task_heads_now(&self) -> Result<(), GatewayError> {
+        crate::heads::make_all(&self.state).await
     }
 
     /// Waits until every secret read recorded so far is written. For tests; there is no endpoint.
@@ -907,16 +938,16 @@ fn start_built_ins(gateway: &Gateway) {
 
 /// The gateway's background work: the sweeps, and the template checks and built-ins when it connected its own backend.
 fn start_background(gateway: &Gateway, own_backend: bool) {
-    start_sweeps(&gateway.state);
+    sweeps::start(&gateway.state);
     if own_backend {
         start_built_ins(gateway);
         start_engine_checks(gateway);
         // Where tasks start in microVMs, their environments' root filesystems are built (ADR-0006's amendment).
         crate::environments::rootfs_builds::when_microvms_are_used(&gateway.state);
     }
+    crate::environments::rootfs_builds::started(&gateway.state);
 }
 
-/// The periodic sweeps: idempotency retention, and workspace retention when it is on.
 /// Runs one named start-up step. A failure is logged at ERROR with the step's name and cause, and a timeout names the
 /// step: the gateway exits with this error, and "operation timed out" alone would not say which of its many bounded
 /// calls did not answer (GW-U-060, GW-U-071).
@@ -927,39 +958,6 @@ async fn step<T>(
     future
         .await
         .map_err(|error| crate::startup::failed(name, error))
-}
-
-fn start_sweeps(state: &Arc<State>) {
-    crate::actions::start_retention(state);
-    crate::actions::no_room::start(state);
-    crate::telemetry::start_upkeep(state.telemetry.clone(), state.cancel.clone(), &state.tasks);
-    state.events.start_hub_sweep(&state.tasks);
-    crate::settings::follow(state);
-    // Agent team members whose first turn a restart or a failed send cut short (ADR-0034): at start-up,
-    // then every few seconds; a turn already sent replays, and one overdue fails with a notice.
-    let owned = state.clone();
-    state.tasks.spawn(async move {
-        let mut every = tokio::time::interval(crate::teams::first_turn::SWEEP_EVERY);
-        loop {
-            tokio::select! {
-                () = owned.cancel.cancelled() => break,
-                _ = every.tick() => {}
-            }
-            if let Err(error) = crate::teams::first_turn::sweep(&owned).await {
-                tracing::warn!(code = error.code(), "members' first turns weren't checked");
-            }
-        }
-    });
-    // Agent teams' liveness and stopping (ADR-0034 points 9-11): nothing at all while agent teams are off.
-    crate::teams::reconciler::start(state);
-    crate::workspaces::start_upkeep(state);
-    crate::secrets::rotation::start(state);
-    crate::secrets::reads::start(state);
-    crate::channels::sweep::start(state);
-    crate::channels::files::start(state);
-    crate::purge::start(state);
-    crate::auth::looking::start(state);
-    crate::teams::changed::start(state);
 }
 
 /// The sandbox manager, each of its start-up steps named (GW-U-060); also whether the backend is the gateway's own

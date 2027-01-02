@@ -150,6 +150,16 @@ impl History {
         envelope: Envelope<'_>,
     ) -> Result<(), ProjectionError> {
         let replaced = envelope.seq <= self.without_text;
+        // Of a run that is put away, nothing of the result is ever read.
+        let open = self.open.iter().position(|open| {
+            open.call_id == *id
+                && envelope.run == Some(&open.run_id)
+                && envelope.step == Some(open.step)
+        });
+        if let Some(open) = open {
+            self.open.remove(open);
+            return Ok(());
+        }
         let step = self
             .steps
             .iter_mut()

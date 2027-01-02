@@ -15,7 +15,7 @@ if (!address)
 test.use({ baseURL: `http://${address}:3100` });
 
 const blocked =
-  "Blocked network access to example.invalid:443: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.";
+  "The agent couldn't reach example.invalid:443: it wasn't on the list of allowed sites. An administrator can allow it under Settings › Administration › Internet access.";
 
 async function capture(page: Page, name: string) {
   const directory = process.env.TQA_WEB_EVIDENCE_DIR;

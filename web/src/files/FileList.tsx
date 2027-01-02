@@ -12,34 +12,46 @@ import { Button } from "../ui/Button";
 import { RetryButton } from "../ui/RetryButton";
 import { Skeleton } from "../ui/Skeleton";
 
-import {
-  filesFailure,
-  filesRetry,
-  mayLoadLater,
-  waitingForSlot,
-} from "./file-errors";
+import { filesRetry, waitingForSlot } from "./file-errors";
+import { filesFailure, mayLoadLater } from "./file-failure";
 import { FileRow } from "./FileRow";
 import { child } from "./FilesPanel";
+import { isResting, pressFor, readFor } from "./page-asks";
+import { RestingFiles } from "./RestingFiles";
 import { SlotWait } from "./SlotWait";
+import { useOpened } from "./use-opened";
 
 /** One folder, directories first as the gateway sorts them; links are shown but never followed. */
 export function FileList({
   conversationId,
   folder,
+  opened,
   onFolder,
   onFile,
 }: {
   conversationId: string;
   folder: string;
+  /** Whether a person opened the list; else it came with the page, and starts no sandbox by itself (GW-I-660). */
+  opened: boolean;
   onFolder: (path: string) => void;
   onFile: (path: string) => void;
 }) {
   const t = useT();
   const [showHidden, setShowHidden] = useState(false);
+  const queryKey = ["files", conversationId, folder];
+  useOpened(queryKey, opened);
   const pages = useInfiniteQuery({
-    queryKey: ["files", conversationId, folder],
+    queryKey,
     queryFn: ({ pageParam, signal }) =>
-      api.files(conversationId, folder, pageParam ?? undefined, signal),
+      readFor(queryKey, signal, (ifAwake) =>
+        api.files(
+          conversationId,
+          folder,
+          pageParam ?? undefined,
+          signal,
+          ifAwake,
+        ),
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_after,
     ...filesRetry,
@@ -50,7 +62,13 @@ export function FileList({
     ) : (
       <Skeleton label={t("files.loading")} />
     );
-  if (pages.isError) {
+  const read = () => {
+    pressFor(queryKey);
+    void pages.refetch();
+  };
+  if (isResting(pages.error) && !pages.data)
+    return <RestingFiles onShow={read} />;
+  if (!pages.data || (pages.isError && !isResting(pages.error))) {
     const failure = filesFailure(pages.error, "files.goneFolder");
     return (
       <div className="files-state stack">
@@ -60,9 +78,7 @@ export function FileList({
             {t("files.backToRoot")}
           </Button>
         ) : (
-          mayLoadLater(failure.key) && (
-            <RetryButton onRetry={() => void pages.refetch()} />
-          )
+          mayLoadLater(failure.key) && <RetryButton onRetry={read} />
         )}
       </div>
     );
@@ -117,7 +133,10 @@ export function FileList({
           variant="secondary"
           className="files-more"
           loading={pages.isFetchingNextPage}
-          onClick={() => void pages.fetchNextPage()}
+          onClick={() => {
+            pressFor(queryKey);
+            void pages.fetchNextPage();
+          }}
         >
           {t("files.more")}
         </Button>

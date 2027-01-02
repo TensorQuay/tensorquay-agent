@@ -132,7 +132,8 @@ impl SandboxManager {
                               to try again"
                         .into(),
                     retryable: true,
-                    target: None, cause: None,
+                    target: None,
+                    cause: None,
                 },
             )
             .and_then(|()| self.state_notice(id, SandboxState::Failed));

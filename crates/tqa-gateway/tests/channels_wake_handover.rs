@@ -185,7 +185,7 @@ async fn gw_i_379_a_woken_run_that_fails_or_stops_is_said_in_the_channel(
         analyst.woken(f, &id, first).await?;
         analyst.start(f).await?;
         let run_id = format!("r-{}", analyst.runs).parse()?;
-        analyst.event(f, tqa_types::Event::RunCancelled { run_id }).await?;
+        analyst.event(f, tqa_types::Event::RunCancelled { run_id, cause: None }).await?;
         let stopped = body("woken_run_stopped").await?;
         assert_eq!(stopped.len(), 1, "{stopped:?}");
         assert_eq!(stopped[0]["member"], json!("Pricing analyst"));

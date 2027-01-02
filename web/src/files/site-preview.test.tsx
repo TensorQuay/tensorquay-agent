@@ -1,19 +1,31 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "../api/error";
 import type { FileContent, SitePass } from "../protocol/generated/api";
-import { conversationId } from "../test/frames";
+import { conversationId, ready } from "../test/frames";
 import { LIMITS } from "../test/user";
+import { apply, emptyTranscript } from "../transcript/reducer";
 
 import { FilePreview } from "./FilePreview";
+import { FilesPanel } from "./FilesPanel";
+import { heldPages } from "./freeze-watch";
+import { readFor } from "./page-asks";
+import { PagePreview } from "./PagePreview";
 
 const page = (path: string, text: string) =>
   ({
@@ -79,7 +91,8 @@ async function refused(hosts: string[]) {
   });
 }
 
-function show(path: string) {
+/** Everything a panel needs around it, for a signed-in person. */
+function around() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -90,16 +103,21 @@ function show(path: string) {
     internet: "none",
     limits: LIMITS,
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
-  );
+  return function Around({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  };
+}
+
+function show(path: string) {
   return render(
     <FilePreview
       conversationId={conversationId}
       path={path}
       onBack={vi.fn()}
     />,
-    { wrapper },
+    { wrapper: around() },
   );
 }
 
@@ -385,5 +403,370 @@ describe("WEB-U-860 a preview whose address the server has forgotten takes a new
       await waitFor(() => expect(frame()).not.toBe(before));
     }
     expect(minted).toBe(1);
+  });
+});
+
+// On a microVM the folder is read through the task's sandbox. The page's own question for a new pass finds it at rest
+// (GW-I-660), and a pass ends 15 minutes after its last use: a frame made anew by a press then showed an error (found in
+// reading on 27 Dec 2026). A frame's own files start no sandbox either (GW-I-675), so the press has to, however old its
+// pass is.
+describe("WEB-U-836 a press that frames a page anew takes a new pass as a person", () => {
+  let resting = false;
+  /** The passes asked for: "page" for the page's own question, "person" for a press. */
+  let asked: string[] = [];
+  let mintedAt = 0;
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    resting = false;
+    asked = [];
+    files["app/index.html"] = page(
+      "app/index.html",
+      "<p>hi</p><script>document.title = 'hi'</script>",
+    );
+    fetch.mockImplementation((input, init?: RequestInit) => {
+      const url = new URL(input as string, "http://localhost");
+      const minting = url.pathname.endsWith("/site") && init?.method === "POST";
+      const body = minting
+        ? (JSON.parse(init.body as string) as { if_awake?: boolean })
+        : null;
+      const quiet =
+        body?.if_awake === true || url.searchParams.get("if_awake") === "true";
+      if (minting) asked.push(quiet ? "page" : "person");
+      // A framed file, as the page looks whether its address still answers: a pass ends 15 minutes after its use, and
+      // no file of it starts the sandbox (GW-I-675).
+      if (init?.method === "HEAD") {
+        const lapsed = Date.now() - mintedAt >= 15 * 60_000;
+        return Promise.resolve(
+          new Response(null, { status: lapsed ? 404 : resting ? 409 : 200 }),
+        );
+      }
+      if (quiet && resting)
+        return Promise.resolve(
+          Response.json(
+            {
+              error: {
+                code: "sandbox_not_ready",
+                message: "At rest.",
+                retryable: false,
+              },
+            },
+            { status: 409 },
+          ),
+        );
+      resting = false;
+      const minted = `p${asked.length}`;
+      if (minting) mintedAt = Date.now();
+      return Promise.resolve(
+        minting
+          ? Response.json(
+              {
+                ...(pass.body as SitePass),
+                pass: minted,
+                folder: "app",
+                url: `/api/v1/conversations/${conversationId}/site/${minted}/`,
+              },
+              { status: 201 },
+            )
+          : Response.json(files[url.searchParams.get("path") ?? ""]),
+      );
+    });
+  });
+  afterEach(() => {
+    focusManager.setFocused(undefined);
+    vi.useRealTimers();
+  });
+
+  const src = () =>
+    screen.getByTitle("Preview of index.html").getAttribute("src");
+  /** The person comes back to the tab `minutes` later. The freeze watch is told, or it takes the gap for a held page. */
+  const back = async (minutes: number) => {
+    await act(async () => {
+      vi.setSystemTime(Date.now() + minutes * 60_000);
+      document.dispatchEvent(new Event("visibilitychange"));
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+  };
+
+  it.each([
+    ["Reload", 16],
+    ["Stop scripts", 16],
+    ["Reload", 1],
+  ])("%s, %i minutes after the task went to rest", async (name, minutes) => {
+    show("app/index.html");
+    await screen.findByTitle("Preview of index.html");
+    await waitFor(() => expect(src()).toContain("/site/p1/"));
+    expect(asked).toEqual(["person"]);
+
+    // Coming back starts nothing, and the page stays framed.
+    resting = true;
+    await back(minutes);
+    expect(asked.filter((who) => who === "person")).toHaveLength(1);
+    expect(resting).toBe(true);
+    expect(src()).toContain("/site/p1/");
+
+    fireEvent.click(screen.getByRole("button", { name }));
+    await waitFor(() =>
+      expect(asked.filter((who) => who === "person")).toHaveLength(2),
+    );
+    await waitFor(() => expect(src()).toContain(`/site/p${asked.length}/`));
+    expect(resting).toBe(false);
+
+    // One press, one start: the next question is the page's again.
+    resting = true;
+    await back(16);
+    expect(asked.filter((who) => who === "person")).toHaveLength(2);
+    expect(resting).toBe(true);
+  });
+
+  it("says so when no new address comes, frames nothing, and the next press tries again", async () => {
+    show("app/index.html");
+    await screen.findByTitle("Preview of index.html");
+    resting = true;
+    await back(1);
+    const answers = fetch.getMockImplementation();
+    let refusing = true;
+    fetch.mockImplementation((input: unknown, init?: RequestInit) =>
+      refusing && String(input).endsWith("/site") && init?.method === "POST"
+        ? Promise.resolve(
+            Response.json(
+              { error: { code: "internal", message: "No.", retryable: false } },
+              { status: 500 },
+            ),
+          )
+        : (answers?.(input, init) as Promise<Response>),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(
+      await screen.findByText("The files could not be loaded."),
+    ).toBeVisible();
+    expect(screen.queryByTitle("Preview of index.html")).toBeNull();
+    refusing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(src()).toContain(`/site/p${asked.length}/`));
+    expect(screen.queryByText("The files could not be loaded.")).toBeNull();
+  });
+
+  // With every pass taken the page is framed by itself; a version it found changed since is asked for quietly, but only
+  // where the gateway knows that word: a frame has no second try (WEB-U-837).
+  it.each([
+    ["of this release", false],
+    ["from before 18.7.0", true],
+  ])("frames a changed page from a gateway %s", async (_, older) => {
+    const answers = fetch.getMockImplementation();
+    fetch.mockImplementation((input: unknown, init?: RequestInit) =>
+      String(input).endsWith("/site") && init?.method === "POST"
+        ? Promise.resolve(
+            Response.json(
+              {
+                error: {
+                  code: "site_passes_limit",
+                  message: "No.",
+                  retryable: false,
+                },
+              },
+              { status: 409 },
+            ),
+          )
+        : (answers?.(input, init) as Promise<Response>),
+    );
+    const framed = (etag: string) => (
+      <PagePreview
+        conversationId={conversationId}
+        path="app/index.html"
+        name="index.html"
+        size={10}
+        etag={etag}
+        limit={1000}
+        text="<p>hi</p>"
+      />
+    );
+    // The page's own look at the file, which found it changed, was the gateway's word on that.
+    const looked = readFor(["file"], new AbortController().signal, (quiet) =>
+      older && quiet
+        ? Promise.reject(new ApiError(400, "unknown", ""))
+        : Promise.resolve("e2"),
+    );
+    expect(await looked).toBe("e2");
+    const { rerender } = render(framed("e1"), { wrapper: around() });
+    await waitFor(() => expect(src()).toContain("/files/view?"));
+    expect(src()).not.toContain("if_awake");
+    rerender(framed("e2"));
+    await waitFor(() => expect(src()?.includes("if_awake")).toBe(!older));
+  });
+
+  it("Run scripts, after they were stopped", async () => {
+    show("app/index.html");
+    await screen.findByTitle("Preview of index.html");
+    fireEvent.click(screen.getByRole("button", { name: "Stop scripts" }));
+    await screen.findByRole("button", { name: "Run scripts" });
+    await back(0);
+    const before = asked.filter((who) => who === "person").length;
+    resting = true;
+    await back(16);
+    fireEvent.click(screen.getByRole("button", { name: "Run scripts" }));
+    await waitFor(() =>
+      expect(asked.filter((who) => who === "person")).toHaveLength(before + 1),
+    );
+    await waitFor(() => expect(src()).toContain(`/site/p${asked.length}/`));
+  });
+
+  // An open page's script asks for its files without end, and that keeps no sandbox awake (GW-I-675): once the task's
+  // environment rests, the page would stop without a word. The task's stream says so, and the panel then does.
+  describe("WEB-U-889 a page whose environment went to rest says that it stopped", () => {
+    const STOPPED =
+      "This page has stopped updating: its environment is asleep.";
+    type State = (typeof ready)["sandbox"]["state"];
+    /** The panel on the page, and the task's stream telling it the environment's state. */
+    const opened = async (backend: "firecracker" | "docker") => {
+      const panel = (state: State) => (
+        <FilesPanel
+          conversationId={conversationId}
+          running={false}
+          version="1"
+          target={{ path: "app/index.html", request: 1 }}
+          transcript={apply(emptyTranscript(), {
+            ...ready,
+            sandbox: { ...ready.sandbox, backend, state },
+          })}
+          onClose={vi.fn()}
+        />
+      );
+      const view = render(panel("idle"), { wrapper: around() });
+      await waitFor(() => expect(src()).toContain("/site/p"));
+      return async (state: State) => {
+        await act(async () => {
+          view.rerender(panel(state));
+          await vi.advanceTimersByTimeAsync(20);
+        });
+      };
+    };
+    const persons = () => asked.filter((who) => who === "person").length;
+
+    it("says it over the page, which stays, and Reload in the line wakes it", async () => {
+      const tell = await opened("firecracker");
+      expect(screen.queryByText(STOPPED)).toBeNull();
+      const [was, before] = [src(), persons()];
+      resting = true;
+      await tell("destroyed");
+      const line = (await screen.findByText(STOPPED)).parentElement;
+      expect(line).toHaveAttribute("role", "status");
+      expect(src()).toBe(was);
+      expect(persons()).toBe(before);
+      expect(resting).toBe(true);
+
+      fireEvent.click(within(line!).getByRole("button", { name: "Reload" }));
+      await waitFor(() => expect(persons()).toBe(before + 1));
+      await waitFor(() => expect(src()).toContain(`/site/p${asked.length}/`));
+      expect(resting).toBe(false);
+      expect(screen.queryByText(STOPPED)).toBeNull();
+    });
+
+    it("takes it back once the environment works again by itself", async () => {
+      const tell = await opened("firecracker");
+      const before = persons();
+      resting = true;
+      await tell("destroyed");
+      await screen.findByText(STOPPED);
+      // On its way up it still answers nothing.
+      await tell("creating");
+      expect(screen.getByText(STOPPED)).toBeVisible();
+      resting = false;
+      await tell("ready");
+      await waitFor(() => expect(screen.queryByText(STOPPED)).toBeNull());
+      expect(persons()).toBe(before);
+    });
+
+    it("says nothing on Docker, nor while another task keeps the workspace awake", async () => {
+      const docker = await opened("docker");
+      const heads = () =>
+        fetch.mock.calls.filter(
+          ([, init]) => (init as RequestInit | undefined)?.method === "HEAD",
+        ).length;
+      const before = heads();
+      await docker("destroyed");
+      expect(screen.queryByText(STOPPED)).toBeNull();
+      expect(heads()).toBe(before);
+      cleanup();
+      const shared = await opened("firecracker");
+      await shared("destroyed");
+      expect(screen.queryByText(STOPPED)).toBeNull();
+    });
+
+    it("says nothing of a page that runs no scripts: it had nothing to update", async () => {
+      files["app/index.html"] = page("app/index.html", "<p>hi</p>");
+      const tell = await opened("firecracker");
+      resting = true;
+      await tell("destroyed");
+      expect(screen.queryByText(STOPPED)).toBeNull();
+      expect(src()).toContain("/site/p");
+    });
+
+    it("shows the line, never the server's own answer, after a link in the page", async () => {
+      await opened("firecracker");
+      resting = true;
+      // The frame loaded what the link led to: the refusal, in the server's own words.
+      fireEvent.load(screen.getByTitle("Preview of index.html"));
+      expect(await screen.findByText(STOPPED)).toBeVisible();
+      expect(screen.queryByTitle("Preview of index.html")).toBeNull();
+      fireEvent.click(
+        within(screen.getByText(STOPPED).parentElement!).getByRole("button", {
+          name: "Reload",
+        }),
+      );
+      await waitFor(() => expect(src()).toContain(`/site/p${asked.length}/`));
+    });
+
+    it.each(["a link in the page", "the task's stream"])(
+      "says it too when the page's address ran out meanwhile, told by %s",
+      async (by) => {
+        const tell = await opened("firecracker");
+        const before = persons();
+        resting = true;
+        vi.setSystemTime(Date.now() + 16 * 60_000);
+        document.dispatchEvent(new Event("visibilitychange"));
+        if (by === "the task's stream") await tell("destroyed");
+        else fireEvent.load(screen.getByTitle("Preview of index.html"));
+        expect(await screen.findByText(STOPPED)).toBeVisible();
+        if (by !== "the task's stream")
+          expect(screen.queryByTitle("Preview of index.html")).toBeNull();
+        expect(persons()).toBe(before);
+        fireEvent.click(
+          within(screen.getByText(STOPPED).parentElement!).getByRole("button", {
+            name: "Reload",
+          }),
+        );
+        await waitFor(() => expect(src()).toContain(`/site/p${asked.length}/`));
+        expect(screen.queryByText(STOPPED)).toBeNull();
+      },
+    );
+
+    it("Open in a new tab wakes it first, and the tab gets the new address", async () => {
+      heldPages.set(conversationId, "app/index.html", "e1", 8);
+      const tell = await opened("firecracker");
+      const link = screen.getByRole("link", { name: /in a new tab/ });
+      expect(link).toHaveAttribute("href", src());
+      resting = true;
+      await tell("destroyed");
+      const tab = { opener: window, location: { href: "" }, close: vi.fn() };
+      const open = vi
+        .spyOn(window, "open")
+        .mockReturnValue(tab as unknown as Window);
+      const before = persons();
+      // Opened with the middle button there is no press to hear: that address wakes the environment itself.
+      expect(link.getAttribute("href")).toContain("/files/view?");
+      expect(link.getAttribute("href")).not.toContain("if_awake");
+      fireEvent.click(link);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(tab.opener).toBeNull();
+      await waitFor(() => expect(persons()).toBe(before + 1));
+      await waitFor(() =>
+        expect(tab.location.href).toContain(`/site/p${asked.length}/`),
+      );
+      expect(tab.close).not.toHaveBeenCalled();
+      heldPages.forget(conversationId, "app/index.html", "e1");
+      open.mockRestore();
+    });
   });
 });

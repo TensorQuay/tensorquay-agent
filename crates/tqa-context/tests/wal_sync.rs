@@ -40,17 +40,20 @@ fn ctx_u_007_wal_sync_policy_table() -> Result<(), Box<dyn std::error::Error>> {
         ),
         (
             Event::RunCancelled {
+                cause: None,
                 run_id: run_id.clone(),
             },
             true,
         ),
         (
             Event::RunFailed {
+                provider_code: None,
                 run_id,
                 reason: "failure".into(),
                 code: ErrorCode::Io,
                 provider_message: None,
                 too_long: None,
+                failure: None,
             },
             true,
         ),

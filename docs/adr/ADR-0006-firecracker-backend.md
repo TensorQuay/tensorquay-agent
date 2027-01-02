@@ -179,6 +179,25 @@ microVM, which has no shared filesystem), so the unit that runs in one or the ot
   moving one, first planned for 18.3.1, was dropped by the product owner on 4 Dec 2026.
 - Tests: GW-U-242, GW-U-243, GW-I-055, GW-I-403, GW-I-404, SBX-U-026, SBX-U-027, SBX-D-010, SBX-F-040, WEB-U-555.
 
+## Amendment: a task waits for its environment's build (30 Dec 2026)
+A new VM host image makes every root filesystem outdated, so after an upgrade the gateway builds each one anew, for some
+minutes. Until 18.6 a message to a microVM task was refused meanwhile, and a new workspace was made in Docker, for good.
+
+- **A start whose build runs or waits its turn waits in the line,** with the reason `environment_build` (GW-I-745). It
+  asks for nobody's place and holds nobody up, its neighbours in the workspace included (GW-I-747). The build's end lets it
+  go; after a failed build the start is tried and says what is missing (GW-I-748). While the gateway still looks what to
+  build, for a minute at most, it waits too (GW-I-746).
+- **A slow moment fails no build:** its small steps have five minutes, not an ordinary engine call's bound (SBX-U-033),
+  and a build that ends in a timeout is tried once more by itself (GW-U-355). After any other failure, or a second
+  timeout, it stays failed until **Build them now** or a restart.
+- **A new workspace goes where it was wanted** while a build is under way. It goes to Docker only where microVMs can't run,
+  or its environment's file system is missing with no build under way; Settings and Status say so (GW-U-353, WEB-U-912).
+- **Where microVMs are the configured backend,** a file system on its way is no reason to refuse the environment, and each
+  build's end has its environments checked again (GW-I-750; ADR-0032).
+- **A page's reads and presses start nothing meanwhile:** `409 sandbox_not_ready` (GW-I-749).
+- Known limit: a microVM that dies during the build is started again by its own retries, not through the line. When these
+  are used up, the next message waits as above and takes the run up again.
+
 ## Amendment: the task's drives on worker threads, past the host page cache, with PCI (8 Dec 2026)
 
 PERF-012 holds a microVM's disk work to 70 % of the host's. It failed on writes, and the Product Owner held 18.4.0 for

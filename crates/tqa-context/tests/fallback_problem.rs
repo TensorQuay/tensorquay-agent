@@ -33,6 +33,7 @@ fn history(reason: &str, problem: Option<FallbackProblem>) -> Result<Vec<Event>,
             attempt: 1,
         },
         Event::ProviderRetry {
+            provider_code: None,
             attempt: 1,
             delay_ms: 0,
             reason: reason.into(),

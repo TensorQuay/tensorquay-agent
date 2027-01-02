@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM sandbox_instances s JOIN conversations c ON c.id = s.conversation_id WHERE c.owner_id = (SELECT owner_id FROM conversations WHERE id = $1) AND s.conversation_id IS DISTINCT FROM $2) < $3 AND (NOT EXISTS(SELECT 1 FROM conversations c JOIN templates t ON t.name = c.template WHERE c.id = $1 AND 'desktop' = ANY(t.capabilities)) OR (SELECT count(*) FROM sandbox_instances s JOIN conversations c ON c.id = s.conversation_id JOIN templates t ON t.name = c.template WHERE 'desktop' = ANY(t.capabilities) AND s.conversation_id IS DISTINCT FROM $2) < $4) AND NOT EXISTS(SELECT 1 FROM conversations c LEFT JOIN templates t ON t.name = c.template AND t.enabled AND (t.check_state <> 'refused' OR t.check_reason LIKE 'rootfs_%') WHERE c.id = $1 AND c.backend = 'firecracker' AND (c.template_digest = ANY($5) OR t.image = ANY($5))) AS \"admits!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "admits!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "06c230c805a4e11ec6eb53e89ef16c357199f4143b209b3435979252cf005bf8"
+}

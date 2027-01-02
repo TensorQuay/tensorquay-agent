@@ -3,7 +3,7 @@ import "./turns-catalogue";
 import { workspacePath } from "../files/workspace-path";
 import { english, type Translate } from "../i18n/translate";
 
-import { connectorName } from "./connector-call";
+import { connectorName } from "./connector-name";
 import {
   desktopWordsState,
   loadDesktopWords,
@@ -224,14 +224,14 @@ const shell: Summary = (tool, t) => {
     (tool.exitCode && tool.status !== "error" ? t("tool.didNotSucceed") : "")
   );
 };
-// The page it read, never the tool's name; a refusal keeps the allow-list's words, read from the call's
+// The page it read, never the tool's name; a refusal names the site, read from the call's
 // failure, never from the result's words (WEB-U-126).
 const fetchUrl: Summary = (tool, t) => {
   const target =
     tool.status === "error" && tool.failure?.code === "egress_denied"
       ? (tool.failure.target ?? null)
       : null;
-  if (target) return noticeText(blockedAccess(target), t);
+  if (target) return noticeText(tool.refused ?? blockedAccess(target), t);
   const values = {
     page: page(argument(tool, "url")) ?? t("tool.fallbackPage"),
   };

@@ -130,6 +130,23 @@ export type HeldMessages = {
   /** Cancels or dismisses it, and answers what the gateway did: several in one row stop at one that went (WEB-U-806). */
   onCancel: (id: string) => Promise<RemoveOutcome> | void;
   onSendAgain: (message: QueuedMessage) => void;
+  /** What the task's watchers printed that waits after a failed run (WEB-U-808): one row, whose code loads with it. */
+  lines?:
+    | {
+        /** The task. */
+        task: string;
+        /** How many wait, also beyond those listed. */
+        count: number;
+        /** The newest of them, in order. */
+        items: readonly QueuedMessage[];
+        /** Whether a watcher runs now. */
+        watching: boolean;
+        /** The reader is the task's own person. */
+        mine: boolean;
+      }
+    | undefined;
+  /** When the gateway wakes the agent again by itself after runs that failed (WEB-U-811). */
+  nextTry?: string | null;
   /**
    * Stop and send now: stops the run, and every waiting message goes out as the next turn (none is dropped); answers
    * the run it asked to stop (null when none went) or false when it wasn't done, so the block says once what happened
@@ -480,9 +497,13 @@ export function Composer({
             </div>
           )}
           {/* Off the first load too (WEB-U-681): the turns no person typed, and the messages not sent. */}
-          {held && (others || held.dropped.length > 0) && (
-            <WaitingOthersPart held={held} onGone={handToBox} />
-          )}
+          {held &&
+            (others ||
+              held.dropped.length > 0 ||
+              held.lines ||
+              held.nextTry) && (
+              <WaitingOthersPart held={held} onGone={handToBox} />
+            )}
           {/* One row (§7 Composer): + at its start, the text, then what sends or stops at its end. */}
           <div className="composer-row">
             {attachments && (

@@ -292,6 +292,8 @@
     --row-height-table: var(--row-height-touch);
     --table-control-height: var(--row-height-touch);
     --tab-height: var(--row-height-touch);
+    /* Every button, too: Menu, Files, the pickers and Take over were 36 px (WEB-E2E-381). */
+    --control-height: var(--row-height-touch);
   }
 }
 [lang|="ja"] {
@@ -633,6 +635,19 @@ h3 {
   min-width: var(--composer-button-size);
   height: var(--composer-button-size);
   border-radius: var(--pill-radius);
+}
+/* A finger's 44 px round the disc, which itself stays 36 px: the composer keeps its one low row (WEB-E2E-118, 381). */
+@media (pointer: coarse) {
+  .button.icon-button[data-shape="round"]::after {
+    content: "";
+    position: absolute;
+    /* From inside the border, so its width is on top. */
+    inset: calc(
+      (var(--composer-button-size) - var(--row-height-touch)) / 2 -
+        var(--border-width)
+    );
+    border-radius: inherit;
+  }
 }
 /* Send with nothing to send: an outline disc at 35 % ink, nothing filled, no hover tint, so it reads as waiting and
    never as a faded or faulty control (§8); the same while it keeps the focus (aria-disabled, WEB-U-273). */
@@ -1297,13 +1312,20 @@ textarea.form-control {
   padding: var(--focus-reach);
   margin: calc(-1 * var(--focus-reach));
 }
+/* 12 px beside the words, of which 10 give way in a strip that is short of room, before any name is cut (WEB-E2E-384):
+   the outer columns are 10 px wide where there is room, and nothing at the least. */
 .tab {
-  display: inline-flex;
-  flex: none;
+  display: inline-grid;
+  grid-template-columns:
+    minmax(0, calc(var(--nav-pad-inline) - var(--space-1) / 2))
+    max-content
+    minmax(0, calc(var(--nav-pad-inline) - var(--space-1) / 2));
+  flex: 0 1 auto;
+  min-width: min-content;
   align-items: center;
   justify-content: center;
   min-height: var(--tab-height);
-  padding: 0 var(--nav-pad-inline);
+  padding: 0 calc(var(--space-1) / 2);
   border: 0;
   border-radius: var(--control-radius);
   background: transparent;
@@ -1314,6 +1336,10 @@ textarea.form-control {
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
+}
+/* The first column's; the words stand in the second. */
+.tab::before {
+  content: "";
 }
 .tab:hover {
   color: var(--ink);

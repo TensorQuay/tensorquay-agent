@@ -65,6 +65,7 @@ fn two_steps() -> Vec<Script> {
 
 fn plain_turn() -> UserTurn {
     UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

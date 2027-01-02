@@ -51,9 +51,9 @@ class ChaosTests(unittest.TestCase):
         self.assertEqual(seen, {("client_sse", client) for client in range(16)} |
                          {("runtime_link", conversation) for conversation in range(8)})
 
-    def test_the_24_hour_plan_restarts_every_2_hours_until_hour_12_then_leaves_one_12_hour_lifetime(self):
+    def test_the_24_hour_plan_leaves_one_12_hour_lifetime_then_restarts_every_2_hours(self):
         restarts = restart_times(86400, rehearsal=False)
-        self.assertEqual(restarts, [7200, 14400, 21600, 28800, 36000, 43200])
+        self.assertEqual(restarts, [43200, 50400, 57600, 64800, 72000, 79200])
         self.assertEqual(restart_times(7200, rehearsal=False), [1800, 3600, 5400, 7200])
         self.assertEqual(restart_times(300, rehearsal=True), [300])
         faults = schedule(731, 86400, slots=8, restarts=restarts)
@@ -66,8 +66,8 @@ class ChaosTests(unittest.TestCase):
                     self.assertGreater(upcoming[0] - fault["at"], fault["pause_seconds"] + 60)
                 self.assertGreater(fault["at"], available[fault["target"]])
                 available[fault["target"]] = fault["at"] + fault["pause_seconds"] + 60
-        late = [fault for fault in faults if fault["kind"] == "runtime_link" and fault["at"] > 43200]
-        self.assertGreater(len(late), 8 * 6, "link pauses go on through the restart-free half")
+        early = [fault for fault in faults if fault["kind"] == "runtime_link" and fault["at"] < 43200]
+        self.assertGreater(len(early), 8 * 6, "link pauses go on through the restart-free half")
 
     def test_the_2_hour_plan_is_unchanged_by_an_explicit_restart_list(self):
         self.assertEqual(schedule(731, 7200, slots=4), schedule(731, 7200, slots=4,

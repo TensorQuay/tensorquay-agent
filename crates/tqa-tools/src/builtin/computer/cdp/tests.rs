@@ -278,6 +278,7 @@ async fn tool_u_043_a_snapshot_and_a_click_go_to_the_focused_page() -> TestResul
         methods,
         [
             "Target.setDiscoverTargets",
+            "Target.setAutoAttach",
             "Target.getTargets",
             "Target.attachToTarget",
             "Page.enable",
@@ -290,9 +291,9 @@ async fn tool_u_043_a_snapshot_and_a_click_go_to_the_focused_page() -> TestResul
         ],
         "the targets followed (TOOL-U-110); attached once; the click is the element's own"
     );
-    assert!(calls[5]["sessionId"] == "session-1" && calls[1].get("sessionId").is_none());
+    assert!(calls[6]["sessionId"] == "session-1" && calls[2].get("sessionId").is_none());
     assert_eq!(
-        calls[4]["params"],
+        calls[5]["params"],
         json!({"enabled": true}),
         "the page's file chooser is the driver's, never a native dialog (TOOL-U-062)"
     );
@@ -974,3 +975,6 @@ async fn tool_u_043_a_relaunch_waits_past_the_dead_browsers_port_file() -> TestR
     assert!(browser.pid().is_some(), "the new browser runs");
     Ok(())
 }
+
+#[path = "password_tests.rs"]
+mod password_tests;

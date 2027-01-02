@@ -112,6 +112,8 @@ describe("WEB-U-749 a Desktop's notices are off the task page's first load", () 
       "src/context/context-state.ts",
       // Where a task's stored key uses go: most tasks have none.
       "src/transcript/stored-key-uses.ts",
+      // Where a task's refused sites go, and why each was refused: most tasks have none.
+      "src/transcript/stored-refusals.ts",
     ])
       expect(first.has(later), later).toBe(false);
     const { messages } = JSON.parse(

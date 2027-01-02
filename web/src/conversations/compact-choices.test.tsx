@@ -140,6 +140,35 @@ describe("WEB-U-638 the second row's names give way to icons, never cut", () => 
     expect(bar()).not.toHaveAttribute("data-compact");
   });
 
+  // WEB-U-901: which environments have a desktop is read by itself, so Screen can come after the names were measured. It
+  // then stood in a third row (found by WEB-E2E-192 on 29 Dec 2026).
+  it("measures again when Screen comes after the names, and when it goes (WEB-U-901)", async () => {
+    barWidth = 287;
+    phone = { choices: 252, screen: 36 };
+    const task = (desktop: boolean) => (
+      <>
+        <style>{".conversation-pickers { display: contents }"}</style>
+        <ConversationBar
+          title="Quarterly numbers"
+          choices={<span className="header-choices task-choices" />}
+          panel={desktop ? <span className="screen-toggle" /> : null}
+        />
+      </>
+    );
+    const { rerender } = render(task(false));
+    expect(bar()).not.toHaveAttribute("data-compact");
+    const settle = () =>
+      act(async () => {
+        await Promise.resolve();
+      });
+    rerender(task(true));
+    await settle();
+    expect(bar()).toHaveAttribute("data-compact");
+    rerender(task(false));
+    await settle();
+    expect(bar()).not.toHaveAttribute("data-compact");
+  });
+
   it("gives Screen's room to the names in a task without a desktop", () => {
     row(288, { choices: 288, screen: 0 });
     expect(bar()).not.toHaveAttribute("data-compact");

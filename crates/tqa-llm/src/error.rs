@@ -2,6 +2,7 @@
 
 use crate::{PartialCompletion, RegistryError, StreamLimitKind, redact};
 use std::{fmt, time::Duration};
+use tqa_types::RunFailure;
 
 /// The deadline that ended an HTTP operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -106,6 +107,9 @@ pub enum LlmError {
         retry_after: Option<Duration>,
         /// The provider's own words, sanitised; never part of this error's text, which is logged, and they decide nothing.
         message: Option<String>,
+        /// The provider's own error code, when its answer named one in a plain form (LLM-U-065); none for a limit named inside
+        /// the stream.
+        code: Option<String>,
     },
     /// The gateway relay's own limit asked the caller to wait; not a provider failure, so a caller waits it out
     /// instead of spending its retry budget.
@@ -276,7 +280,88 @@ impl fmt::Debug for LlmError {
     }
 }
 
+/// What the code of a limit holds when the account is empty: waiting doesn't help, and somebody has to pay. A quota alone
+/// may be one for a minute.
+const EMPTY_ACCOUNT_WORDS: [&str; 5] = [
+    "insufficient_quota",
+    "billing",
+    "credit",
+    "balance",
+    "payment",
+];
+
+/// What a server's own word inside the stream holds when it is about the account, not the content: the key, a
+/// permission, the quota, the bill or a model that isn't there.
+const ACCOUNT_WORDS: [&str; 11] = [
+    "auth",
+    "api_key",
+    "permission",
+    "access",
+    "account",
+    "quota",
+    "billing",
+    "credit",
+    "balance",
+    "payment",
+    "not_found",
+];
+
+/// The statuses that say something of what was sent.
+const CONTENT_STATUSES: [u16; 5] = [400, 413, 415, 422, 451];
+
+/// What a server's own word inside the stream holds when it is about what was sent.
+const CONTENT_WORDS: [&str; 9] = [
+    "content_policy",
+    "content_filter",
+    "policy_violation",
+    "safety",
+    "invalid_prompt",
+    "invalid_request",
+    "invalid_image",
+    "context_",
+    "too_large",
+];
+
 impl LlmError {
+    /// What kind of failure this is for the person (ADR-0048, section 14): the provider refused the content, somebody has
+    /// to act first, or it may pass by itself. A provider that answers an empty account with 400 or 429 is read by its
+    /// code; one that names none there reads as refused, or as passing (LLM-U-065). Only what is known as a refusal of the
+    /// content is one, since a watcher's reports wait for a person after it: when in doubt the task goes on (LLM-U-067).
+    #[must_use]
+    pub fn failure(&self) -> RunFailure {
+        let named = |words: &[&str]| {
+            self.provider_code()
+                .is_some_and(|code| words.iter().any(|part| code.contains(part)))
+        };
+        match self {
+            Self::RateLimited { .. } if named(&EMPTY_ACCOUNT_WORDS) => RunFailure::ActionNeeded,
+            Self::GatewayRefused { .. } if !self.retryable() => RunFailure::ActionNeeded,
+            Self::Http {
+                status: 401..=404, ..
+            } => RunFailure::ActionNeeded,
+            Self::Http { .. } if named(&ACCOUNT_WORDS) && !self.retryable() => {
+                RunFailure::ActionNeeded
+            }
+            Self::Http { status, .. } if CONTENT_STATUSES.contains(status) => RunFailure::Refused,
+            Self::Model { code, .. } => {
+                let word = code.to_ascii_lowercase();
+                let status = word.parse::<u16>().ok();
+                let holds = |words: &[&str]| words.iter().any(|part| word.contains(part));
+                if status.is_some_and(|status| (401..=404).contains(&status))
+                    || holds(&ACCOUNT_WORDS)
+                {
+                    RunFailure::ActionNeeded
+                } else if status.is_some_and(|status| CONTENT_STATUSES.contains(&status))
+                    || holds(&CONTENT_WORDS)
+                {
+                    RunFailure::Refused
+                } else {
+                    RunFailure::Passing
+                }
+            }
+            _ => RunFailure::Passing,
+        }
+    }
     /// A refusal inside the stream: the server's code, already bounded, and its message when it is text.
     pub(crate) fn refused_in_stream(code: &str, message: Option<&serde_json::Value>) -> Self {
         Self::Model {
@@ -289,6 +374,7 @@ impl LlmError {
         Self::RateLimited {
             retry_after: None,
             message: crate::provider_message::in_stream(message),
+            code: None,
         }
     }
     /// An overload inside the stream, as [`Self::limited_in_stream`].
@@ -328,6 +414,18 @@ impl LlmError {
             | Self::RateLimited { message, .. }
             | Self::Unavailable { message, .. }
             | Self::ServerFailed { message } => message.clone(),
+            _ => None,
+        }
+    }
+    /// The provider's own error code for the same two events, in a form that a key hardly ever has (LLM-U-065); `None`
+    /// for every other error, for an answer that names none and for a code of another form.
+    #[must_use]
+    pub fn provider_code(&self) -> Option<String> {
+        match self {
+            Self::Http { body_excerpt, .. } => crate::provider_message::code(body_excerpt),
+            Self::RateLimited { code, .. } => code.clone(),
+            // `unknown` is our own word for a server that named nothing.
+            Self::Model { code, .. } if code != "unknown" => crate::provider_message::plain(code),
             _ => None,
         }
     }

@@ -60,6 +60,14 @@ export function answered(key: string, one: Unanswered): void {
 }
 
 /**
+ * Its turn stands in the task, so it arrived, whatever came of its answer: the same words sent from now on are another
+ * message (WEB-U-914). A press that still waits for that answer goes on with its own.
+ */
+export function arrived(key: string, one: Unanswered): void {
+  if (unanswered.get(key) === one) unanswered.delete(key);
+}
+
+/**
  * It isn't asked for any more. Without an error this press never went out, as another message was on its way
  * (use-request.ts): what that one asked for stays. Refused, the same words again are another message; without
  * a clear answer, this one.

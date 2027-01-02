@@ -215,10 +215,12 @@ const MIN_LIFETIME_SECONDS: u64 = 60;
 const MAX_LIFETIME_SECONDS: u64 = 7 * DAY_SECONDS;
 /// The connector rate bound in `config/mcp.rs`: at most a hundred messages a second per user.
 const MAX_MCP_CALLS_PER_MINUTE: u64 = 6_000;
-/// An agent team's bounds (ADR-0034 S6 contract): at most 8 helpers, a token budget up to 100 million, and minutes up
-/// to a day. An administrator's floors are higher than the file's: a budget of 10,000 tokens and a 5-minute deadline.
+/// An agent team's bounds (ADR-0034 S6 contract): at most 8 helpers, a token budget up to Unlimited, and minutes up to
+/// a day. An administrator's floors are higher than the file's: a budget of 10,000 tokens and a 5-minute deadline.
 const MAX_TEAM_MEMBERS: u64 = 8;
-const MAX_TEAM_TOKENS: u64 = 100_000_000;
+/// What the page's Unlimited is stored as: no team spends it, its hundredfold fits the database's whole numbers (the 80 %
+/// check), and a browser holds it exactly. `web/src/teams/unlimited.ts` has the same number.
+const MAX_TEAM_TOKENS: u64 = 1_000_000_000_000_000;
 const MIN_ADMIN_TEAM_TOKENS: u64 = 10_000;
 const MAX_TEAM_MINUTES: u64 = 24 * 60;
 const MIN_ADMIN_DEADLINE_MINUTES: u64 = 5;

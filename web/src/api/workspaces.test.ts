@@ -10,6 +10,11 @@ import {
   unshareWorkspace,
   workspaceShares,
 } from "./shares";
+import {
+  createWorkspace,
+  forkWorkspace,
+  updateWorkspace,
+} from "./workspace-changes";
 
 function setup() {
   const fetch = vi.fn<typeof globalThis.fetch>();
@@ -64,14 +69,14 @@ describe("WEB-U-025 workspace requests", () => {
     fetch.mockResolvedValueOnce(Response.json(sample));
     await client.workspace(id);
     fetch.mockResolvedValueOnce(Response.json(sample, { status: 201 }));
-    await client.createWorkspace({ name: "Sales analysis" });
+    await createWorkspace(client, { name: "Sales analysis" });
     fetch.mockResolvedValueOnce(Response.json(sample));
-    await client.updateWorkspace(id, { name: "Sales" });
+    await updateWorkspace(client, id, { name: "Sales" });
     fetch.mockResolvedValueOnce(
       Response.json({ ...sample, state: "forking" }, { status: 202 }),
     );
     await expect(
-      client.forkWorkspace(id, { name: "Copy" }),
+      forkWorkspace(client, id, { name: "Copy" }),
     ).resolves.toMatchObject({
       state: "forking",
     });

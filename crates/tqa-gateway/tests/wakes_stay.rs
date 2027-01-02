@@ -41,8 +41,13 @@ impl End {
                 reason: "boom".into(),
                 provider_message: None,
                 too_long: None,
+                failure: None,
+                provider_code: None,
             },
-            Self::Stopped => Event::RunCancelled { run_id },
+            Self::Stopped => Event::RunCancelled {
+                run_id,
+                cause: None,
+            },
         })
     }
 }

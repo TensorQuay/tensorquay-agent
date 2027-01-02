@@ -181,6 +181,15 @@ pub enum ClientFrame {
         /// the gateway framed as data; absent, and not written, on a person's message.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<Box<crate::TurnOrigin>>,
+        /// Every part of the task that its person left out (revision 19, ADR-0048), which only the gateway adds as it
+        /// delivers the turn; an empty list says that everything is back, and without one nothing has changed.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::left_out::choice"
+        )]
+        #[schemars(length(max = 64))]
+        left_out: Option<Vec<crate::LeftOutPart>>,
     },
     /// Request cooperative cancellation of a run.
     #[serde(rename = "run.cancel")]

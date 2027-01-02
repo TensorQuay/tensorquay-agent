@@ -149,6 +149,9 @@ impl SandboxBackend for DockerBackend {
         Box::pin(self.create_sandbox(spec, &cancel)).await
     }
 
+    async fn image_revision(&self, image: &crate::ImageRef) -> Result<Option<u16>, SandboxError> {
+        self.check_runtime_image(image).await.map(Some)
+    }
     async fn address(&self, handle: &SandboxHandle) -> Result<std::net::IpAddr, SandboxError> {
         let inspected = self.inspect_owned(handle).await?;
         if inspected.state.and_then(|state| state.running) != Some(true) {

@@ -158,9 +158,13 @@ def arguments(argv):
     parser.add_argument("--samples", type=positive, default=SAMPLES)
     parser.add_argument("--busy-engine", action="store_true",
                         help="keep the container engine busy while sampling (microVM): two workers loop `docker run`")
+    parser.add_argument("--template", choices=("minimal", "workstation"), default="minimal",
+                        help="the environment of the microVM tasks; PERF-011 is held to minimal's")
     options = parser.parse_args(argv)
     if options.busy_engine and options.backend != "firecracker":
         parser.error("--busy-engine is for --backend firecracker (PERF-011) only; PERF-010 never keeps the engine busy")
+    if options.template != "minimal" and options.backend != "firecracker":
+        parser.error("--template is for --backend firecracker (PERF-011) only")
     return options
 
 
@@ -318,10 +322,15 @@ def vm_sample(stack, conversation, text):
     return (stamps["monotonic"] - sent) * 1000, split
 
 
-def vm_pair(stack):
+def vm_task(stack, title, template):
+    """A new microVM task in the environment `template`, by name: the installation's default changes with what is built."""
+    return stack.request("/api/v1/conversations", {"title": title, "model_route": "local", "template": template})["id"]
+
+
+def vm_pair(stack, template="minimal"):
     """A new task's first message (first boot, images created), then, once its VM retired at idle, its next message
     (a returning task); the task is deleted afterwards so its images don't accumulate."""
-    conversation = stack.request("/api/v1/conversations", {"title": "perf-011", "model_route": "local"})["id"]
+    conversation = vm_task(stack, "perf-011", template)
     cold = vm_sample(stack, conversation, "start")
     vm_gone(stack, conversation)
     returning = vm_sample(stack, conversation, "again")
@@ -374,13 +383,13 @@ def answered(stack, request, status, what):
         require(False, "{} was refused: HTTP {} {}".format(what, error.code, refusal))
 
 
-def vm_files(stack):
+def vm_files(stack, template="minimal"):
     """A new task's first upload (8 bytes, as E2E-VM-013), then its first files listing. No sandbox runs, so the
     gateway keeps the upload and starts no VM (ADR-0030's amendment of 6 Dec 2026): until 18.4.0 the upload itself
     started it. The listing starts the VM, the kept upload goes in first, and the runtime in the guest lists it. The
     listing's total and its four stages, ending at its answer, in milliseconds, with the upload's own time beside
     them."""
-    conversation = stack.request("/api/v1/conversations", {"title": "perf-011-files", "model_route": "local"})["id"]
+    conversation = vm_task(stack, "perf-011-files", template)
     task = stack.origin + "/api/v1/conversations/{}/".format(conversation)
     upload = urllib.request.Request(task + "uploads?name=data.csv", data=b"a,b\n1,2\n", method="POST",
                                     headers={"Origin": stack.origin, "Content-Type": "application/octet-stream"})
@@ -431,7 +440,7 @@ def vm_images(env):
     return images, json.loads(kernel.read_text())
 
 
-def microvm(samples, busy=False):
+def microvm(samples, busy=False, template="minimal"):
     """PERF-011 from the person's side on a disposable microVM stack; writes the new-task and returning-task results."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "firecracker"))
     import stack as vm_stack  # noqa: E402  (the Firecracker harness, beside this directory)
@@ -450,16 +459,17 @@ def microvm(samples, busy=False):
 
     def measure(stack):
         stack.sign_in()
+        vm_stack.environments_built(stack)
         images, kernel = vm_images(stack.env)
         record = perf_common.environment(stack.env, images)
         # The installation's very first VM start, before any warm-up: a new person's first impression (E2E-VM-013's
         # upload, which started the VM until 18.4.0, took 4964 ms here). One sample per stack; its own result, never
         # mixed into the warm ones.
-        first_total, first_split = vm_files(stack)
+        first_total, first_split = vm_files(stack, template)
         path = perf_common.write("PERF-011-first-start", record, {
             "samples": 1, "definition": "the installation's first VM start: a new task's first files listing, right "
-            "after the stack is up (nothing started before it; the upload before it was kept without a VM)",
-            "backend": "firecracker", "guest_kernel": kernel, "busy_engine": busy},
+            "after its environments are built (nothing started before it; the upload before it was kept without a VM)",
+            "backend": "firecracker", "guest_kernel": kernel, "busy_engine": busy, "template": template},
             {"total_ms": [round(first_total, 1)], "split": [{k: round(v, 1) for k, v in first_split.items()}]},
             {"p50_ms": round(first_total, 1), "p99_ms": round(first_total, 1)},
             {"p50_ms_max": VM_TARGET_MS, "owner_ms": OWNER_MS},
@@ -467,11 +477,11 @@ def microvm(samples, busy=False):
         print("PERF-011-first-start {:.0f} ms split={} -> {}".format(
             first_total, {k: round(v) for k, v in first_split.items()}, path), flush=True)
         for _ in range(WARMUPS):
-            vm_pair(stack)
-            vm_files(stack)
+            vm_pair(stack, template)
+            vm_files(stack, template)
         cold, returning, files = ([], []), ([], []), ([], [])
         for _ in range(samples):
-            measured = vm_pair(stack) + (vm_files(stack),)
+            measured = vm_pair(stack, template) + (vm_files(stack, template),)
             for (totals, splits), (total, split) in zip((cold, returning, files), measured):
                 totals.append(round(total, 1))
                 splits.append({name: round(value, 1) for name, value in split.items()})
@@ -486,7 +496,7 @@ def microvm(samples, busy=False):
             summary, verdict = vm_summary(totals, splits)
             path = perf_common.write(identity, record, {
                 "warmups": WARMUPS, "samples": samples, "definition": definition, "backend": "firecracker",
-                "idle_seconds": VM_IDLE_SECONDS, "guest_kernel": kernel, "busy_engine": busy},
+                "idle_seconds": VM_IDLE_SECONDS, "guest_kernel": kernel, "busy_engine": busy, "template": template},
                 {"total_ms": totals, "split": splits}, summary, {"p50_ms_max": VM_TARGET_MS, "owner_ms": OWNER_MS},
                 verdict)
             written.append((identity, summary, verdict, path))
@@ -508,7 +518,7 @@ def main(argv=None):
         raise SystemExit("PERF-010 and PERF-011 need Docker: set TQA_DOCKER_TESTS=1 and run with no other stack "
                          "running")
     if options.backend == "firecracker":
-        written = microvm(options.samples, options.busy_engine)
+        written = microvm(options.samples, options.busy_engine, options.template)
         if any(verdict != "pass" for _identity, _summary, verdict, _path in written):
             raise SystemExit("PERF-011 p50 exceeds {} ms: {}".format(VM_TARGET_MS, ", ".join(
                 "{} {:.0f} ms".format(identity, summary["p50_ms"]) for identity, summary, _verdict, _path in written)))

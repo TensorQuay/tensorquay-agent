@@ -188,15 +188,10 @@ export function fakeTemplates({
         const existing = store.get(name);
         if (!existing) throw refuse(404, "not_found");
         checks.push(name);
+        // As the gateway: the last verdict stays until the new one, only its version goes.
         store.set(name, {
           ...existing,
-          check: {
-            state: "unchecked",
-            reason: null,
-            checked_version: null,
-            secret_files: null,
-            scan_limit: null,
-          },
+          check: { ...existing.check, checked_version: null },
         });
       }),
     images: () =>

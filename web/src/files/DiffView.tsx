@@ -14,10 +14,13 @@ import { Icon } from "../ui/Icon";
 import { Skeleton } from "../ui/Skeleton";
 
 import { ChangeSummary } from "./ChangeRow";
-import { filesFailure, filesRetry, waitingForSlot } from "./file-errors";
+import { filesRetry, waitingForSlot } from "./file-errors";
+import { filesFailure } from "./file-failure";
 import "./changes-catalogue";
 import { parseHunk, type Hunk } from "./hunk-header";
+import { isResting, readFor } from "./page-asks";
 import { SlotWait } from "./SlotWait";
+import { useOpened } from "./use-opened";
 
 /** The gateway's diff bound (files.diff_bytes); the note names it when a diff stops early. */
 const DIFF_BYTES = 512 * 1024;
@@ -72,10 +75,14 @@ export function DiffView({
 }) {
   const path = change.path;
   const t = useT();
+  const queryKey = ["diff", conversationId, run, path];
+  useOpened(queryKey);
   const diff = useQuery({
-    queryKey: ["diff", conversationId, run, path],
+    queryKey,
     queryFn: ({ signal }) =>
-      runChangeDiff(api, conversationId, run, path, signal),
+      readFor(queryKey, signal, (ifAwake) =>
+        runChangeDiff(api, conversationId, run, path, signal, ifAwake),
+      ),
     ...filesRetry,
   });
   const back = (
@@ -95,7 +102,7 @@ export function DiffView({
         )}
       </>
     );
-  if (diff.isError)
+  if (!diff.data || (diff.isError && !isResting(diff.error)))
     return (
       <div className="files-state stack">
         {back}

@@ -171,6 +171,10 @@ pub(super) struct Failures {
 pub(super) const REPEATED_FAILURES: u32 = 3;
 /// Failures of one call in a run that stop it whatever changed between (CORE-E-041).
 pub(super) const RUN_FAILURES: u32 = 6;
+/// The failure codes that count for neither limit (CORE-E-066): `save_screen` refused because the screen can't be covered
+/// for sure now. It asks to be tried again, its arguments never differ, and what changes between, the screen, isn't the
+/// workspace. It ends by itself: each try is one of the run's desktop actions, which are bounded.
+const NOT_A_REPEAT: [&str; 1] = ["password_unsure"];
 /// Why a run stops when one call has failed too often: three times with no change between, or six times in all.
 /// `changes` says whether a tool's successful call may have changed the workspace.
 pub(super) fn repeated(
@@ -264,6 +268,13 @@ fn failure_counts(
                 arguments,
             } => {
                 calls.insert(call_id.as_str(), call_key(name, arguments));
+            }
+            Event::ToolEnd {
+                call_id,
+                failure: Some(failure),
+                ..
+            } if NOT_A_REPEAT.contains(&failure.code()) => {
+                calls.remove(call_id.as_str());
             }
             Event::ToolResult {
                 call_id, status, ..

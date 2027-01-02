@@ -1,6 +1,6 @@
 import { english, type MessageKey, type Translate } from "../i18n/translate";
 
-import { connectorName } from "./connector-call";
+import { connectorName } from "./connector-name";
 import { argument, bounded } from "./tool-results";
 import { commandParts, literal, toolSummary } from "./tool-summary";
 import type { ToolView } from "./types";

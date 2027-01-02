@@ -106,6 +106,35 @@ async fn core_e_037_six_repeated_steps_nudge_and_twelve_fail_from_the_same_journ
     Ok(())
 }
 
+/// The same page read again and again is no progress and stands in a request once, also in the block that marks it as words
+/// from outside: each block is made anew, as the fetch tool makes it.
+#[tokio::test]
+// TEST: CORE-U-036
+async fn core_e_069_the_same_words_from_outside_again_are_no_progress_and_stand_once() -> TestResult
+{
+    let page = "Oak 120, pine 80. ".repeat(400);
+    let blocks = (0..14)
+        .map(|_| tqa_tools::untrusted::wrap("web", &[("url", "https://prices.example/")], &page))
+        .collect::<Result<Vec<_>, _>>()?;
+    let h = repeated(&blocks.iter().map(String::as_str).collect::<Vec<_>>())?;
+    assert_eq!(
+        Runner::new(h.deps)?
+            .run(
+                &[],
+                Some(turn()),
+                CancellationToken::new(),
+                CancellationToken::new()
+            )
+            .await?,
+        no_progress()
+    );
+    assert_eq!(tool_results(&h.sink.events()).len(), 13);
+    let requests = h.provider.requests();
+    let last = request_value(requests.last().ok_or("no request")?).to_string();
+    assert_eq!(last.matches(page.trim_end()).count(), 1, "sent once");
+    Ok(())
+}
+
 #[tokio::test]
 async fn core_e_037_resume_at_warning_boundary_preserves_stagnation_and_single_nudge() -> TestResult
 {

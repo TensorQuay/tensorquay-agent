@@ -8,17 +8,19 @@ import type { ApiClient } from "./client";
  */
 const validators = () => import("../protocol/generated/validators.file-pages");
 
-/** One folder of the task's workspace; `path` "" is the root. */
+/** One folder of the task's workspace; `path` "" is the root. `ifAwake`: only while that starts no sandbox (GW-I-660). */
 export async function files(
   client: ApiClient,
   id: string,
   path: string,
   after?: string,
   signal?: AbortSignal,
+  ifAwake = false,
 ) {
   await validators();
   const query = new URLSearchParams({ path });
   if (after) query.set("after", after);
+  if (ifAwake) query.set("if_awake", "true");
   return client.request("files", (value) => parseApi(value, "FilePage"), {
     parameters: { id },
     query,

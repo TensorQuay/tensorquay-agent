@@ -44,9 +44,11 @@ export function emptyTranscript(): Transcript {
     banner: null,
     bannerEndsOnReconnect: false,
     title: null,
+    leftOut: null,
     team: null,
     screenNotices: [],
     watcherEvents: 0,
+    loading: null,
     actionFailure: null,
     egress: {},
     fellBack: [],
@@ -88,6 +90,18 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
     // The gateway named the task (WEB-U-081): the header, the sidebar and the tab take it; the transcript shows nothing.
     case "task.titled":
       return { ...state, title: frame.title };
+    // What is left out of the task changed, here or in another tab (ADR-0048): the page's record of the task takes it.
+    case "history.left_out.changed":
+      return { ...state, leftOut: frame.left_out };
+    // The run has begun and its runtime reads the earlier part of the task (ADR-0048).
+    case "run.loading":
+      return { ...state, loading: frame.run_id };
+    // Which watchers run now, also during a run (ADR-0042): the page reads the list again. A runtime says so each time it
+    // connects, so a task that never had one goes on asking for nothing.
+    case "watchers.now":
+      return frame.watchers.length > 0 || state.watcherEvents > 0
+        ? { ...state, watcherEvents: state.watcherEvents + 1 }
+        : state;
     // The task's agent team changed (ADR-0034 S6): the page reads what moved; the transcript shows nothing.
     case "team.changed":
       return {
@@ -101,6 +115,8 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
     case "session.ready":
       return {
         ...state,
+        // Its runtime connected again, or was lost: whatever it was doing, it says so itself.
+        loading: null,
         // ADR-0035: nothing parks any more; an old conversation's parked environment is left as it was.
         sandbox:
           frame.sandbox.state === "parked"
@@ -130,18 +146,22 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
       const failure = startFailure(frame.code, frame.cause);
       return {
         ...state,
+        loading: null,
         banner: quota ? message(quota) : { failureOf: failure },
         bannerEndsOnReconnect: quota === null,
-        actionFailure: [
-          "sandbox_failed",
-          "runtime_start_failed",
-          "action_failed",
-        ].includes(frame.code)
-          ? {
-              generation: (state.actionFailure?.generation ?? 0) + 1,
-              code: failure,
-            }
-          : state.actionFailure,
+        actionFailure:
+          failure !== frame.code ||
+          [
+            "sandbox_failed",
+            "runtime_start_failed",
+            "runtime_too_old",
+            "action_failed",
+          ].includes(frame.code)
+            ? {
+                generation: (state.actionFailure?.generation ?? 0) + 1,
+                code: failure,
+              }
+            : state.actionFailure,
       };
     // A keyed call the gateway let through or refused (ADR-0037): said on the step running at the time.
     case "host_key.used":
@@ -177,7 +197,11 @@ export function apply(state: Transcript, frame: ParsedFrame): Transcript {
     case "screen.sign_out.done":
       return state;
     case "event":
-      return applyEvent(state, frame);
+      // The next event of any kind: a first word, a stop, an end.
+      return applyEvent(
+        state.loading ? { ...state, loading: null } : state,
+        frame,
+      );
     default:
       return never(frame);
   }
@@ -235,9 +259,13 @@ function applyLive(
   }
   if (frame.type !== "error" || frame.code !== "egress_denied")
     return apply(state, frame);
-  const key = frame.target ? destination(frame.target) : "";
+  // The next run's turn says it too, as the gateway keeps it for each run.
+  const runId = state.run.id;
+  const key = `${runId ?? ""} ${frame.target ? destination(frame.target) : ""}`;
   const last = state.egress[key];
-  if (last !== undefined && nowMs - last < EGRESS_REPEAT_MS) return state;
+  // Told again within the minute it has another reason, which only the stored refusals say: a new record reads them again.
+  if (last !== undefined && nowMs - last < EGRESS_REPEAT_MS)
+    return { ...state, egress: { ...state.egress } };
   const recent = Object.fromEntries(
     Object.entries(state.egress).filter(
       ([, shown]) => nowMs - shown < EGRESS_REPEAT_MS,
@@ -252,6 +280,7 @@ function applyLive(
         kind: "notice",
         id: `egress-${state.lastSeq}-${state.items.length}`,
         copy: blockedAccess(frame.target),
+        ...(frame.target ? { refused: { target: frame.target, runId } } : {}),
       },
     ],
   };
@@ -636,6 +665,8 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
       );
     // A watcher's wake: the gateway makes the task's next turn of it, shown as the watcher's (ADR-0042).
     case "watcher.woke":
+    // What the person left out for the agent (ADR-0048): the talk itself stays as it was.
+    case "history.left_out":
       return state;
     default:
       return never(event);
@@ -645,10 +676,13 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
 /** Why a watcher ended, in the task's words (ADR-0042). */
 function watcherEnded(
   watcher: string,
-  reason: WatcherEndReason,
+  reason: WatcherEndReason | undefined,
   status: string | null | undefined,
 ): Copy {
   switch (reason) {
+    // A reason newer than this page (WEB-U-813): that it ended is still said.
+    case undefined:
+      return message("notice.watcherEnded", { watcher });
     case "exited":
       return message("notice.watcherExited", { watcher, status: status ?? "" });
     case "stopped_by_agent":

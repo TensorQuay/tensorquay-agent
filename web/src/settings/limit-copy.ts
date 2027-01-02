@@ -1,6 +1,7 @@
 import { ApiError } from "../api/error";
 import { formatMib, formatSize } from "../i18n/message";
 import type { Translate, MessageKey } from "../i18n/translate";
+import { isUnlimited } from "../teams/unlimited";
 
 import type { Limit, LimitKey, LimitUnit } from "./admin/limits";
 
@@ -117,7 +118,9 @@ export function display(t: Translate, unit: LimitUnit, value: number): string {
     case "helpers":
       return t("limits.helpers", { count: value });
     case "tokens":
-      return t("limits.tokens", { count: value });
+      return isUnlimited(value)
+        ? t("limits.unlimited")
+        : t("limits.tokens", { count: value });
     case "minutes":
       return display(t, "seconds", value * MINUTE);
     case "days":
@@ -164,6 +167,10 @@ export const durationUnit = (value: number): DurationUnit =>
  * numbers JavaScript holds exactly, so no maximum is stated.
  */
 export const hasCeiling = (max: number) => Number.isSafeInteger(max);
+
+/** Whether a limit can be set to Unlimited: Tokens per team, where the gateway takes what that is stored as. */
+export const canBeUnlimited = (item: Limit) =>
+  item.key === "agent_teams.token_budget" && isUnlimited(item.max);
 
 /**
  * The edit field's unit: memory in GiB and CPU in CPUs as the page shows them, decimals allowed and saved as whole MiB

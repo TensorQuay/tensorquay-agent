@@ -30,6 +30,9 @@ impl BackgroundEnvironment {
             }
         }
         command.env("HOME", &self.home);
+        // A watcher's lines go through a pipe, where Python holds them back until 8 KiB are full: a plain print never
+        // woke its task, and nobody was told (TOOL-U-198).
+        command.env("PYTHONUNBUFFERED", "1");
         if let Some(bundle) = &self.ca_bundle {
             super::trust(command, bundle);
         }

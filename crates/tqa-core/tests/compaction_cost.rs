@@ -143,6 +143,7 @@ async fn sample(transcript: &[ServerFrame]) -> Result<Sample, Box<dyn std::error
     let (provider, sink) = (h.provider.clone(), h.sink.clone());
     let runner = Runner::new(h.deps)?;
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

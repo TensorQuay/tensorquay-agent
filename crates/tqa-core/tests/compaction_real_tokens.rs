@@ -401,6 +401,7 @@ async fn largest_request(tenths: u64, padding: usize) -> Result<(u64, usize), Bo
     h.deps.provider = dense.clone();
     let sink = h.sink.clone();
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

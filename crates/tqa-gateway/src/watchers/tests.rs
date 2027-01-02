@@ -9,16 +9,49 @@ use tqa_types::WatcherExit;
 fn gw_u_246_the_bound_counts_the_last_hour() -> Result<(), Box<dyn std::error::Error>> {
     let id: tqa_types::ConversationId = uuid::Uuid::now_v7().to_string().parse()?;
     let start = Instant::now();
-    assert_eq!(admit(&id, 2, start), Admit::Wake);
-    assert_eq!(admit(&id, 2, start + Duration::from_secs(10)), Admit::Wake);
-    assert_eq!(admit(&id, 2, start + Duration::from_secs(20)), Admit::Limit);
-    assert_eq!(admit(&id, 2, start + Duration::from_secs(30)), Admit::Drop);
+    assert_eq!(admit(&id, 2, None, start), Admit::Wake);
     assert_eq!(
-        admit(&id, 2, start + Duration::from_secs(3601)),
+        admit(&id, 2, None, start + Duration::from_secs(10)),
+        Admit::Wake
+    );
+    assert_eq!(
+        admit(&id, 2, None, start + Duration::from_secs(20)),
+        Admit::Limit
+    );
+    assert_eq!(
+        admit(&id, 2, None, start + Duration::from_secs(30)),
+        Admit::Drop
+    );
+    assert_eq!(
+        admit(&id, 2, None, start + Duration::from_secs(3601)),
         Admit::Wake,
         "the first is an hour old"
     );
-    assert_eq!(admit(&id, 0, start), Admit::Drop, "0 turns wakes off");
+    assert_eq!(admit(&id, 0, None, start), Admit::Drop, "0 turns wakes off");
+    Ok(())
+}
+
+// TEST: GW-U-352
+/// A wake that comes twice, live and as one found without a turn after its sandbox linked again, counts once and is told the
+/// same both times; the next one has its place.
+#[test]
+fn gw_u_352_a_wake_that_comes_twice_counts_once() -> Result<(), Box<dyn std::error::Error>> {
+    let id: tqa_types::ConversationId = uuid::Uuid::now_v7().to_string().parse()?;
+    let start = Instant::now();
+    let at =
+        |seq: u64, secs: u64| admit(&id, 2, Some(seq.into()), start + Duration::from_secs(secs));
+    assert_eq!(at(1, 0), Admit::Wake);
+    assert_eq!(at(1, 1), Admit::Wake, "again, not counted");
+    assert_eq!(at(4, 2), Admit::Wake, "the second of two");
+    assert_eq!(at(7, 3), Admit::Limit);
+    assert_eq!(at(1, 4), Admit::Wake, "still what it was");
+    assert_eq!(
+        at(7, 5),
+        Admit::Limit,
+        "the word of the bound, once by its key"
+    );
+    assert_eq!(at(9, 6), Admit::Drop);
+    assert_eq!(at(9, 3601), Admit::Wake, "a dropped one was never counted");
     Ok(())
 }
 
@@ -102,6 +135,26 @@ fn gw_u_254_a_sandbox_s_end_names_its_watchers_and_why() {
         sandbox_ended(&[("w1", "x")], SandboxEnd::Restart)
             .contains("was gone when the gateway started again")
     );
+    // TEST: GW-U-362
+    for (end, why) in [
+        (SandboxEnd::Administrator, "was stopped by an administrator"),
+        (
+            SandboxEnd::Environment,
+            "ended as the task's environment was changed",
+        ),
+        (
+            SandboxEnd::Quota,
+            "was ended as its workspace is over its quota",
+        ),
+    ] {
+        let said = sandbox_ended(&[("w1", "x")], end);
+        assert!(
+            said.starts_with(&format!(
+                "Your watcher w1 ended: its sandbox {why}, which stopped every watcher in it"
+            )),
+            "{said}"
+        );
+    }
     let long = "é".repeat(600);
     let said = sandbox_ended(&[("w1", &long)], SandboxEnd::Lost);
     assert!(

@@ -88,6 +88,9 @@ function useRunWords({
   // How the run ended as the header shows it, so the team's words take Done's or Failed's place on an opened page too
   // (WEB-U-404).
   const ended = runEnded(transcript, stored, storedAt);
+  // No history is in yet and the record says the last run is over: an environment that is busy already is at work on the
+  // message that waits, and the record's Done is the run's before it (WEB-U-954).
+  const endedBefore = ["completed", "failed", "cancelled"].includes(ended);
   // A pending replacement counts down on an idle page too (WEB-U-068).
   const ticking = working || transcript.recovery?.at != null;
   useEffect(() => {
@@ -119,7 +122,7 @@ function useRunWords({
       whole: true,
     });
   else if (waitingForYou) status = over(t("team.waitingForYou"), "warn");
-  else if (awaited && !working && !placeless)
+  else if (awaited && !placeless && (!working || endedBefore))
     status = over(t("run.starting"), "info");
   else if (!working) {
     if (leadCarriesOn && ended === "failed")

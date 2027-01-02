@@ -4,11 +4,17 @@ use crate::{
     compaction::summary_message,
     history::{Compacted, Entry, History, WRITE_NOTES, invalid},
 };
-use tqa_types::{FallbackProblem, JsonType, ProblemName, ProblemPath, Seq, ServerFrame};
+use tqa_types::{FallbackProblem, JsonType, Opening, ProblemName, ProblemPath, Seq, ServerFrame};
 
 /// An impossible history cannot be projected or resumed by guessing.
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum ProjectionError {
+    /// A history that begins at its last summary lacks what the person's choice needs: load it again with that choice.
+    #[error("the choice at sequence {seq} needs what lies before this history's beginning")]
+    NotAlone {
+        /// The last event read.
+        seq: Seq,
+    },
     /// A semantic contradiction occurred at the named durable sequence.
     #[error("invalid history at sequence {seq}: {reason}")]
     Invalid {
@@ -25,7 +31,8 @@ pub enum ProjectionError {
     },
 }
 
-/// Projects completed authoritative attempts, preserving users, reasoning and result order.
+/// Projects completed authoritative attempts, preserving users, reasoning and result order. What the person left out
+/// isn't there, and one line stands where they went back to (ADR-0048).
 /// A partial highest attempt is discarded even if a lower attempt completed.
 /// Supply every sequenced frame, including permission requests and errors, in contiguous order.
 /// The first frame sets the sequence base and need not start at one.
@@ -54,6 +61,13 @@ pub struct Projection {
 /// Rejects inconsistent histories, as [`project`] does.
 pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionError> {
     let history = History::parse(frames)?;
+    history.readable()?;
+    let begin = history.head.as_ref().map(|head| head.begin);
+    let mut parts = history
+        .left_out
+        .iter()
+        .filter(|part| begin.is_none_or(|begin| part.from >= begin))
+        .peekable();
     let current = history.active.as_ref().and(
         history
             .entries
@@ -67,12 +81,22 @@ pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionErro
         ..Projection::default()
     };
     let messages = &mut projection.messages;
-    let mut summarised = false;
-    for index in 0..history.entries.len() {
-        if let Some(compacted) = &history.compacted
-            && is_replaced(&history, compacted, index)
-        {
-            if !summarised {
+    let mut summarised = opening(&history, messages)?;
+    let opened = history
+        .head
+        .as_ref()
+        .is_some_and(|head| head.first_message.is_some());
+    for index in usize::from(opened)..history.entries.len() {
+        while let Some(part) = parts.next_if(|part| part.through < history.starts[index].0) {
+            messages.push(Message::new(Role::System, history.seam(part)));
+        }
+        if !history.is_in(index) {
+            continue;
+        }
+        if let Some(compacted) = &history.compacted {
+            let replaced = is_replaced(&history, compacted, index);
+            // It stands before the first turn it didn't replace, too: it may have taken up nothing but the long first message.
+            if !summarised && (replaced || history.starts[index].0 > compacted.through) {
                 messages.push(summary_message(&compacted.summary));
                 messages.extend(
                     folded_notes(&history, compacted)
@@ -81,7 +105,9 @@ pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionErro
                 );
                 summarised = true;
             }
-            continue;
+            if replaced {
+                continue;
+            }
         }
         if Some(index) == current {
             projection.current_user = Some(messages.len());
@@ -93,17 +119,63 @@ pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionErro
             _ => messages.extend(entry_messages(&history, index)?),
         }
     }
+    messages.extend(parts.map(|part| Message::new(Role::System, history.seam(part))));
     crate::dedupe::dedupe(&mut projection.messages);
     Ok(projection)
+}
+
+/// What every request shows of the turns before the beginning of a cut history; whether the summary is among it.
+fn opening(history: &History, messages: &mut Vec<Message>) -> Result<bool, ProjectionError> {
+    let mut summarised = false;
+    for item in history.head.iter().flat_map(|head| &head.opening) {
+        match (item, &history.compacted) {
+            (Opening::Line(line), _) => messages.push(Message::new(Role::System, line.clone())),
+            (Opening::Summary, Some(compacted)) => {
+                messages.push(summary_message(&compacted.summary));
+                messages.extend(
+                    folded_notes(history, compacted)
+                        .as_deref()
+                        .map(notes_message),
+                );
+                summarised = true;
+            }
+            (Opening::FirstMessage, _) => match crate::first_message::long(history) {
+                Some((0, message)) if history.first_message_filed => {
+                    messages.push(crate::first_message::shown(history, message));
+                }
+                _ => messages.extend(entry_messages(history, 0)?),
+            },
+            (Opening::Summary, None) => {}
+        }
+    }
+    Ok(summarised)
+}
+
+/// Whether what the person last left out can be read from this history (ADR-0048). If not, [`project`] refuses it until a
+/// later choice replaces it; which run is open doesn't hang on it.
+///
+/// # Errors
+/// Rejects inconsistent histories, as [`project`] does.
+pub fn choice_is_readable(frames: &[ServerFrame]) -> Result<bool, ProjectionError> {
+    Ok(History::parse(frames)?.readable().is_ok())
+}
+
+/// Whether a history that begins at its last summary lacks something that the person's last choice needs: it has to be loaded
+/// again, with that choice. Until then [`project`] refuses it with [`ProjectionError::NotAlone`].
+///
+/// # Errors
+/// Rejects inconsistent histories, as [`project`] does.
+pub fn needs_the_whole(frames: &[ServerFrame]) -> Result<bool, ProjectionError> {
+    Ok(matches!(
+        History::parse(frames)?.readable(),
+        Err(ProjectionError::NotAlone { .. })
+    ))
 }
 
 /// Replaced entries start at or before the boundary and are neither the first user message
 /// nor the latest user message at the compaction.
 fn is_replaced(history: &History, compacted: &Compacted, index: usize) -> bool {
-    let first_user = history
-        .entries
-        .iter()
-        .position(|entry| matches!(entry, Entry::User(_)));
+    let first_user = history.users_in().next();
     history.starts[index].0 <= compacted.through
         && Some(index) != first_user
         && Some(index) != compacted.current_user
@@ -113,12 +185,17 @@ fn is_replaced(history: &History, compacted: &Compacted, index: usize) -> bool {
 /// (ADR-0024). A later call still stands in the conversation, so its notes aren't pinned as well: they would be sent
 /// twice, and every call would change this early message, after which a provider's cache serves nothing (CTX-U-033).
 fn folded_notes(history: &History, compacted: &Compacted) -> Option<String> {
+    notes_in(history, |index| is_replaced(history, compacted, index))
+}
+
+/// The newest notes in those entries that are in and that `chosen` takes, or those from before the beginning of a cut history.
+pub(crate) fn notes_in(history: &History, chosen: impl Fn(usize) -> bool) -> Option<String> {
     history
         .entries
         .iter()
         .enumerate()
         .rev()
-        .filter(|(index, _)| is_replaced(history, compacted, *index))
+        .filter(|(index, _)| history.is_in(*index) && chosen(*index))
         .find_map(|(_, entry)| {
             let Entry::Step(step) = entry else {
                 return None;
@@ -134,6 +211,7 @@ fn folded_notes(history: &History, compacted: &Compacted) -> Option<String> {
                 .max_by_key(|(seq, _)| *seq)
                 .map(|(_, text)| text)
         })
+        .or_else(|| history.head.as_ref()?.notes.clone())
 }
 
 /// The `text` argument of a `write_notes` call.

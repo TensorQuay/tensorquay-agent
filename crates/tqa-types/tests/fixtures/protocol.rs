@@ -23,6 +23,7 @@ pub fn clients() -> Result<Vec<ClientFrame>, Box<dyn Error>> {
             text: "hello".to_owned(),
             attachments: vec!["uploads/attachment_1".to_owned()],
             host_keys: Vec::new(),
+            left_out: None,
         },
         ClientFrame::UserMessage {
             lead_brief: None,
@@ -32,6 +33,7 @@ pub fn clients() -> Result<Vec<ClientFrame>, Box<dyn Error>> {
             text: "x".repeat(MAX_USER_MESSAGE_BYTES),
             attachments: vec![],
             host_keys: Vec::new(),
+            left_out: None,
         },
         ClientFrame::RunCancel {
             run_id: "r".parse()?,
@@ -78,23 +80,6 @@ pub fn events() -> Result<Vec<Event>, Box<dyn Error>> {
         },
         usage(u64::MAX, Some(u64::MAX)),
         usage(0, None),
-        Event::RunCompleted {
-            run_id: run_id.clone(),
-        },
-        Event::RunCancelled {
-            run_id: run_id.clone(),
-        },
-        Event::RunFailed {
-            run_id: run_id.clone(),
-            reason: "limit reached".to_owned(),
-            code: ErrorCode::Budget,
-            provider_message: None,
-            too_long: None,
-        },
-        Event::RunResumed {
-            run_id,
-            from_step: u32::MAX,
-        },
         // Retired by ADR-0035: still parsed from stored histories, never sent.
         Event::PermissionResolved {},
         Event::PermissionExpired {},
@@ -117,9 +102,35 @@ pub fn events() -> Result<Vec<Event>, Box<dyn Error>> {
     for state in states() {
         events.push(Event::SandboxState { state });
     }
+    events.extend(run_ends(&run_id));
     events.extend(context_events()?);
     events.push(screen_capture()?);
     Ok(events)
+}
+
+fn run_ends(run_id: &tqa_types::RunId) -> [Event; 4] {
+    [
+        Event::RunCompleted {
+            run_id: run_id.clone(),
+        },
+        Event::RunCancelled {
+            run_id: run_id.clone(),
+            cause: None,
+        },
+        Event::RunFailed {
+            run_id: run_id.clone(),
+            reason: "limit reached".to_owned(),
+            code: ErrorCode::Budget,
+            provider_message: None,
+            too_long: None,
+            provider_code: None,
+            failure: None,
+        },
+        Event::RunResumed {
+            run_id: run_id.clone(),
+            from_step: u32::MAX,
+        },
+    ]
 }
 
 fn usage(tokens: u64, optional_tokens: Option<u64>) -> Event {
@@ -205,6 +216,19 @@ pub fn servers() -> Result<Vec<ServerFrame>, Box<dyn Error>> {
     });
     frames.push(ServerFrame::TaskTitled {
         title: "Sales CSV cleanup".to_owned(),
+    });
+    frames.push(ServerFrame::HistoryLeftOutChanged {
+        left_out: vec![tqa_types::LeftOutPart {
+            from: Seq::from(4),
+            through: Seq::from(9),
+        }],
+    });
+    frames.push(ServerFrame::WatchersNow {
+        watchers: vec![tqa_types::RunningWatcher {
+            id: "w1".to_owned(),
+            command: "python3 watch_chat.py".to_owned(),
+            started_at: "2026-12-25T21:55:00Z".to_owned(),
+        }],
     });
     frames.push(ServerFrame::TeamChanged {
         team: "0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a6b".to_owned(),

@@ -31,6 +31,9 @@ them with a blank line, `actions/held.rs` `join`). Then:
 - **On a phone** the button goes under the messages, full width, and each message and each ✕ keeps a touch target of
   at least 44 px.
 
+A watcher's lines that wait after a failed run are not part of this block: they have a state of their own (`waiting`) and
+one row under it (ADR-0048, section 14; WEB-U-808).
+
 ## What the gateway already gives (no new route)
 
 - `GET /api/v1/conversations/{id}/messages/queued` (`listQueuedMessages`): each message's `id`, `text`,
@@ -41,8 +44,9 @@ them with a blank line, `actions/held.rs` `join`). Then:
   `taken: false`: that environment may still end, and the message then goes to the next one. The answer's `seq` is the
   task's newest event when the list was read. A journaled message carries no key, so the page tells by the order: a
   person's turn after `seq` is the message, taken since. Both fields are absent from an older gateway.
-- `DELETE …/messages/queued/{message_id}` (`cancelQueuedMessage`): removes a held message; `409 message_sent` once it
-  went out. Only the message's state changes; its files stay in the workspace's uploads.
+- `DELETE …/messages/queued/{message_id}` (`cancelQueuedMessage`): removes a message that waits, held behind a run or
+  for its sandbox; `409 message_sent` once it was handed to the agent (GW-I-595). Only the message's state changes; its
+  files stay in the workspace's uploads.
 - Send now (`api.sendNow`, the `send_now` action, GW-I-406): stops the run; every waiting message goes out as the next
   turn.
 

@@ -96,12 +96,17 @@ class FakeStack:
 
     def __init__(self, directory):
         self.env, self.directory, self.stored, self.messages = {}, directory, [], []
+        self.asked = []
 
     def sign_in(self):
         pass
 
     def request(self, path, body=None):
+        if path == "/api/v1/admin/sandbox-backend":
+            self.asked.append("built")
+            return {"environments": [{"name": "workstation", "rootfs": "ready"}]}
         if path == "/api/v1/conversations":
+            self.asked.append(body["template"])
             return {"id": "c-1"}
         self.messages.append(body["text"])
         content = "" if len(self.messages) == 1 else json.dumps(PHASE_ANSWER)
@@ -144,6 +149,7 @@ class Measure(unittest.TestCase):
                     patch.object(vm.stack.compose, "required_image", lambda env, name: "tqa-runtime:test"), \
                     patch.object(vm.subprocess, "run", host_run):
                 runtime, directory, rounds = vm.measure(demo, options, SIZES)
+            self.assertEqual(demo.asked, ["built", "minimal"], "the builds end first, and the environment is named")
             self.assertEqual(runtime, RUNTIME)
             self.assertEqual(directory, Path(root) / "perf-io-host")
             self.assertEqual(demo.messages, ["Set up the bench"] + ["Round {} {}".format(index, phase)
@@ -203,9 +209,11 @@ class HostSide(unittest.TestCase):
 
 class Verdict(unittest.TestCase):
     def rounds(self, guest_share):
+        """A round's two sides; `guest_share` is one share for every measure, or one for each by its name."""
         host = {"seq_write_mbps": 1000.0, "seq_read_mbps": 2000.0, "rand_write_ops": 5000.0,
                 "rand_read_ops": 20000.0, "python": "3.13.5"}
-        guest = {name: value * guest_share if name != "python" else value for name, value in host.items()}
+        shares = guest_share if isinstance(guest_share, dict) else dict.fromkeys(vm.MEASURES, guest_share)
+        guest = {name: value * shares[name] if name != "python" else value for name, value in host.items()}
         return [{"host": host, "guest": guest}]
 
     def test_every_ratio_must_reach_seventy_percent(self):
@@ -214,46 +222,109 @@ class Verdict(unittest.TestCase):
         self.assertEqual(vm.verdict(summary), "pass")
         self.assertEqual(vm.verdict(vm.summarize(self.rounds(0.69))), "fail")
 
-    def play(self, shares, *arguments):
-        """main() with each installation's rounds given: the sizes and targets it asked for, and how it ended."""
-        asked, given = [], iter(shares)
+    def play(self, shares, *arguments, unwritten=(), saved=None):
+        """main() with each installation's rounds given (an exception is what the installation ends with): the records
+        it wrote, how it ended, and what it said. `unwritten` names the records the disk refuses;
+        `saved` gets each installation whose logs were kept, with their folder."""
+        records, given = [], iter(shares)
 
-        def write(_identity, _environment, config, _samples, _summary, target, result):
-            asked.append((config["run"], config["size_mib"], config["random_ops"], target["every_ratio_at_least"], result))
-            return "result.json"
+        def write(identity, environment, config, _samples, summary, target, result):
+            if identity in unwritten:
+                raise OSError("No space left on device")
+            records.append({"id": identity, "environment": environment, "config": config, "summary": summary,
+                            "target": target, "verdict": result})
+            return Path("/results/{}-{}.json".format(identity.lower(), len(records)))
 
         def measure(_demo, _options, _sizes):
-            return RUNTIME, Path("/"), self.rounds(next(given))
+            share = next(given)
+            if isinstance(share, Exception):
+                raise share
+            return RUNTIME, Path("/"), self.rounds(share)
 
-        demo = type("Demo", (), {"env": {"TQA_VMM_IMAGE": "tqa-vmm:test"}})()
+        demo = type("Demo", (), {"env": {"TQA_VMM_IMAGE": "tqa-vmm:test"}, "configuration": ["compose"]})()
+
+        def save_logs(env, folder, configuration):
+            (saved if saved is not None else []).append((env, folder, configuration))
         with patch.object(vm.stack, "run", lambda _case, _script, check: check(demo)), \
                 patch.object(vm, "measure", measure), patch.object(vm.perf_common, "write", write), \
-                patch.object(vm.perf_common, "environment", lambda env, images: {}), \
+                patch.object(vm.stack.compose, "save_logs", save_logs), \
+                patch.object(vm.perf_common, "log_directory", lambda identity: "/logs/" + identity), \
+                patch.object(vm.perf_common, "environment", lambda env, images: {"images": images}), \
                 redirect_stdout(io.StringIO()) as said:
             try:
                 vm.main(list(arguments))
                 ended = "pass"
             except SystemExit as error:
                 ended = str(error)
-        return asked, ended, said.getvalue()
+        return records, ended, said.getvalue()
+
+    def outline(self, records):
+        return [(record["id"], record["config"]["run"], record["verdict"]) for record in records]
 
     def test_the_middle_one_of_three_runs_is_judged_and_the_large_file_only_recorded(self):
-        asked, ended, said = self.play([0.61, 0.74, 0.72, 0.40])
-        self.assertEqual(asked, [("run 1 of 3", 64, 4096, 0.7, "fail"), ("run 2 of 3", 64, 4096, 0.7, "pass"),
-                                 ("run 3 of 3", 64, 4096, 0.7, "pass"),
-                                 ("large file, recorded only", 256, 32768, None, "recorded")])
+        records, ended, said = self.play([0.61, 0.74, 0.72, 0.40])
+        self.assertEqual(self.outline(records), [
+            ("PERF-012", "run 1 of 3", "fail"), ("PERF-012", "run 2 of 3", "pass"), ("PERF-012", "run 3 of 3", "pass"),
+            ("PERF-012", "judged", "pass"), ("PERF-012-large", "large file, recorded only", "recorded")])
+        self.assertEqual([(record["config"]["size_mib"], record["config"]["random_ops"]) for record in records],
+                         [(64, 4096)] * 4 + [(256, 32768)])
+        self.assertEqual([record["target"]["every_ratio_at_least"] for record in records], [0.7] * 4 + [None])
         self.assertEqual(ended, "pass", "one low run of three, and a slow large file, don't fail it")
         self.assertIn("pass {'seq_write_ratio': 0.72", said)
         self.assertIn("large file, recorded only", said)
 
+    def test_the_judged_verdict_has_a_record_that_names_its_runs(self):
+        """29 Dec 2026, a reading: each run low on another ratio gave three records of a fail and a pass on stdout only."""
+        low = [dict(dict.fromkeys(vm.MEASURES, 0.9), **{name: 0.6})
+               for name in ("seq_write_mbps", "rand_write_ops", "seq_read_mbps")]
+        records, ended, said = self.play(low + [0.40])
+        self.assertEqual([record["verdict"] for record in records[:3]], ["fail"] * 3, "each run's own stays as it was")
+        judged = records[3]
+        self.assertEqual((judged["config"]["run"], judged["verdict"], ended), ("judged", "pass", "pass"))
+        self.assertEqual(judged["summary"], dict.fromkeys(
+            ("seq_write_ratio", "seq_read_ratio", "rand_write_ratio", "rand_read_ratio"), 0.9))
+        self.assertEqual(judged["config"]["runs"], ["perf-012-1.json", "perf-012-2.json", "perf-012-3.json"])
+        self.assertEqual(judged["environment"], records[2]["environment"])
+        self.assertIn("/results/perf-012-4.json", said)
+
     def test_two_low_runs_of_three_fail_once_the_large_file_is_recorded(self):
-        asked, ended, _ = self.play([0.61, 0.95, 0.69, 0.40])
-        self.assertEqual(len(asked), 4, "the large file is recorded on a red verdict too")
+        records, ended, _ = self.play([0.61, 0.95, 0.69, 0.40])
+        self.assertEqual([record["verdict"] for record in records], ["fail", "pass", "fail", "fail", "recorded"],
+                         "the large file is recorded on a red verdict too")
         self.assertIn("ratio below 0.7: {'seq_write_ratio': 0.69", ended)
 
+    def test_a_large_file_that_fails_is_said_and_recorded_and_never_turns_the_verdict(self):
+        """29 Dec 2026, a reading: its failure ended a green measure red, and replaced a red one's message."""
+        for shares, verdict, ending in (([0.9] * 3, "pass", "pass"), ([0.6] * 3, "fail", "ratio below 0.7")):
+            for unwritten in ((), ("PERF-012-large",)):
+                with self.subTest(verdict=verdict, unwritten=unwritten):
+                    failure = AssertionError("run 9 did not complete within 120 s")
+                    records, ended, said = self.play(shares + [failure], unwritten=unwritten)
+                    self.assertIn(ending, ended)
+                    self.assertEqual(self.outline(records)[3], ("PERF-012", "judged", verdict))
+                    self.assertEqual(self.outline(records)[4:], [] if unwritten else [
+                        ("PERF-012-large", "large file, recorded only", "failed")])
+                    self.assertIn("large file failed: run 9 did not complete within 120 s", said)
+
+    def test_a_red_verdict_names_how_to_keep_the_logs_and_the_option_keeps_them(self):
+        """A red verdict is known once the installations are gone, and with them the gateway's and the VM hosts' logs."""
+        saved = []
+        _, ended, _ = self.play([0.6] * 3 + [0.4], saved=saved)
+        self.assertIn("--keep-logs", ended)
+        self.assertEqual(saved, [], "nothing is kept unless it is asked for")
+        _, ended, _ = self.play([0.6] * 3 + [0.4], "--keep-logs", saved=saved)
+        self.assertIn("ratio below 0.7", ended)
+        self.assertNotIn("--keep-logs", ended, "they were kept: nothing to ask for")
+        self.assertEqual(saved, [({"TQA_VMM_IMAGE": "tqa-vmm:test"}, "/logs/" + identity, ["compose"])
+                                 for identity in ["PERF-012"] * 3 + ["PERF-012-large"]])
+
+    def test_a_judged_run_that_fails_still_ends_the_measure(self):
+        with self.assertRaisesRegex(AssertionError, "never came up"):
+            self.play([0.9, AssertionError("never came up")])
+
     def test_one_run_without_the_large_file_can_be_asked_for(self):
-        asked, ended, _ = self.play([0.69], "--runs", "1", "--no-large-file")
-        self.assertEqual([run[0] for run in asked], ["run 1 of 1"])
+        records, ended, _ = self.play([0.69], "--runs", "1", "--no-large-file")
+        self.assertEqual([record["config"]["run"] for record in records], ["run 1 of 1", "judged"])
         self.assertIn("ratio below 0.7", ended)
 
     def test_both_sides_must_run_the_same_interpreter(self):

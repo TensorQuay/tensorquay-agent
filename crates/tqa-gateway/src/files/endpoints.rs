@@ -132,6 +132,9 @@ pub(crate) struct ListQuery {
     path: String,
     after: Option<String>,
     limit: Option<usize>,
+    /// As [`ReadQuery::if_awake`] (GW-I-660).
+    #[serde(default)]
+    if_awake: bool,
 }
 
 #[derive(Serialize)]
@@ -153,7 +156,8 @@ pub(crate) struct FilePage {
 /// followed; `.tqa/` is left out.
 ///
 /// # Errors
-/// `400 path_invalid`, `404`, `403`, `409 files_unavailable`, host I/O failures.
+/// `400 path_invalid`, `404`, `403`, `409 files_unavailable`, host I/O failures; with `if_awake`, `409
+/// sandbox_not_ready` rather than starting a sandbox.
 pub(crate) async fn list(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
@@ -165,7 +169,8 @@ pub(crate) async fn list(
         return Err(GatewayError::BadRequest("limit must be 1 through 500"));
     }
     let target = WorkspacePath::parse(&query.path)?;
-    let (items, next_after) = match tree(&state, &user, &id, (true, false)).await? {
+    let may_wake = !query.if_awake;
+    let (items, next_after) = match tree(&state, &user, &id, (may_wake, false)).await? {
         Tree::Directory(root) => directory_page(root, target.clone(), query.after, limit).await?,
         Tree::Runtime(link) => {
             let (items, next) =
@@ -242,10 +247,15 @@ async fn directory_page(
     Ok((page, next_after))
 }
 
+/// A read a page may make by itself, to show a file rather than because somebody asked for it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct FileQuery {
+pub(crate) struct ReadQuery {
     pub(super) path: String,
+    /// Read the file only if that starts no sandbox: `409 sandbox_not_ready` when a microVM workspace has none live
+    /// (GW-I-598). On Docker the workspace is always there.
+    #[serde(default)]
+    pub(super) if_awake: bool,
 }
 
 #[derive(Serialize)]
@@ -282,17 +292,19 @@ fn preview(bytes: &[u8]) -> Option<String> {
 /// `GET /conversations/{id}/files/content`: a regular file's metadata and, for text, up to the preview limit.
 ///
 /// # Errors
-/// As [`list`], plus `path_invalid` for anything but a regular file.
+/// As [`list`], plus `path_invalid` for anything but a regular file; with `if_awake`, `409 sandbox_not_ready` rather
+/// than a sandbox started.
 pub(crate) async fn content(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
     UrlPath(id): UrlPath<ConversationId>,
-    Query(query): Query<FileQuery>,
+    Query(query): Query<ReadQuery>,
     headers: HeaderMap,
 ) -> Result<Response, GatewayError> {
     let target = WorkspacePath::parse(&query.path)?;
     let limit = state.config.files.preview_bytes;
-    let (size, modified, inode, bytes) = match tree(&state, &user, &id, (true, false)).await? {
+    let may_wake = !query.if_awake;
+    let (size, modified, inode, bytes) = match tree(&state, &user, &id, (may_wake, false)).await? {
         Tree::Directory(root) => {
             blocking(move || {
                 let root = path::open_root(&root)?;
@@ -345,7 +357,7 @@ pub(crate) async fn download(
     AppState(state): AppState<Arc<State>>,
     Authz(user): Authz,
     UrlPath(id): UrlPath<ConversationId>,
-    Query(query): Query<FileQuery>,
+    Query(query): Query<ReadQuery>,
 ) -> Result<Response, GatewayError> {
     let target = WorkspacePath::parse(&query.path)?;
     let name = target
@@ -353,7 +365,8 @@ pub(crate) async fn download(
         .map(|(_, name)| upload::sanitise(name))
         .ok_or(GatewayError::PathInvalid)?;
     let limit = state.config.files.download_bytes;
-    let (size, body) = match tree(&state, &user, &id, (true, false)).await? {
+    let may_wake = !query.if_awake;
+    let (size, body) = match tree(&state, &user, &id, (may_wake, false)).await? {
         Tree::Directory(root) => directory_download(root, target, limit).await?,
         Tree::Runtime(link) => {
             let (size, stream) =

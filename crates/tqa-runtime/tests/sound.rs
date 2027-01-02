@@ -39,6 +39,7 @@ async fn content(hearing: Option<bool>) -> Result<Value, Box<dyn std::error::Err
             lead_brief: None,
             team_wake: None,
             channel_wake: None,
+            left_out: None,
             origin: None,
             text: "what is said in this voice message?".into(),
             attachments: vec!["uploads/voice.ogg".into()],

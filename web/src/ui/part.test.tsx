@@ -292,11 +292,18 @@ describe("WEB-U-744 a part whose code is gone offers the page's reload", () => {
  * Every part, and what the person sees where its code can't load:
  * "notice": it closes, a notice offers Try again, and the page stays; "in its place": the failure and Try again stand
  * where the part would; "panel" and "transcript": they stand in the files panel or in the transcript;
- * "page": they are all of the page; "nothing": the part draws nothing itself, and is asked for again (AskAgain).
+ * "page": they are all of the page; "nothing": the part draws nothing itself, and is asked for again (AskAgain);
+ * "the usual words": what every such place says without it.
  */
 const PARTS: Record<
   string,
-  "notice" | "in its place" | "nothing" | "page" | "panel" | "transcript"
+  | "notice"
+  | "in its place"
+  | "nothing"
+  | "page"
+  | "panel"
+  | "transcript"
+  | "the usual words"
 > = {
   "app/providers.tsx NotFoundPage": "in its place",
   "auth/AccountMenu.tsx AccountActions": "in its place",
@@ -313,19 +320,25 @@ const PARTS: Record<
   "files/FilesPanel.tsx FilePreview": "panel",
   "files/FilesPanel.tsx ScreenPanel": "panel",
   "files/LazyFilesPanel.tsx Panel": "in its place",
+  "left-out/going-back.tsx GoBackDialog": "notice",
   "shell/Shell.tsx NavigationDrawer": "notice",
   "transcript/ActivityLine.tsx LazyToolCard": "in its place",
   "transcript/DeferredMarkdown.tsx Markdown": "transcript",
   "transcript/LiveConversation.tsx ScreenLayer": "nothing",
   "transcript/TranscriptTurns.tsx BriefCard": "in its place",
+  "transcript/TranscriptTurns.tsx BringBack": "in its place",
+  "transcript/TranscriptTurns.tsx RefusedNext": "the usual words",
+  "transcript/TranscriptTurns.tsx TryAgain": "in its place",
   "transcript/TranscriptView.tsx LazyTurns": "transcript",
   "transcript/team-slot.tsx TeamLayer": "in its place",
 };
 /**
- * Five stay away without a word, on purpose (the reason is beside each): the line about a sound file, the watchers'
- * bar, a message's files, the line of a model that took over, and what an administrator checks of a refused model.
+ * Six stay away without a word, on purpose (the reason is beside each): the files an answer names, the line about a
+ * sound file, the watchers' bar, a message's files, the line of a model that took over, and what an administrator checks
+ * of a refused model.
  */
 const QUIET = [
+  "transcript/AssistantMarkdown.tsx ShownFiles",
   "transcript/Composer.tsx SoundLine",
   "transcript/LiveConversation.tsx WatchersBar",
   // The refusal's own words stand there, without the way to the model (WEB-U-877).
@@ -367,7 +380,7 @@ describe("WEB-U-618 every part that loads later", () => {
     expect(open).toEqual(
       shows === "notice"
         ? ["OpenedBoundary"]
-        : shows === "in its place" || shows === "nothing"
+        : ["in its place", "nothing", "the usual words"].includes(shows)
           ? ["PanelBoundary"]
           : [],
     );

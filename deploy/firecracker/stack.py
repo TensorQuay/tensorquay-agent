@@ -118,8 +118,10 @@ def cached_rootfs(cache, runtime, vmm_image):
     return directory if current else None
 
 
-def artefacts(storage, env, runtime, vmm_image, *, kernel_only=False):
-    """The kernel and the runtime's rootfs where the gateway's defaults look: storage.root/kernel and /images."""
+def artefacts(storage, env, runtime, vmm_image, *, kernel_only=False, workstation=None):
+    """The kernel and the runtime's rootfs where the gateway's defaults look: storage.root/kernel and /images. The rootfs
+    of the image `workstation` too when the cache has it: without it each stack's gateway builds one (3 GB), and the new
+    tasks wait for that (GW-I-745)."""
     kernel = Path(env["TQA_FC_KERNEL_DIR"])
     (storage / "kernel").mkdir()
     for name in ("vmlinux", "manifest.json"):
@@ -129,11 +131,12 @@ def artefacts(storage, env, runtime, vmm_image, *, kernel_only=False):
     if kernel_only:
         return
     cached = cached_rootfs(env.get("TQA_FC_ROOTFS_DIR"), runtime, vmm_image)
-    if cached is not None:
-        compose.command(["cp", "-a", "--sparse=always", str(cached), str(images / cached.name)], env, timeout=600)
-    else:
+    if cached is None:
         compose.command(["python3", str(ROOT / "images" / "rootfs" / "build_rootfs.py"), "--image", runtime,
                          "--vmm-image", vmm_image, "--out", str(images)], env, timeout=1800)
+    more = cached_rootfs(env.get("TQA_FC_ROOTFS_DIR"), workstation, vmm_image) if workstation else None
+    for ready in {directory for directory in (cached, more) if directory is not None}:
+        compose.command(["cp", "-a", "--sparse=always", str(ready), str(images / ready.name)], env, timeout=600)
 
 
 class Stack:
@@ -170,7 +173,9 @@ class Stack:
             text = text.replace("[tasks]\n", "[tasks]\n" + task_settings, 1)
         compose.write(config, text + appended)
         # Beside Docker the gateway builds the root filesystems itself; only the kernel is put in place.
-        artefacts(self.directory / "storage", self.env, runtime, vmm_image, kernel_only=self.beside)
+        workstation = self.env.get("TQA_WORKSTATION_IMAGE")
+        artefacts(self.directory / "storage", self.env, runtime, vmm_image, kernel_only=self.beside,
+                  workstation=image_id(workstation, self.env) if workstation else None)
         compose.write(self.directory / "scenario.json", json.dumps(scenario_for(scenario, self.gateway_address)))
         compose.write(self.directory.parent / "scenario.yml", json.dumps({"services": {"fake-model": {
             "command": ["--scenario", "/scenarios/firecracker.json"],
@@ -632,7 +637,8 @@ START_FAILURE = {"model": "fixture", "responses": [
 
 
 def failure_notice(stack, conversation, seconds=240):
-    """The error frame a fresh stream opens with once the task's last message has failed (bounded, reconnecting)."""
+    """The error frame a fresh stream opens with once the task's last message has failed (bounded, reconnecting). A task
+    may first wait minutes for its environment's build (GW-I-745), with nothing on its stream but keep-alives."""
     import time
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -643,7 +649,10 @@ def failure_notice(stack, conversation, seconds=240):
             opened = time.monotonic()
             # The opening frames come at once; a notice isn't there yet if the start is still under way.
             while time.monotonic() - opened < 3:
-                line = response.readline(1048577)
+                try:
+                    line = response.readline(1048577)
+                except TimeoutError:
+                    break
                 if not line:
                     break
                 if line.startswith(b"data:"):
@@ -728,6 +737,20 @@ def backend_view(stack, seconds=1200):
         if all(item["rootfs"] != "building" for item in view["environments"]) or time.monotonic() > deadline:
             return view
         time.sleep(5)
+
+
+def environments_built(stack, seconds=1200):
+    """Waits until every environment has its file system: the gateway builds what is missing at its start, new tasks of
+    such an environment wait meanwhile (GW-I-745), and a build keeps the disk busy. A measurement begins after it."""
+    import time
+    deadline = time.monotonic() + seconds
+    while True:
+        states = {item["name"]: item["rootfs"] for item in
+                  stack.request("/api/v1/admin/sandbox-backend")["environments"]}
+        if states and all(state == "ready" for state in states.values()):
+            return states
+        assert "failed" not in states.values() and time.monotonic() < deadline, states
+        time.sleep(2)
 
 
 def recreate_gateway(stack):

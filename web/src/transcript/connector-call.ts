@@ -3,19 +3,6 @@ import "./turns-catalogue";
 import type { MessageKey } from "../i18n/translate";
 
 /**
- * A connector tool's name, `mcp.<connector>.<tool>` (ADR-0031): split at the first two dots only, since the tool
- * part is the remote server's own name and may hold dots. Null for any other tool.
- */
-export function connectorName(
-  name: string,
-): { connector: string; tool: string } | null {
-  const match = /^mcp\.([^.]+)\.(.+)$/.exec(name);
-  return match?.[1] && match[2]
-    ? { connector: match[1], tool: match[2] }
-    : null;
-}
-
-/**
  * The failure codes the runtime's MCP client puts before ": " on a failed connector call, each as the activity line's
  * sentence (ADR-0031). A code not listed, or a result without the prefix (the tool's own error),
  * reads as the tool's answer instead. mcp_invalid_params (-32602) is left out on purpose: servers also send it for bad

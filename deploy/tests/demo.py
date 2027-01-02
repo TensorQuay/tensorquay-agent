@@ -16,12 +16,14 @@ import uuid
 import compose
 import demo_agents
 import demo_attachments
+import demo_both_engines
 import demo_decision_engines
 import demo_desktop
 import demo_files
 import demo_key_use
 import demo_pdf
 import demo_people
+import demo_going_back
 import demo_hands
 import demo_watching
 import demo_previews
@@ -179,7 +181,18 @@ def verify_settings(env):
 # The browsers the stack suites run in (web/playwright.stack.config.ts); WebKit stands in for Safari.
 BROWSERS = ("chromium", "firefox", "webkit")
 # The suites that can run their tasks in microVMs: they need only a shell, which is all that installation offers.
-MICROVM_SUITES = ("previews", "files", "everyday", "agents", "tasks", "attachments", "watching")
+MICROVM_SUITES = ("previews", "files", "asleep", "everyday", "agents", "tasks", "attachments", "watching", "going-back")
+# Its cases skip themselves on Docker, where a workspace is read without its sandbox: a run there would prove nothing.
+MICROVM_ONLY = ("asleep",)
+
+
+def verify_asleep(env):
+    """WEB-E2E-286 and 287: every situation was watched to its end, and the idle time is the installation's own again."""
+    result = json.loads(Path(env["TQA_STACK_RESULT"]).read_text())
+    if result != {"watched": 8, "idle": "put back"}:
+        raise AssertionError("Unexpected asleep result: {}".format(result))
+    print("Asleep: eight situations of an open page watched, the idle time put back", flush=True)
+
 
 def verify_task_page(env, restarter):
     """The suite's own result; then the restarter stops (T13's spec asserts its restart itself, through the markers)."""
@@ -198,9 +211,11 @@ def browser(env):
                                  # Thirty-three agent-team cases, each with several task starts, one with a team's whole time
                                  # (17 min on microVMs for 27 of them); or seven Desktop cases, each starting a Desktop
                                  # sandbox, one with a restart; or everyday life's twelve cases, one with five stops and
-                                 # their waits.
+                                 # their waits; or eight watches of 65 s each over a sleeping microVM; or two quiet minutes
+                                 # of a provider that is away, and the build of a microVM's file systems.
                                  timeout=3000 if env.get("TQA_STACK_SUITE") == "agents" else
-                                 1800 if env.get("TQA_STACK_SUITE") in ("desktop", "everyday", "people", "tasks", "attachments", "watching", "hands", "protocols") else
+                                 1800 if env.get("TQA_STACK_SUITE") in ("desktop", "everyday", "people", "tasks", "attachments", "watching", "hands", "protocols",
+                                                                        "asleep", "going-back", "both-engines") else
                                  600 if env.get("TQA_STACK_SUITE") in ("ux", "environment", "queue", "egress", "accounts", "files",
                                                                         "workspaces", "channel-members", "models-people", "settings",
                                                                         "task-page", "reply-cut", "key-use", "previews",
@@ -261,23 +276,29 @@ def main():
     parser.add_argument("--suite", choices=("basic", "agents", "ux", "environment", "queue", "egress", "accounts", "files",
                                                  "workspaces", "channel-members", "models-people", "settings", "task-page",
                                                  "reply-cut", "key-use", "previews", "titles", "desktop", "catch-up", "pdf",
-                                                 "password-reset", "everyday", "people", "status", "tasks", "attachments", "watching", "hands", "protocols"),
+                                                 "password-reset", "everyday", "people", "status", "tasks", "attachments", "watching", "hands", "protocols", "asleep", "going-back", "both-engines"),
                         default="basic",
                         help="Select the full-stack contract")
     parser.add_argument("--backend", choices=("docker", "firecracker"), default="docker",
-                        help="firecracker (previews, files, everyday, agents, tasks, attachments and watching) needs a KVM host, TQA_VMM_IMAGE and TQA_FC_KERNEL_DIR")
+                        help="firecracker ({}) needs a KVM host, TQA_VMM_IMAGE and TQA_FC_KERNEL_DIR".format(", ".join(MICROVM_SUITES)))
     args = parser.parse_args()
     if args.backend == "firecracker" and args.suite not in MICROVM_SUITES:
         raise SystemExit("--backend firecracker is for these suites: " + ", ".join(MICROVM_SUITES))
+    if args.backend != "firecracker" and args.suite in MICROVM_ONLY:
+        raise SystemExit("--suite {} is for microVMs: add --backend firecracker".format(args.suite))
     if os.environ.get("TQA_STACK_BROWSER", "chromium") not in BROWSERS:
         raise SystemExit("TQA_STACK_BROWSER must be one of " + ", ".join(BROWSERS))
     if os.environ.get("TQA_DOCKER_TESTS") != "1":
         raise SystemExit("Docker tests require TQA_DOCKER_TESTS=1")
+    # Stopped by whoever started it, it takes its stack down first (five containers stayed behind on 29 Dec 2026).
+    compose.teardown_on_signals()
     env = os.environ.copy()
     env.pop("COMPOSE_PROJECT_NAME", None)
     host = "127.0.0.1" if args.suite == "basic" else demo_ux.lan_host(env)
-    configuration = COMPOSE + (["-f", "deploy/compose/{}.yml".format(args.suite)] if args.suite in ("agents", "environment", "queue", "egress", "files", "workspaces", "task-page", "previews",
-                                                                                                                "titles", "desktop", "catch-up", "pdf", "everyday", "people", "tasks", "attachments", "watching", "hands", "protocols")
+    # The sleep cases use the files suite's scripted model.
+    overlay = {"asleep": "files"}.get(args.suite, args.suite)
+    configuration = COMPOSE + (["-f", "deploy/compose/{}.yml".format(overlay)] if overlay in ("agents", "environment", "queue", "egress", "files", "workspaces", "task-page", "previews",
+                                                                                                                "titles", "desktop", "catch-up", "pdf", "everyday", "people", "tasks", "attachments", "watching", "hands", "protocols", "going-back", "both-engines")
                              else [])
     if args.backend == "firecracker":
         # First, so that tearing down after any failure can still interpolate the overlay.
@@ -337,6 +358,10 @@ def main():
                 demo_status.configure(directory, env, images["minimal"])
             elif args.suite == "watching":
                 demo_watching.configure(directory, env)
+            elif args.suite == "going-back":
+                demo_going_back.configure(directory, env)
+            elif args.suite == "both-engines":
+                demo_both_engines.configure(directory, env, images["minimal"])
         env.update(TQA_STACK_URL="http://{}:{}".format(host, port),
                    TQA_STACK_PASSWORD="synthetic-demo-" + secrets.token_hex(16),
                    TQA_STACK_RESULT=str(root / "browser.json"))
@@ -348,7 +373,7 @@ def main():
             demo_queue.verify_overlay(env, configuration)
         elif args.suite == "egress":
             demo_egress.verify_overlay(env, configuration)
-        elif args.suite == "files":
+        elif args.suite in ("files", "asleep"):
             demo_files.verify_overlay(env, configuration)
         elif args.suite == "workspaces":
             demo_workspaces.verify_overlay(env, configuration)
@@ -374,6 +399,10 @@ def main():
             demo_protocols.verify_overlay(env, configuration)
         elif args.suite == "watching":
             demo_watching.verify_overlay(env, configuration)
+        elif args.suite == "going-back":
+            demo_going_back.verify_overlay(env, configuration)
+        elif args.suite == "both-engines":
+            demo_both_engines.verify_overlay(env, configuration)
         elif args.suite == "hands":
             demo_hands.verify_overlay(env, configuration)
         start = configuration + ["up", "-d", "--no-build", "--wait", "--wait-timeout",
@@ -410,6 +439,8 @@ def main():
             demo_attachments.start(configuration, env)  # WEB-E2E-326's restart
         elif args.suite == "status":
             demo_status.start(configuration, env)
+        elif args.suite == "going-back":
+            demo_going_back.start(configuration, env)  # WEB-E2E-389's provider that goes away, on the spec's markers
         elif args.suite == "watching":
             demo_watching.start(env)  # WEB-E2E-339's lost environment, on the spec's markers
         elif args.suite == "hands":
@@ -425,6 +456,8 @@ def main():
             demo_people.record(configuration, env)
         if args.suite == "protocols" and not args.keep and not env.get("TQA_STACK_GREP"):
             demo_protocols.record(configuration, env)
+        if args.suite == "going-back" and not args.keep and not env.get("TQA_STACK_GREP"):
+            demo_going_back.record(configuration, env)
     except KeyboardInterrupt as error:
         print("Stopping the owned demo stack", flush=True)
         if not args.keep:
@@ -455,7 +488,7 @@ def main():
                           "queue": demo_queue.verify_result,
                           "egress": demo_egress.verify_result, "accounts": verify_accounts,
                           "password-reset": verify_password_reset,
-                          "files": demo_files.verify_result,
+                          "files": demo_files.verify_result, "asleep": verify_asleep,
                           "workspaces": demo_workspaces.verify_result, "channel-members": verify_channel_members,
                           "models-people": verify_models_people, "reply-cut": verify_reply_cut,
                           "key-use": demo_key_use.verify_result,
@@ -471,7 +504,9 @@ def main():
                           "people": demo_people.verify_result, "status": demo_status.verify_result,
                           "tasks": demo_tasks.verify_result, "attachments": demo_attachments.verify_result,
                           "protocols": demo_protocols.verify_result,
-                          "watching": demo_watching.verify_result, "hands": demo_hands.verify_result,
+                          "watching": demo_watching.verify_result, "going-back": demo_going_back.verify_result,
+                          "both-engines": demo_both_engines.verify_result,
+                          "hands": demo_hands.verify_result,
                           "basic": lambda env: (verify_workspace(env), demo_run_ids.verify(env))}
                 failure = verify(args.suite, checks[args.suite], env)
             if failure is not None:

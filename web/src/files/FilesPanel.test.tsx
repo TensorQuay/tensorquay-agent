@@ -490,6 +490,59 @@ describe("WEB-U-494 the split view", () => {
     expect(localStorage.getItem("tqa.files-split.user-1")).toBe("0.5");
   });
 
+  it("WEB-U-767 opens an answer's picture wide at once, and takes the focus", async () => {
+    contents["README.md"] = text("README.md", "# Title\n");
+    const target = { path: "README.md", request: 1, wide: true };
+    show({ docks: true, target }, "member");
+    const panel = screen.getByRole("complementary", { name: "Files" });
+    expect(panel).toHaveAttribute("data-split", "split");
+    // Taken now: once the file has loaded, its preview inside is a region of the same name.
+    const body = screen.getByRole("region", { name: "README.md" });
+    expect(body).toHaveFocus();
+    await settleLazy();
+    expect(body).toHaveFocus();
+    // Escape steps back once, to the panel, and stays there.
+    fireEvent.keyDown(body, { key: "Escape" });
+    expect(panel).not.toHaveAttribute("data-split");
+  });
+
+  it("WEB-U-767 opens a saved screen wide from the Screen tab too", async () => {
+    contents["README.md"] = text("README.md", "# Title\n");
+    const view = show(
+      { docks: true, desktop: true, tab: "screen", onTab: vi.fn() },
+      "member",
+    );
+    const target = { path: "README.md", request: 1, wide: true };
+    view.rerender(
+      <FilesPanel
+        conversationId={conversationId}
+        running={false}
+        version="idle"
+        runs={[]}
+        context={{ kind: "none" }}
+        onClose={vi.fn()}
+        docks
+        desktop
+        tab="files"
+        onTab={vi.fn()}
+        target={target}
+      />,
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Files" }),
+    ).toHaveAttribute("data-split", "split");
+    await settleLazy();
+  });
+
+  it("WEB-U-767 opens an answer's other files in the panel, as Open does", () => {
+    contents["README.md"] = text("README.md", "# Title\n");
+    const target = { path: "README.md", request: 1, wide: false };
+    show({ docks: true, target }, "member");
+    const panel = screen.getByRole("complementary", { name: "Files" });
+    expect(panel).not.toHaveAttribute("data-split");
+    expect(panel).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("offers no split below the breakpoint, and a back arrow in place of the close button", async () => {
     contents["README.md"] = text("README.md", "# Title\n");
     const { onClose } = show({ docks: false }, "member");
@@ -536,8 +589,8 @@ describe("WEB-U-024 files panel tabs", () => {
   });
 });
 
-describe("WEB-U-046 the Context tab", () => {
-  it("shows what the latest run loaded, with arrow keys across all three tabs and nothing to refresh", async () => {
+describe("WEB-U-046 what the agent read", () => {
+  it("shows what the latest run loaded under its own heading, no tab chosen, and nothing to refresh", async () => {
     show({
       context: {
         kind: "report",
@@ -548,17 +601,22 @@ describe("WEB-U-046 the Context tab", () => {
           skipped: [],
         },
       },
+      tab: "context",
     });
     const tabs = screen.getByRole("tablist", { name: "Task views" });
     const tab = (name: string) => within(tabs).getByRole("tab", { name });
-    fireEvent.keyDown(tab("Files"), { key: "ArrowLeft" });
-    expect(tab("Context")).toHaveAttribute("aria-selected", "true");
-    expect(tab("Context")).toHaveFocus();
-    const panel = screen.getByRole("tabpanel", { name: "Context" });
+    // It comes from the task's menu, so the strip keeps room for the names of its own views (WEB-E2E-384).
+    expect(within(tabs).queryByRole("tab", { selected: true })).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "What the agent read" }),
+    ).toBeVisible();
+    const panel = screen.getByRole("region", { name: "What the agent read" });
     expect(await within(panel).findByText("AGENTS.md")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Refresh files" })).toBeNull();
-    fireEvent.keyDown(tab("Context"), { key: "ArrowRight" });
-    expect(tab("Files")).toHaveFocus();
+    // The way back: any of the views.
+    fireEvent.click(tab("Files"));
+    expect(tab("Files")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText("What the agent read")).toBeNull();
     fireEvent.keyDown(tab("Files"), { key: "ArrowRight" });
     expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Refresh files" })).toBeVisible();
@@ -568,7 +626,18 @@ describe("WEB-U-046 the Context tab", () => {
     [{ kind: "none" } as const],
     [{ kind: "loading" } as const],
     [{ kind: "nothing", startedAt: "2026-01-01T00:00:00Z" } as const],
-  ])("leaves the tab out for %o", (context) => {
+    [
+      {
+        kind: "report" as const,
+        startedAt: "2026-01-01T00:00:00Z",
+        report: {
+          instructions: contextLoaded.instructions,
+          skills: contextLoaded.skills,
+          skipped: [],
+        },
+      },
+    ],
+  ])("is never a tab: %o", (context) => {
     show({ context });
     const tabs = screen.getByRole("tablist", { name: "Task views" });
     expect(
@@ -578,7 +647,7 @@ describe("WEB-U-046 the Context tab", () => {
     ).toEqual(["Files", "Changes"]);
   });
 
-  it("shows the Files tab when the Context tab it was on goes away", () => {
+  it("shows the Files tab when there is nothing the agent read", () => {
     show({ context: { kind: "none" }, tab: "context", onTab: vi.fn() });
     expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute(
       "aria-selected",
@@ -602,7 +671,9 @@ describe("WEB-U-046 the Context tab", () => {
         tab: "context",
         onTab: vi.fn(),
       });
-      const panel = screen.getByRole("tabpanel", { name: "Context" });
+      const panel = screen.getByRole("region", {
+        name: "What the agent read",
+      });
       expect(await within(panel).findByText("AGENTS.md")).toBeVisible();
       const said = within(panel).queryByText(/Skills aren’t available/);
       if (microVm) expect(said).toBeVisible();
@@ -631,7 +702,9 @@ describe("WEB-U-046 the Context tab", () => {
       },
       role,
     );
-    const panel = screen.getByRole("tabpanel", { name: "Context" });
+    const panel = screen.getByRole("region", {
+      name: "What the agent read",
+    });
     expect(panel).toHaveTextContent("pdf-report");
     if (reason) expect(panel).toHaveTextContent("No SKILL.md in the folder.");
     else expect(panel).not.toHaveTextContent(/SKILL\.md/);

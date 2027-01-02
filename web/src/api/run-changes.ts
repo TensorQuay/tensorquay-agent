@@ -8,17 +8,22 @@ import type { ApiClient } from "./client";
  */
 const validators = () => import("../protocol/generated/validators.run-changes");
 
-/** The files one run added, modified or deleted. */
+/** The files one run added, modified or deleted. `ifAwake`: only while that starts no sandbox (GW-I-660). */
 export async function runChanges(
   client: ApiClient,
   id: string,
   run_id: string,
   signal?: AbortSignal,
+  ifAwake = false,
 ) {
   await validators();
   return client.request(
     "runChanges",
     (value) => parseApi(value, "RunChanges"),
-    { parameters: { id, run_id }, signal },
+    {
+      parameters: { id, run_id },
+      query: new URLSearchParams(ifAwake ? { if_awake: "true" } : {}),
+      signal,
+    },
   );
 }

@@ -135,6 +135,7 @@ fn harness() -> Result<Harness, Box<dyn Error>> {
 
 fn says(text: &str, attachments: &[&str]) -> UserTurn {
     UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -455,6 +456,7 @@ async fn core_u_102_a_failure_that_isnt_the_files_stays_the_servers_own() -> Tes
         result: Err(LlmError::RateLimited {
             retry_after: None,
             message: None,
+            code: None,
         }),
     };
     let good = || vec![GOOD];

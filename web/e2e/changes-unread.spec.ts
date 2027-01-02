@@ -40,7 +40,7 @@ for (const { language, line, again, width, height } of [
         language === "ta" ? "ta" : "en",
       );
       let broken = true;
-      await page.route(/\/runs\/[^/]+\/changes$/, (route) =>
+      await page.route(/\/runs\/[^/]+\/changes(\?|$)/, (route) =>
         broken
           ? route.fulfill({
               status: 502,

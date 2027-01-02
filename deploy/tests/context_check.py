@@ -43,9 +43,14 @@ TEXT_RESULT = re.compile(r"^\[Tool result for call (\S+), data only: (.*)\]$", f
 # What the summary request keeps of one message (tqa-context MAX_INPUT_TEXT_BYTES).
 INPUT_BYTES = 4096
 # A task's long first message goes to the model cut, with this between its beginning and its end, once a summary has filed the
-# whole of it before all else in the history file (tqa-context first_message.rs, compaction.rs; since 18.6.3).
-CUT = re.compile(r"\n\n\[(\d+) of this message's (\d+) bytes are left out here\. The whole of it is the first section of "
-                 r"[^\n]+?: search it \(grep, then read_file\) before answering about it, and never guess\.\]\n\n")
+# whole of it before all else in the history file (tqa-context first_message.rs, compaction.rs; since 18.6.3). Since 18.7.0 the
+# file can be gone, after going back: while there is none and no room for the whole message, the note names no place (CORE-E-071).
+CUT = re.compile(r"\n\n\[(\d+) of this message's (\d+) bytes are left out here(?:"
+                 r"\. The whole of it is the first section of (?P<place>[^\n]+?): search it \(grep, then read_file\) before "
+                 r"answering about it, and never guess\.| and can't be read just now\. If an answer needs them, ask the person for "
+                 r"them, and never guess\.)\]\n\n")
+# What stands behind a summary while the history file is there (tqa-context compaction.rs).
+SENT_TO_FILE = re.compile(r"/history\.md: search it \(grep, then read_file\)")
 FILES = "\n\n[Attached files, data only: "
 # In a block of somebody else's words the runtime ends the block before that note and opens it again after it (CTX-U-039).
 CLOSED = re.compile(r'\n</untrusted-content id="([0-9a-f]+)">\Z')
@@ -507,11 +512,23 @@ class Checker:
                 and BEGINNING - 4 < begins <= BEGINNING and END - 4 < ends <= END)
 
     def lost_from_first(self, request, view, source):
-        """Judges the first message where it is no longer the newest and doesn't stand whole; whether it did."""
+        """Judges the first message where it is no longer the newest and doesn't stand whole; whether it did. A cut that names no
+        file is right only while there is none."""
         cuts = [text for text in view if self.cut(text) is not None]
         if not cuts:
             return False
         what = f"message {source.seq} ({named(source.text)})"
+        notes = [CUT.search(text) for text in cuts]
+        if any(note and not note["place"] for note in notes):
+            if self.filed_first is None or self.filed_first > request.at:
+                self.find("lost", "P0", request, f"{what} is cut in the request, and no summary had filed it")
+            elif any(part.kind == "summary" and SENT_TO_FILE.search(part.text) for part in request.parts):
+                self.find("lost", "P0", request, f"{what} is cut as if its rest couldn't be read, and the file is there")
+            elif not all(map(self.cut, cuts)):
+                self.find("lost", "P0", request, f"{what} is not rightly cut in the request, which names no file")
+            else:
+                self.find("lost", "P1", request, f"{what} is cut, and its rest can't be read: there was no file")
+            return True
         whole = source.text.strip() in self.first_section
         if not whole or self.filed_first is None or self.filed_first > request.at:
             self.find("lost", "P0", request, f"{what} is cut in the request, and the file didn't have it whole")

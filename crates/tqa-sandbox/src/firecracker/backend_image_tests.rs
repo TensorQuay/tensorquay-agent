@@ -1,6 +1,6 @@
 //! SBX-F-029: one helper container makes a new task's missing images. SBX-F-041: the VM configuration follows what
 //! the VM host image offers.
-use std::{error::Error, fs, sync::Arc};
+use std::{error::Error, fs, sync::Arc, time::Duration};
 
 use bollard::models::ContainerCreateBody;
 use tokio_util::sync::CancellationToken;
@@ -129,5 +129,21 @@ async fn sbx_f_041_the_vm_configuration_follows_what_the_vm_host_image_offers()
             "{label:?}: {vm}"
         );
     }
+    Ok(())
+}
+
+// TEST: SBX-U-033
+#[tokio::test(start_paused = true)]
+async fn sbx_u_033_a_builds_small_steps_outlive_a_slow_moment_of_the_engine()
+-> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    let engine = Arc::new(FakeEngine::default());
+    let (mut backend, _) = backend(root.path(), Arc::clone(&engine)).await?;
+    backend.config.operation_timeout = Duration::from_secs(10);
+    // The disk still takes what the build wrote: seen on 30 December 2026, over the 10 s of an ordinary call.
+    *engine.create_latency.lock().map_err(|_| "lock")? = Some(Duration::from_secs(44));
+    backend
+        .owned_by_gateway(root.path(), &["rootfs.ext4"])
+        .await?;
     Ok(())
 }

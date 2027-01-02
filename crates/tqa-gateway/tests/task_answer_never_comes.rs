@@ -108,6 +108,8 @@ fn failed(run_id: RunId) -> Event {
         reason: "http 500".into(),
         provider_message: None,
         too_long: None,
+        failure: None,
+        provider_code: None,
     }
 }
 
@@ -119,6 +121,8 @@ fn out_of_time(run_id: RunId) -> Event {
         reason: "budget.wall_clock".into(),
         provider_message: None,
         too_long: None,
+        failure: None,
+        provider_code: None,
     }
 }
 
@@ -182,7 +186,13 @@ async fn gw_i_682_told_when_the_other_tasks_run_is_stopped(pool: PgPool) -> Test
         sends(f, (&two.shop, &two.warehouse.id), (QUESTION, "q-1")).await?;
         let run_id = takes(f, &two, &mut runtime).await?;
         runtime
-            .send(&event(3, Event::RunCancelled { run_id }))
+            .send(&event(
+                3,
+                Event::RunCancelled {
+                    run_id,
+                    cause: None,
+                },
+            ))
             .await?;
         told_once(&mut two, "its run was stopped").await
     }))

@@ -1,0 +1,29 @@
+{
+  "model": "fixture",
+  "responses": [
+    {
+      "events": [
+        {
+          "type": "text",
+          "text": "I am here."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    },
+    {
+      "events": [
+        {
+          "type": "text",
+          "text": "Still here."
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 20,
+        "completion_tokens": 10
+      }
+    }
+  ]
+}

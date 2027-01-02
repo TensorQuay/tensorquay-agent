@@ -400,6 +400,8 @@ function useCompactChoices(
         : null;
     const watched = { subtree: true, childList: true, characterData: true };
     names?.observe(choices, watched);
+    // Screen comes once the page knows that the environment has a desktop, which can be after the names (WEB-U-901).
+    names?.observe(rest, { childList: true });
     const title = bar.querySelector(".conversation-title");
     if (title) names?.observe(title, watched);
     // The state's words: measured again, the names' room kept.

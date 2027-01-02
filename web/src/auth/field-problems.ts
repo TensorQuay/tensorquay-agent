@@ -1,3 +1,5 @@
+import "./catalogue";
+
 /**
  * The sign-in, setup and join forms' own checks before anything is sent (WEB-U-355): the browser's bubble is off
  * (`noValidate`), so each problem is said under its field in the reader's language (UI-GUIDELINES §5, input errors).

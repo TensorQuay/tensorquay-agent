@@ -3,10 +3,140 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
-## Unreleased
+## 18.7.0 (2 January 2027)
+
+This version changes the database (migrations 0120 to 0124) and the protocol (revision 19). Back up first: the way back to 18.6
+needs that backup. The [upgrade notes](deploy/README.md) say what else to know. Everything that 18.6.7 brought, below, is in this version too.
+
+### Added
+
+- **Go back to an earlier point of a task (ADR-0048; GW-I-578 to GW-I-585, WEB-U-736 to WEB-U-741, WEB-U-755, WEB-E2E-386 to
+  WEB-E2E-390).** When a provider refuses a message, everything the agent has read so far goes with each further one, so the
+  next is often refused too, and a long task was lost. Now **Go back to before this message** leaves that message out and puts
+  its words and files back in the box, and **Continue from here** under an answer leaves out what came after it. A question
+  first says what goes and what stays: your files, and whatever the agent did elsewhere, stay as they are. What was left out
+  folds to one line, and **Bring back** puts it in its old place.
+- **The agent's answer shows its pictures and files (WEB-U-760 to WEB-U-767, WEB-E2E-249 to WEB-E2E-251).** When an answer names a
+  picture in the task's workspace, you see the picture there; a report or a table shows as a card with its kind and size.
+  Choose one to open it in the Files panel. This works in old answers too. If a file was changed after an answer, the
+  answer says so and doesn't show the newer picture beside its old words. Pictures from the internet are still never
+  loaded.
+- **The agent shows you its screen (TOOL-U-177 to TOOL-U-180, TOOL-U-193, RT-I-106, PROMPT-U-036, WEB-U-241).** In a Desktop
+  task, ask how something looks now, for example a form before it is sent: the agent saves its screen as a picture in the
+  workspace and shows it in its answer. Password fields of the window in front are covered; where one can't be covered for sure,
+  nothing is saved and the agent says why. The picture is a file like any other, so everyone who shares the workspace can open
+  it, and it stays until someone deletes it. It is left out of a Git repository, unless that repository takes pictures in, which
+  the agent then says. A run saves at most 50.
+- **Try again after the model wasn't reached (WEB-U-900, WEB-E2E-389).** When the model server is away, or refuses the key, the
+  agent stops and the page says why; nothing keeps asking by itself. **Try again** under the last message asks once, and the
+  agent then also sees what came in meanwhile, such as a watcher's reports.
+- **A message can be taken back until the agent has it (GW-I-595, WEB-U-895, WEB-E2E-295).** **Cancel** was there only while a
+  task waited for a free place, not while its environment started. Its words go back into the box.
+
+### Changed
+
+- **A long task starts faster and takes less memory (GW-I-645, GW-I-658, GW-I-659, RT-I-119 to RT-I-125, CTX-U-035 to
+  CTX-U-042).** At each start the agent loaded a task's whole history, and in a very long one that took long and could end it
+  for lack of memory. Now it loads the task from its last summary on. The history file, in which the agent looks things up,
+  still holds everything that wasn't left out. A message to a task of a million events took 2 to 4 seconds to be accepted, and
+  now needs only a few of them.
+- **A watcher's reports wait after a run whose content the provider refused (GW-I-596, GW-I-736, GW-I-737, WEB-U-808,
+  WEB-U-814).** Each report started a run that was refused again. They now stand in one row above the message box, with **Send
+  them now**, and go with your next message.
+- **The page shows which watchers run now, also during a run (GW-I-634, WEB-U-809).** For an agent of a team or a channel whose
+  runs fail, it also says when the agent tries again by itself (GW-I-635, WEB-U-811).
+- **What the agent read is in the task's menu (WEB-U-902, WEB-E2E-384).** In a Desktop task that had loaded instructions, a
+  fourth tab, **Context**, cut off the name of **Screen**, in some languages completely. Every tab beside the talk now shows its
+  whole name, and `AGENTS.md` and the skills are under **What the agent read** in the **⋯** menu.
+- **A task with many large pictures needs much less memory on a phone (WEB-U-890, WEB-E2E-385).** The page held every picture of
+  the talk whole; now it holds small copies, made beside the page, and loads the whole one when you open it.
 
 ### Fixed
 
+- **A task opened while its environment starts no longer says "Done" beside your waiting message (WEB-U-954).** On a slow
+  computer, a page opened at that moment could say so for some seconds, until the task's history was there. Now it says
+  "Starting…", as the page that sent the message does. Nothing was ever lost. Found on 1 January 2027.
+- **`deploy/upgrade.sh` upgrades an installation as the installer leaves it, also from a new folder (INST-U-061, INST-U-062,
+  INST-I-010).** It refused two installations with "This script upgrades an installation with one Compose file": one made with
+  18.6.0 or later whose web container was still the first one, which names a file that only the installer's first start uses;
+  and one upgraded before from another folder than it was installed from, whose database container names the earlier folder.
+  Nothing was changed by the refusal. Run from the new release's checkout, as the guide says, the script now goes on.
+- **After an upgrade, tasks in microVMs wait until their environment is ready (GW-I-745 to GW-I-750, GW-U-353, WEB-U-912).** The
+  gateway builds each environment's file system anew, which takes a minute or a few. Until then every message to a sleeping
+  task was refused, and a new task was made in Docker and stayed there. Now the message waits, the page says that the
+  environment is being prepared, and it goes by itself. On an installation with microVMs only, the environments stayed
+  refused until an administrator pressed **Check the image now** for each; now they stay offered, and are checked again by
+  themselves. After that press the list also shows the new verdict without loading the page again. **Status** and
+  **Overview** say meanwhile that new tasks wait, not that they can't start (WEB-U-915). A busy disk no longer fails such
+  a build: its last steps have more time, and after a timeout it is tried once more by itself (SBX-U-033, GW-U-355). Nobody waits
+  for an image that its check refused (GW-I-755), nor after a restart for one that is there and only slow to read (GW-U-356).
+- **Looking at an old task no longer starts its sandbox (GW-I-598, GW-I-660, WEB-U-765, WEB-U-826, WEB-U-827).** On microVM
+  installations the page asked by itself for a sent picture, for the last run's changes and for the open file list. Each time
+  you opened an old task or came back to its tab, that started its sandbox again, and it could take another task's place.
+  Now only your press does: an old task's last answer offers **Press to see which files changed**, and a Files panel you had
+  left open offers **Show the files**. What the page already shows stays there when the task goes to sleep.
+- **A site refused to the agent stays told, with its reason (GW-I-721 to GW-I-725, WEB-U-880, WEB-U-881, WEB-E2E-378).** Only
+  someone who had the task open at that moment read that a site was blocked; opened later, the task showed just the command's own
+  error, often "403". Now the task keeps it, under the turn it happened in. It also says why: the site wasn't on the list,
+  internet access is turned off, it is an internal server. Before, it always blamed the list. A key sent over plain http is told
+  too. Tasks from before the upgrade have no such lines.
+- **An environment that doesn't start says why, and who can help (GW-I-636, WEB-U-822).** Only a page that was open just then
+  was told the reason, and a restart of the server lost it. Now it stands with the message that waits, wherever and whenever you
+  open the task.
+- **On a phone, every button of a task can be hit with a finger (WEB-E2E-381).** Menu, Files, the model's choice, Add and Send
+  answered only within 36 pixels; now it is 44, and the message box stays as low as it was. The header keeps its two rows when a
+  Desktop task opens over a slow line (WEB-U-901).
+- **A team's budget also counts an answer that ends while a helper is being started (GW-I-854, GW-I-855, GW-U-394).** When that
+  answer took the team over 80 % or 100 % of its budget, the count and the helper's start could wait for each other. The
+  database then ended the count, the answer's tokens were missing from the team's budget and from your usage, and the team ran on
+  until a later answer. Now the two no longer meet, and a count the database ends for such a reason is made again.
+- **A watcher's report counts once towards the hour's limit (GW-U-352).** One that arrived just as its environment connected
+  again was delivered once but counted twice, so the limit came one report early.
+- **An open page preview on a microVM says that it stopped once its environment rests (GW-I-675, WEB-U-889);** Reload wakes it.
+  Before, the page's own questions kept the environment from its rest.
+- **What you were reading stays in place when a task's page changes for the first time (WEB-U-823).** The turns were drawn anew,
+  which lost the focus and a press that had just begun.
+- **A long task that called many sites with keys stays quick while the agent answers (WEB-U-911).** The page looked for the place
+  of each stored use again at every word of an answer, through all the steps of the task.
+- **A second tab no longer says Done for a moment while your message waits (WEB-U-878).** It could, where the task has a long
+  history and its environment was just started again; it now says Starting… until the run begins.
+
+## 18.6.7 (1 January 2027)
+
+A fix release for everyone on 18.6.6 who works with agent teams or with watchers. A team's helper says what it really
+waits for, to its person and to the lead agent, and the tokens of a team can be Unlimited, the one new choice here.
+And a watcher that ended because an administrator stopped its environment, or because you changed the task's
+environment, is no longer gone in silence: the agent is told and starts it again. No database migration and no
+protocol change (revision 18, as in 18.6.6). The [upgrade notes](deploy/README.md) say what a task gets with its next
+environment.
+
+Known limits, beside those of 18.6.5 below:
+
+- It is the agent that starts a watcher again, not the server. If the model can't be reached at that moment, the watcher stays off
+  until the task goes on.
+- When an environment ends suddenly, what its watcher printed in the last moments can be lost: up to ten seconds, and longer while
+  the agent is at work on an answer.
+- After 60 reports in an hour the next ones are dropped until the hour has passed, and a crash in that time is told to nobody.
+- A saved key works only while the agent answers, so a watcher can't use one. The agent is told so when it starts a watcher.
+
+### Added
+
+- **Tokens per team can be Unlimited (GW-I-852, WEB-U-951, WEB-U-952).** A lead task and its helpers stop once they have used this
+  budget, and a long piece of work could use it up before its helpers had begun. Under **Settings** › **Limits**, **Tokens per
+  team** now takes any number from 10,000 up, or **Unlimited**; the default stays 2,000,000. A change applies to the next team a
+  lead starts. The team's time, being idle and a person stopping it still end it. A version that doesn't know Unlimited,
+  such as 18.6.6, lowers it to 100,000,000 tokens when it starts.
+
+### Fixed
+
+- **A helper that waits says what it waits for, and a free Desktop no longer reads as a free slot (GW-U-340, GW-I-670 to GW-I-673,
+  GW-I-758, GW-I-759, TOOL-U-190, WEB-U-840, WEB-U-841, WEB-U-924;
+  [#344](https://github.com/TensorQuay/tensorquay-agent/issues/344),
+  [#346](https://github.com/TensorQuay/tensorquay-agent/pull/346) by @francis-pro-ai).** A team's helpers showed "Waiting for a
+  slot" whatever they waited for, so its person raised the limit for slots and nothing changed. Now the helper's page, **All
+  helpers** and the lead agent say it: a free Desktop, its turn on the lead's files, or one of your own tasks. A helper that has
+  its place says that it starts. You also see whose files each helper uses. If a helper is stopped at the helpers' share of the
+  team's budget before it starts, the lead is told what it was waiting for.
 - **A fetched page can't hide terminal commands in a link's address (TOOL-U-194, RUSTSEC-2026-0736).** The library that turns a web
   page into text (html2text, now 0.17.5) passed control characters in a link's address on. They went to the agent's model and the
   task's page, neither of which is a terminal. They are now percent-coded; ordinary addresses are listed as before.
@@ -14,7 +144,19 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
   on the Desktop could cut the agent off that way from what windows say about their buttons and text, until the environment
   started anew, or make the agent's process use far too much memory. Such a message is now ignored, and the agent goes on reading.
   Only tasks with a Desktop are concerned, and only programs in the task's own environment could do it. Published on
-  29 December 2026; `zbus` is 6.10.0 now.
+  29 December 2026.
+- **The library behind that reading is up to date (RUSTSEC-2026-0752).** `zbus` is 6.12.0 now.
+- **A watcher that an administrator's Stop or a changed environment ended is started again by the agent
+  (GW-I-830 to GW-I-835).** Before, such an end stopped the task's watchers and nobody was told. The same goes for the rare case that an environment ends as
+  its workspace is over its quota. Now the task wakes once, hears which
+  watchers ended and why, and its agent starts them again in a new environment. An end by a person's hand is told even when the
+  hour's wakes are used up, and an end that uses up the last of them says both. The question before an administrator's Stop says how
+  many watchers run.
+- **A watcher written in Python wakes its task at once (TOOL-U-198).** Its plain `print` was held back until 8 KiB were full, so the
+  watcher ran and the task heard nothing. For other programs that hold their output back, the agent is told what to do when it
+  starts a watcher, and that a saved key doesn't work in one.
+- **A watcher's report of several lines arrives whole (RT-I-156).** The task could be woken with the first line alone and get the
+  rest ten seconds later. A wake now waits 0.3 seconds for the lines that belong to it.
 
 ## 18.6.6 (30 December 2026)
 

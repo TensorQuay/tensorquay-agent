@@ -10,10 +10,11 @@ use std::{
 };
 
 use crate::SupervisedGroups;
+use async_trait::async_trait;
 use rustix::process::{Pid, Signal};
 use tokio::sync::Mutex;
 use tqa_tools::builtin::computer::{
-    a11y::{A11y, Unreachable, atspi_tree::AtspiTree},
+    a11y::{A11y, Late, Reach, atspi_tree::AtspiTree},
     cdp::{Browser, profile_dir},
     desktop::{Desktop, OwnBrowser, PAGE_WINDOW_SUFFIX},
     driver::{DriverError, ScreenDriver},
@@ -125,7 +126,7 @@ async fn opened(
         Ok(tree) => Arc::new(tree),
         Err(error) => {
             tracing::warn!(reason = %error, "desktop: the accessibility bus isn't answering");
-            Arc::new(Unreachable)
+            Arc::new(Late::new(Box::new(Bus)))
         }
     };
     let started = browser.as_ref().map(|browser| browser.pid);
@@ -142,6 +143,16 @@ async fn opened(
         *held = Some(driver.clone());
     }
     (driver, handle)
+}
+
+/// The session's accessibility bus, for a session that began without one.
+struct Bus;
+
+#[async_trait]
+impl Reach for Bus {
+    async fn reach(&self) -> Result<Arc<dyn A11y>, DriverError> {
+        Ok(Arc::new(AtspiTree::connect().await?))
+    }
 }
 
 /// Starts the session's browser, `binary` on `profile`, once no other process holds the profile: one the runtime didn't

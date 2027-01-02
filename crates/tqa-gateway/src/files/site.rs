@@ -149,6 +149,9 @@ impl Passes {
 pub(crate) struct SiteRequest {
     /// A folder relative to the workspace root, or an empty string for the root.
     folder: String,
+    /// Only if that starts no sandbox (GW-I-660): the page takes a new pass by itself while a preview stays open.
+    #[serde(default)]
+    if_awake: bool,
 }
 
 /// What the install's network setting lets a site page reach: the any-host rule, and the exact hosts and `*.domain`
@@ -182,7 +185,7 @@ fn root_path(conversation: &ConversationId, pass: &str) -> String {
 ///
 /// # Errors
 /// The files routes' access errors; `400 path_invalid`; `404 not_found` when the folder doesn't exist;
-/// `409 site_passes_limit`.
+/// `409 site_passes_limit`; with `if_awake`, `409 sandbox_not_ready` rather than starting a sandbox.
 pub(crate) async fn mint(
     AppState(state): AppState<Arc<State>>,
     Viewing { user, line }: Viewing,
@@ -190,7 +193,7 @@ pub(crate) async fn mint(
     ApiJson(body): ApiJson<SiteRequest>,
 ) -> Result<(StatusCode, Json<SitePass>), GatewayError> {
     let folder = WorkspacePath::parse(&body.folder)?;
-    exists(&state, &user, &id, &folder).await?;
+    exists(&state, &user, &id, (&folder, !body.if_awake)).await?;
     let pass = state
         .site_passes
         .mint(Instant::now(), &id, (&user, line), folder)?;
@@ -213,9 +216,9 @@ async fn exists(
     state: &Arc<State>,
     user: &User,
     id: &ConversationId,
-    folder: &WorkspacePath,
+    (folder, may_wake): (&WorkspacePath, bool),
 ) -> Result<(), GatewayError> {
-    match tree(state, user, id, (true, false)).await? {
+    match tree(state, user, id, (may_wake, false)).await? {
         Tree::Directory(root) => {
             let folder = folder.clone();
             blocking(move || {
@@ -482,7 +485,8 @@ fn common_headers(headers: &mut HeaderMap) {
     );
 }
 
-/// A file's size and body, read as the files routes read (the host directory, or the runtime on a microVM install).
+/// A file's size and body, read as the files routes read (the host directory, or the runtime on a microVM install). It
+/// starts no sandbox (GW-I-675): the previewed page's own script may ask without end, and only the pass was a person's.
 async fn read(
     state: &Arc<State>,
     user: &User,
@@ -490,7 +494,7 @@ async fn read(
     target: WorkspacePath,
     limit: u64,
 ) -> Result<(u64, Body), GatewayError> {
-    match tree(state, user, id, (true, false)).await? {
+    match tree(state, user, id, (false, false)).await? {
         Tree::Directory(root) => directory_download(root, target, limit).await,
         Tree::Runtime(link) => {
             let (size, stream) = linked::download(state.clone(), link, &target, limit).await?;

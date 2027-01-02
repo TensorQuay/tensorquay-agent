@@ -6,6 +6,7 @@ pub(crate) mod no_room;
 mod retention;
 mod store;
 pub(crate) use retention::start as start_retention;
+pub(crate) use store::{begin, run_ready};
 #[cfg(test)]
 mod tests;
 pub(crate) use endpoints::{cancel, message, send_now};

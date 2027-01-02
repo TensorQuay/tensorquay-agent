@@ -113,7 +113,7 @@ impl GivenUp {
             Self::Ended(Some(StartCause::History)) => {
                 " because the task's history is too long for it; start a new task in the same workspace"
             }
-            Self::Ended(None) => ", so it was not restarted; send a message to resume",
+            Self::Ended(_) => ", so it was not restarted; send a message to resume",
             Self::NotCreated => {
                 ", so it was not restarted; send a message to resume (if it keeps happening, the host's storage may be full)"
             }

@@ -12,10 +12,17 @@ import unittest
 import urllib.request
 
 import profile_task_evidence as evidence
+from marker import unmarked
 
 
 def event(kind, **fields):
     return {"type": "event", "event": dict(fields, type=kind)}
+
+
+def block(opened="0123456789abcdef", closed="0123456789abcdef", tool="lookup", body=evidence.ANSWER):
+    """The connector's answer as the runtime marks it, with an id that only the runtime knows."""
+    return (f'<untrusted-content source="mcp" server="tracker" tool="{tool}" id="{opened}">\n{body}\n'
+            f'</untrusted-content id="{closed}">')
 
 
 def journal(**changes):
@@ -24,7 +31,7 @@ def journal(**changes):
         "servers": [event("mcp.server", name="tracker", state="ready", tools=1)],
         "calls": [event("tool.call", name="shell"), event("tool.call", name="mcp.tracker.lookup")],
         "results": [event("tool.result", status="error", content=evidence.REFUSED_SHELL),
-                    event("tool.result", status="ok", content=evidence.MARKED_ANSWER + "\n")],
+                    event("tool.result", status="ok", content=block() + "\n")],
         "end": [event("run.completed")],
     }
     parts.update(changes)
@@ -56,14 +63,14 @@ class VerifyTests(unittest.TestCase):
 
     def test_a_disallowed_tool_that_ran_fails(self):
         results = [event("tool.result", status="ok", content="README.md"),
-                   event("tool.result", status="ok", content=evidence.MARKED_ANSWER)]
+                   event("tool.result", status="ok", content=block())]
         with self.assertRaises(AssertionError):
             evidence.verify(CONVERSATION, journal(results=results))
 
     def test_a_refusal_naming_more_tools_than_the_profile_allows_fails(self):
         wider = "unsupported: unknown tool; known tools: fetch_url, mcp.tracker.lookup, read_file"
         results = [event("tool.result", status="error", content=wider),
-                   event("tool.result", status="ok", content=evidence.MARKED_ANSWER)]
+                   event("tool.result", status="ok", content=block())]
         with self.assertRaises(AssertionError):
             evidence.verify(CONVERSATION, journal(results=results))
 
@@ -72,6 +79,21 @@ class VerifyTests(unittest.TestCase):
                    event("tool.result", status="ok", content=evidence.ANSWER)]
         with self.assertRaises(AssertionError):
             evidence.verify(CONVERSATION, journal(results=results))
+
+    def test_a_connector_answer_whose_marker_is_not_whole_fails(self):
+        wrong = {"another id closes it": block(closed="fedcba9876543210"), "no id of ours": block("x", "x"),
+                 "another tool": block(tool="search"), "another answer": block(body="T-2: closed"),
+                 "words behind it": block() + "\nmore"}
+        for why, content in wrong.items():
+            results = [event("tool.result", status="error", content=evidence.REFUSED_SHELL),
+                       event("tool.result", status="ok", content=content)]
+            with self.subTest(why), self.assertRaises(AssertionError):
+                evidence.verify(CONVERSATION, journal(results=results))
+
+    def test_two_blocks_are_not_one(self):
+        self.assertEqual(unmarked(block(), "tracker", "lookup"), evidence.ANSWER)
+        with self.assertRaises(AssertionError):
+            unmarked(block() + "\n" + block(), "tracker", "lookup")
 
     def test_a_run_that_did_not_complete_fails(self):
         with self.assertRaises(AssertionError):

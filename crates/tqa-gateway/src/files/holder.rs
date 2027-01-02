@@ -53,8 +53,9 @@ pub(super) async fn live(
 }
 
 /// The conversation whose runtime answers for `workspace`, the workspace of task `id`. Only with `start` may the
-/// caller's own sandbox be started; a caller inside a transaction that holds the task's row must not start it. With
-/// `start`, a person's request, the workspace's kept uploads go in first (ADR-0030's amendment of 6 Dec 2026).
+/// caller's own sandbox be started; a caller inside a transaction that holds the task's row must not start it, nor does
+/// a page that shows a file by itself (`if_awake`, GW-I-598). Every caller is a person's request, so the workspace's kept
+/// uploads go in first (ADR-0030's amendment of 6 Dec 2026), whoever started the sandbox.
 ///
 /// # Errors
 /// `409 sandbox_not_ready` when no sandbox is live and none may be started, or it did not become ready in time;
@@ -81,11 +82,9 @@ pub(super) async fn runtime(
         }
         None => started(state, id, workspace).await?,
     };
-    if start {
-        super::kept::Keeper::of(state)
-            .copy_in_for_request(workspace, &super::linked::via(state, &link))
-            .await;
-    }
+    super::kept::Keeper::of(state)
+        .copy_in_for_request(workspace, &super::linked::via(state, &link))
+        .await;
     Ok(link)
 }
 
@@ -115,6 +114,9 @@ async fn started(
     id: &ConversationId,
     workspace: uuid::Uuid,
 ) -> Result<ConversationId, GatewayError> {
+    if state.manager.task_awaits_build(id).await? {
+        return Err(GatewayError::Conflict("sandbox_not_ready"));
+    }
     let waited = tokio::time::Instant::now() + start_wait(state);
     loop {
         match state.manager.start_for_files(id).await {

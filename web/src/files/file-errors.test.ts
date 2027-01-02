@@ -2,13 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/error";
 
-import {
-  BUSY_RETRIES,
-  filesFailure,
-  filesRetry,
-  mayLoadLater,
-  waitingForSlot,
-} from "./file-errors";
+import { BUSY_RETRIES, filesRetry, waitingForSlot } from "./file-errors";
+import { filesFailure, mayLoadLater } from "./file-failure";
 
 // WEB-U-564: only a busy refusal is asked again, after the gateway's Retry-After within 1 to 10 s, a bounded number of
 // times; then it says every slot is in use, with a way to try again.
@@ -46,6 +41,18 @@ describe("WEB-U-564 the files reads' retry", () => {
     expect(
       filesFailure(new ApiError(500, "internal", "Broken."), "files.goneFile"),
     ).toEqual({ key: "files.failed", gone: false });
+  });
+});
+
+// WEB-U-912: a press on Files, Changes or a preview while the task's environment is being prepared (GW-I-749).
+describe("WEB-U-912 the files of a task whose environment isn't ready", () => {
+  it("says so, and that asking again helps", () => {
+    const { key, gone } = filesFailure(
+      new ApiError(409, "sandbox_not_ready", "No."),
+      "files.goneFile",
+    );
+    expect({ key, gone }).toEqual({ key: "files.notReady", gone: false });
+    expect(mayLoadLater(key)).toBe(true);
   });
 });
 

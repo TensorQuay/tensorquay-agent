@@ -84,6 +84,7 @@ fn upload(h: &Harness, name: &str, bytes: &[u8]) -> Result<(), std::io::Error> {
 
 fn turn(attachments: &[&str]) -> UserTurn {
     UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -386,6 +387,7 @@ fn limited() -> ProviderReply {
         result: Err(LlmError::RateLimited {
             retry_after: Some(std::time::Duration::from_mins(2)),
             message: None,
+            code: None,
         }),
     }
 }

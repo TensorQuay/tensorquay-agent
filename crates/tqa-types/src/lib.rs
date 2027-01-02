@@ -19,10 +19,12 @@ mod event;
 mod fallback_problem;
 mod gateway_error;
 mod git_push;
+mod history_head;
 mod host_key;
 mod ids;
 mod image;
 mod key_shapes;
+mod left_out;
 mod limits;
 mod mcp;
 mod network;
@@ -61,7 +63,7 @@ pub use catalog::{
     MAX_TOOL_CATALOG_BYTES, MAX_TOOL_SCHEMA_BYTES, MAX_TOOLS, ToolCatalogBudget, ToolCatalogEntry,
     ToolCatalogLimit,
 };
-pub use cause::StartCause;
+pub use cause::{EndCause, StartCause};
 pub use channel::{
     Author, AuthorKind, ChannelFile, ChannelFilter, ChannelMessage, ChannelNoticeKind, ChannelPost,
     ChannelRole, ChannelWake, ClaimLimit, DEFAULT_PROPOSAL_WINDOW_SECONDS, DecisionRule,
@@ -97,6 +99,7 @@ pub use git_push::relay::{
     GitPushOperationRequest, GitPushReceipt, GitPushRelayError, MAX_GIT_PUSH_CONTROL_BYTES,
     MAX_GIT_PUSH_PACK_BYTES, MAX_GIT_PUSH_START_MS,
 };
+pub use history_head::{HISTORY_HEAD_FORM, HistoryHead, OpenCall, Opening, PutAway, SummaryInside};
 pub use host_key::{
     HostKeyGrant, HostKeyOutcome, HostKeyScheme, MAX_HOST_CA_BYTES, MAX_RUN_HOST_KEYS,
     PLACEHOLDER_PREFIX,
@@ -104,6 +107,7 @@ pub use host_key::{
 pub use ids::{ChannelId, ConversationId, InvalidId, RunId, Seq, ToolCallId, WorkspaceId};
 pub use image::{IMAGE_HEADER_BYTES, ImageMediaType};
 pub use key_shapes::{KEY_SHAPES_JSON, is_key_shaped_name};
+pub use left_out::{InvalidLeftOut, LeftOutPart, RunFailure, validate_left_out};
 pub use limits::*;
 pub use mcp::{McpServer, McpToolFilter, McpTransport, valid_mcp_name};
 pub use network::{MAX_NETWORK_ENTRIES, MAX_NETWORK_MORE, NetworkEntry, NetworkSnapshot};
@@ -149,9 +153,11 @@ pub use time::{Clock, Sleeper};
 pub use time_zone::{MAX_TIME_ZONE_BYTES, current_time_zone, valid_time_zone};
 pub use tool_failure::ToolFailure;
 pub use tool_name::{split_mcp_tool_name, valid_builtin_tool_name, valid_tool_name};
-pub use validation::{InvalidAttachments, valid_provider_message, validate_attachments};
+pub use validation::{
+    InvalidAttachments, valid_provider_code, valid_provider_message, validate_attachments,
+};
 pub use version::{UnsupportedProtocol, check_protocol};
-pub use watcher::{TurnOrigin, WatcherEndReason, WatcherExit};
+pub use watcher::{RunningWatcher, TurnOrigin, WatcherEndReason, WatcherExit};
 pub use workspace::{WorkspaceClone, WorkspaceCloneStatus};
 pub use workspace_link::{
     EntryKind, ListItem, ManifestEntry, StatItem, UploadedFile, WorkspaceErrorCode, WorkspaceOp,

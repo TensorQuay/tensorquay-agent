@@ -6,6 +6,24 @@ import { type Failure, gatewayCode, provideTable } from "./failure-registry";
  * (failure-keys.ts), off the task page's first scripts (WEB-U-014).
  */
 
+/** A start that failed for something about the environment, for the server it runs on, or for time. */
+const ENVIRONMENT: Failure = {
+  reason: "fail.environment",
+  next: "fail.environmentNext",
+  admin: "fail.environmentAdminNext",
+};
+const SERVER: Failure = {
+  reason: "fail.server",
+  next: "fail.serverNext",
+  admin: "fail.serverAdminNext",
+  adminReason: "fail.serverAdmin",
+};
+const SLOW: Failure = {
+  reason: "fail.slowStart",
+  next: "fail.slowStartNext",
+  admin: "fail.slowStartAdminNext",
+};
+
 /**
  * Every failure code a run can stop with, in plain words. The runtime's recorded reason is a diagnostic, never shown;
  * failure-copy.test.tsx fails when the protocol gains a code without words here.
@@ -35,6 +53,18 @@ const FAILURE_COPY: Readonly<Record<string, Failure>> = {
   // brings the task back (WEB-U-870).
   start_killed: { reason: "fail.killed", next: "fail.killedNext" },
   start_history: { reason: "fail.historyFull", next: "fail.historyFullNext" },
+  // Older than this version needs; for what was left out it is `runtime_too_old` (startFailure).
+  start_too_old: ENVIRONMENT,
+  // The other causes, by who can help (WEB-U-822).
+  start_image: ENVIRONMENT,
+  start_setting: ENVIRONMENT,
+  start_environment: ENVIRONMENT,
+  start_engine: SERVER,
+  start_host: SERVER,
+  start_network: SERVER,
+  start_agent_settings: SERVER,
+  start_slow: SLOW,
+  start_no_answer: SLOW,
   action_failed: { reason: "fail.action", next: "fail.againNext" },
   workspace_quota: {
     reason: "fail.workspaceQuota",
@@ -58,6 +88,10 @@ const FAILURE_COPY: Readonly<Record<string, Failure>> = {
   host_keys_unsupported: {
     reason: "fail.hostKeysUnsupported",
     next: "fail.hostKeysUnsupportedNext",
+  },
+  left_out_unreadable: {
+    reason: "fail.leftOutUnreadable",
+    next: "fail.leftOutUnreadableNext",
   },
   busy: { reason: "fail.busy", next: "fail.againNext" },
   restarting: { reason: "fail.restarting", next: "fail.againNext" },

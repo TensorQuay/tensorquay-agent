@@ -35,5 +35,5 @@ fn prompt_u_015_the_prompt_names_the_commands_the_environment_has() {
         "{}",
         render(&[])
     );
-    assert_eq!(PROMPT_VERSION, 18, "the prompt contract changed");
+    assert_eq!(PROMPT_VERSION, 19, "the prompt contract changed");
 }

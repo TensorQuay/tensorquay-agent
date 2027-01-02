@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { Conversation, User } from "../protocol/generated/api";
 import { parseFrame } from "../protocol/validate";
+import { contextLoaded } from "../test/context";
 import { conversationId, frame, runId, transcriptFrames } from "../test/frames";
 import { openTaskChoices } from "../test/start-choices";
 import { templates } from "../test/templates";
@@ -93,6 +94,12 @@ beforeEach(() => {
   });
   // The task's stored key uses (WEB-U-193), none unless a test says: not a request for a message.
   vi.spyOn(api, "keyUses").mockResolvedValue({ items: [], next: null });
+  // The task's refused sites, read at load (WEB-U-880): not one of the actions these tests count.
+  vi.spyOn(api, "egressRefusals").mockResolvedValue({
+    items: [],
+    next: null,
+    more: false,
+  });
   // The workspace's top folder, which the empty page reads (WEB-U-152): not a request for a message.
   vi.spyOn(api, "files").mockResolvedValue({
     path: "",
@@ -163,6 +170,39 @@ describe("WEB-U-113 the task's choices sit in its header", () => {
     expect(
       within(composer).queryByRole("button", { name: /^Model:/ }),
     ).toBeNull();
+  });
+});
+
+// WEB-U-902: with a desktop's Screen the panel had four tabs, and the last one's name was cut off (reported on 29 Dec 2026).
+// What the agent read is for the few who ask: the task's menu has it, once there is something.
+describe("WEB-U-902 what the agent read, from the task's menu", () => {
+  const openMenu = () => {
+    fireEvent.click(screen.getByRole("button", { name: /^More actions for / }));
+    return screen.getByRole("menu");
+  };
+  it("opens in the panel, and is there only once a run read something", async () => {
+    const view = page();
+    expect(
+      within(openMenu()).queryByRole("menuitem", {
+        name: "What the agent read",
+      }),
+    ).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    vi.mocked(useTranscript).mockReturnValue({
+      transcript: [
+        frame(1, { type: "run.started", run_id: runId }),
+        frame(2, contextLoaded),
+      ].reduce(apply, { ...emptyTranscript(), sandbox: "ready" as const }),
+      connection: "live",
+    });
+    view.rerender(<LiveConversation conversation={conversation} />);
+    fireEvent.click(
+      within(openMenu()).getByRole("menuitem", { name: "What the agent read" }),
+    );
+    const read = await screen.findByRole("region", {
+      name: "What the agent read",
+    });
+    expect(await within(read).findByText("AGENTS.md")).toBeVisible();
   });
 });
 

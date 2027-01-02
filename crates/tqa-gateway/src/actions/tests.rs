@@ -13,6 +13,7 @@ fn gw_s_021_action_keys_and_bodies_are_exact_and_bounded() -> Result<(), Box<dyn
         text: "hello".into(),
         attachments: vec![],
         host_keys: Vec::new(),
+        left_out: None,
     };
     let mut headers = HeaderMap::new();
     assert!(Action::new(&headers, "messages".into(), frame()).is_err());
@@ -34,6 +35,7 @@ fn gw_s_021_action_keys_and_bodies_are_exact_and_bounded() -> Result<(), Box<dyn
                 text: String::new(),
                 attachments: vec![],
                 host_keys: Vec::new(),
+                left_out: None,
             }
         )
         .is_err()

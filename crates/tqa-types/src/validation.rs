@@ -61,6 +61,35 @@ pub(crate) fn provider_message_schema(
         "pattern":"^[^\\u0000-\\u001f\\u007f-\\u009f]+$"})
 }
 
+/// Whether `text` may be a provider's own error code on an event: lower-case letters and underscores, at most 48, or a
+/// number of at most six digits. A provider can put the key it was sent there, and a key hardly ever has this form.
+#[must_use]
+pub fn valid_provider_code(text: &str) -> bool {
+    let letters = |byte: u8| byte.is_ascii_lowercase() || byte == b'_';
+    ((1..=48).contains(&text.len()) && text.bytes().all(letters))
+        || ((1..=6).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// Parses a present provider code; `null` is refused (leave the field out instead).
+pub(crate) fn provider_code<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    if !valid_provider_code(&text) {
+        return Err(D::Error::custom(
+            "provider_code: expected 1 through 48 lower-case letters and underscores, or 1 through 6 digits",
+        ));
+    }
+    Ok(Some(text))
+}
+
+/// The schema of a provider code, the same form.
+pub(crate) fn provider_code_schema(
+    _: &mut schemars::generate::SchemaGenerator,
+) -> schemars::Schema {
+    schemars::json_schema!({"type":"string","pattern":"^([a-z_]{1,48}|[0-9]{1,6})$"})
+}
+
 pub(crate) fn message<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let text = String::deserialize(deserializer)?;
     if text.is_empty() || text.len() > MAX_USER_MESSAGE_BYTES {

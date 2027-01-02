@@ -118,9 +118,12 @@ async fn gw_i_004_terminal_events_use_database_time_and_preserve_metadata_time(
                 code: tqa_types::ErrorCode::SandboxFailed,
                 provider_message: None,
                 too_long: None,
+                provider_code: None,
+                failure: None,
             },
             Event::RunCancelled {
                 run_id: "run-example".parse()?,
+                cause: None,
             },
         ] {
             let conversation = fixture.conversation(user.id).await?;

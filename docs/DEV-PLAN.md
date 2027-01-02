@@ -298,7 +298,9 @@ list](evals/README.md)); the build names those pages use are explained in
 | 12 Swarms | no | dropped (product owner, 17 Nov 2026); agent teams with rounds carry a goal |
 
 ## 4b. What comes next (25 Dec 2026)
-**Done since 4 Dec 2026:** 18.6.6 (30 Dec), a small fix release: a task in a microVM is no longer switched to a Desktop, which can't
+**Done since 4 Dec 2026:** 18.7.0 (2 Jan 2027): a task can go back to an earlier point, the agent's answers show their pictures and
+files, and very long tasks start from their last summary. 18.6.7 (1 Jan 2027), a fix release: what a team's helper waits for, and watchers ended by an administrator's
+Stop or a changed environment. 18.6.6 (30 Dec), a small fix release: a task in a microVM is no longer switched to a Desktop, which can't
 start there. 18.6.5 (29 Dec), a fix release after every function was listed and tried: watchers' reports, connectors'
 calls, large copies, what a run changed, and typing Chinese, Japanese and Korean. 18.6.4 (27 Dec), a small fix release: a long task with a long first message no longer gets stuck
 after a summary, and the agent finds a file by its name alone. 18.6.3 (27 Dec), a fix release: a long task needs less

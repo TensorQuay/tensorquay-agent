@@ -40,6 +40,7 @@ pub(crate) async fn register_built_ins(state: &State) -> Result<(), GatewayError
 /// Registers the built-ins, and while the engine doesn't answer, again with a back-off until it does (the gateway's
 /// start runs it in the background; its shutdown stops it).
 pub(crate) async fn keep_registering(state: &Arc<State>) {
+    let _looking = super::rootfs_builds::look(state);
     super::builtin_retry::retrying(
         &state.cancel,
         || async {

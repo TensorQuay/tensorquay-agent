@@ -92,11 +92,13 @@ impl SandboxManager {
         }
         let mut held = None;
         if phase.is_none() {
+            // Its environment's file system is being built: the pass admits it once that is there (GW-I-745).
+            if self.start_awaits_build(transaction, id).await? {
+                return Ok((Admission::Waiting, None));
+            }
             // One read-write mount per workspace: a held lease comes before any slot.
-            let caps = super::lease::Caps::of(
-                &self.services.settings.current().limits,
-                self.config.io_timeout(),
-            );
+            let building = self.services.rootfs_builds.under_way();
+            let caps = self.waiter_caps(&building);
             if let Some(block) = super::lease::block(transaction, id, caps).await? {
                 return Ok((Admission::WaitingForWorkspace(block), None));
             }

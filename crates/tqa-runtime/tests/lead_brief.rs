@@ -66,6 +66,7 @@ async fn rt_i_039_a_members_first_turn_keeps_the_lead_as_its_source() -> TestRes
         team_wake: None,
         channel_wake: None,
         origin: None,
+        left_out: None,
     })
     .await?;
     let Event::MessageUser {
@@ -104,6 +105,7 @@ async fn rt_i_039_a_persons_message_has_no_lead_and_no_block() -> TestResult {
         team_wake: None,
         channel_wake: None,
         origin: None,
+        left_out: None,
     })
     .await?;
     assert!(matches!(
@@ -128,6 +130,7 @@ async fn rt_i_044_a_wake_is_journalled_with_its_marker_and_the_model_reads_its_s
         team_wake: Some(wake),
         channel_wake: None,
         origin: None,
+        left_out: None,
     })
     .await?;
     let Event::MessageUser {

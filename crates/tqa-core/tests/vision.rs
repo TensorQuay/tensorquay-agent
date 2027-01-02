@@ -30,6 +30,7 @@ fn upload(h: &Harness, name: &str, bytes: &[u8]) -> Result<(), std::io::Error> {
 }
 fn turn(attachments: &[&str]) -> UserTurn {
     UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
@@ -175,6 +176,7 @@ async fn core_u_039_images_of_earlier_runs_are_not_sent_again() -> TestResult {
     assert_eq!(first, RunOutcome::Completed);
     let history = sink.frames();
     let second = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

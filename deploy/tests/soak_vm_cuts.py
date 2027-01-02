@@ -75,7 +75,8 @@ def advance(soak, fault, witness_seconds):
             return False
         fault.update(steps=len(audit.step_times), restored=soak.stack.restore_link(conversation), restored_at=time.time())
         # The runtime's credential holds its address: with another one the harness itself would have ended the sandbox.
-        require(fault["restored"] == fault["cut"]["networks"], "the network gave the microVM another address")
+        require(fault["restored"] == fault["cut"]["networks"], "the network gave the microVM another address ({})".format(
+            getattr(soak.stack, "taken", None) or "its old one was free"))
         soak.log("link_restored", fault=fault)
         return False
     if not stepped(fault, audit):

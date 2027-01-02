@@ -1,11 +1,13 @@
 //! Shared pure history validation for message projection and recovery decisions.
 mod compaction;
+mod left_out;
 mod phases;
 mod state;
 use crate::{Message, ProjectionError, ReasoningStateRecord, Role};
-pub(crate) use state::{Attempt, Call, Compacted, Entry, Step};
+pub(crate) use state::{Attempt, Call, Compacted, Entry, Run, Step};
 use tqa_types::{
-    BudgetKind, Event, RunId, Seq, ServerFrame, ToolCallId, ToolStatus, validate_attachments,
+    BudgetKind, Event, HistoryHead, LeftOutPart, OpenCall, PutAway, RunId, Seq, ServerFrame,
+    ToolCallId, ToolStatus, validate_attachments,
 };
 
 /// The builtin whose successful calls set the run notes.
@@ -23,15 +25,29 @@ pub(crate) struct History {
     pub(crate) steps: Vec<Step>,
     pub(crate) active: Option<RunId>,
     pub(crate) last_seq: Seq,
+    /// The summary that counts: of those made from exactly what is in now, the one that reaches furthest.
     pub(crate) compacted: Option<Compacted>,
-    /// Every summary so far, in order: the last sequence it replaced, and the message it kept whole beside it.
-    pub(crate) summaries: Vec<(Seq, Option<usize>)>,
+    /// What the person left out, by their last choice (ADR-0048).
+    pub(crate) left_out: Vec<LeftOutPart>,
+    /// Why that choice can't be read, when this history doesn't bear it out.
+    unreadable: Option<ProjectionError>,
+    /// Every run and every summary so far, in order.
+    pub(crate) runs: Vec<Run>,
+    /// Every choice so far, with its event's sequence.
+    pub(crate) choices: Vec<(Seq, Vec<LeftOutPart>)>,
+    pub(crate) summaries: Vec<Compacted>,
     /// Attachment paths of user entries that have any, keyed by entry index.
     pub(crate) attachments: std::collections::BTreeMap<usize, Vec<String>>,
-    /// A run has ended: the first message's own, whichever came after it.
-    pub(crate) run_ended: bool,
-    /// A summary has filed the long first message whole, so it is shown cut (CORE-E-047).
+    /// A summary that counts has filed the long first message whole, so it is shown cut (CORE-E-047).
     pub(crate) first_message_filed: bool,
+    /// What a cut history's head says: that one from before the beginning did, and that the first message's run has ended.
+    filed_before: bool,
+    ended_before: bool,
+    /// The head of a history that is cut at a summary (CTX-U-035), and what stays of each part put away.
+    pub(crate) head: Option<Box<HistoryHead>>,
+    pub(crate) put_away: Vec<PutAway>,
+    /// The calls in those that still wait for their results.
+    pub(crate) open: Vec<OpenCall>,
     /// The last event whose streamed text and results aren't copied: a summary has replaced them, and nothing shows them again.
     without_text: Seq,
     previous_seq: Seq,
@@ -54,6 +70,43 @@ fn capability_names(capabilities: &[tqa_types::Capability]) -> String {
         "none".to_owned()
     } else {
         names.join(", ")
+    }
+}
+/// The line that says where the agent runs from now on.
+fn environment(template: &str, capabilities: &[tqa_types::Capability]) -> Entry {
+    let names = capability_names(capabilities);
+    let text = format!("Environment changed to {template}. Capabilities: {names}.");
+    Entry::Notice(Message::new(Role::System, text))
+}
+/// Whether the summary that counts may be another than the newest: a person chose what is left out of the task.
+pub(crate) fn has_choice(frames: &[ServerFrame]) -> bool {
+    let choice = |frame: &ServerFrame| {
+        matches!(
+            frame,
+            ServerFrame::Event {
+                event: Event::HistoryLeftOut { .. } | Event::PutAway(_),
+                ..
+            }
+        )
+    };
+    frames.iter().any(choice)
+}
+/// The first sequence a frame stands for: what is left of a part that was put away stands for all of it.
+#[must_use]
+pub fn first_sequence(frame: &ServerFrame) -> Option<Seq> {
+    match frame {
+        ServerFrame::Event {
+            event: Event::PutAway(away),
+            ..
+        } => Some(away.part.from),
+        frame => sequence(frame),
+    }
+}
+pub(crate) fn sequence(frame: &ServerFrame) -> Option<Seq> {
+    match frame {
+        ServerFrame::Event { seq, .. } | ServerFrame::PermissionRequest { seq, .. } => Some(*seq),
+        ServerFrame::Error { seq, .. } => *seq,
+        _ => None,
     }
 }
 pub(crate) fn invalid(seq: Seq, reason: &'static str) -> ProjectionError {
@@ -81,14 +134,36 @@ impl History {
     /// The history as the next request sees it: of the turns that the last summary replaced, only what the person wrote has its
     /// text. It is read several times in each step, and a long task's replaced results are most of it (RT-I-116).
     pub(crate) fn parse(frames: &[ServerFrame]) -> Result<Self, ProjectionError> {
-        let replaced = crate::summarised_through(frames).unwrap_or(Seq::ZERO);
-        Self::parse_from(frames, replaced)
+        let replaced = if has_choice(frames) {
+            // Which summary counts is known only once all is read; then a turn that is back has its text.
+            let looked = Self::look(frames, None)?;
+            looked.compacted.map(|compacted| compacted.through)
+        } else {
+            crate::summarised_through(frames)
+        };
+        Self::parse_from(frames, replaced.unwrap_or(Seq::ZERO), None)
     }
     /// The history with every text, for the file that holds what the summaries replaced.
-    pub(crate) fn parse_whole(frames: &[ServerFrame]) -> Result<Self, ProjectionError> {
-        Self::parse_from(frames, Seq::ZERO)
+    pub(crate) fn parse_whole(
+        frames: &[ServerFrame],
+        choices: Option<&[Vec<LeftOutPart>]>,
+    ) -> Result<Self, ProjectionError> {
+        Self::parse_from(frames, Seq::ZERO, choices)
     }
-    fn parse_from(frames: &[ServerFrame], without_text: Seq) -> Result<Self, ProjectionError> {
+    /// The history without its texts, for what stands where. `choices` are all of the journal, the last one in force, when
+    /// `frames` don't reach to its end.
+    pub(crate) fn look(
+        frames: &[ServerFrame],
+        choices: Option<&[Vec<LeftOutPart>]>,
+    ) -> Result<Self, ProjectionError> {
+        let last = frames.iter().rev().find_map(sequence);
+        Self::parse_from(frames, last.unwrap_or(Seq::ZERO), choices)
+    }
+    fn parse_from(
+        frames: &[ServerFrame],
+        without_text: Seq,
+        choices: Option<&[Vec<LeftOutPart>]>,
+    ) -> Result<Self, ProjectionError> {
         let mut history = Self {
             without_text,
             entries: Vec::new(),
@@ -97,10 +172,18 @@ impl History {
             active: None,
             last_seq: Seq::ZERO,
             compacted: None,
+            left_out: Vec::new(),
+            unreadable: None,
+            runs: Vec::new(),
+            choices: Vec::new(),
             summaries: Vec::new(),
             attachments: std::collections::BTreeMap::new(),
-            run_ended: false,
             first_message_filed: false,
+            filed_before: false,
+            ended_before: false,
+            head: None,
+            put_away: Vec::new(),
+            open: Vec::new(),
             pending_act: None,
             previous_seq: Seq::ZERO,
             current: None,
@@ -112,8 +195,10 @@ impl History {
                 | ServerFrame::Error { seq: Some(seq), .. } => *seq,
                 _ => continue,
             };
+            // What stands for a part has its last sequence, and follows what came before its first.
+            let first = first_sequence(frame).unwrap_or(seq);
             if seq == Seq::ZERO
-                || (history.last_seq != Seq::ZERO && history.last_seq.next() != Some(seq))
+                || (history.last_seq != Seq::ZERO && history.last_seq.next() != Some(first))
             {
                 return Err(invalid(seq, "sequences must be contiguous"));
             }
@@ -136,6 +221,7 @@ impl History {
                 )?;
             }
         }
+        history.settle(choices);
         Ok(history)
     }
     fn apply(&mut self, event: &Event, envelope: Envelope<'_>) -> Result<(), ProjectionError> {
@@ -145,18 +231,18 @@ impl History {
                 capabilities,
                 ..
             } => {
-                let names = capability_names(capabilities);
-                let text = format!("Environment changed to {template}. Capabilities: {names}.");
-                let notice = Entry::Notice(Message::new(Role::System, text));
-                self.push_entry(notice, envelope.seq);
+                self.push_entry(environment(template, capabilities), envelope.seq);
             }
             Event::MessageUser {
                 text, attachments, ..
             } => self.user(text, attachments, envelope)?,
+            Event::HistoryHead(head) => self.headed(head, envelope)?,
+            Event::PutAway(away) => self.passed(away, envelope)?,
             Event::RunStarted { run_id } => self.start_run(run_id, envelope)?,
             Event::RunCompleted { run_id }
-            | Event::RunCancelled { run_id }
-            | Event::RunFailed { run_id, .. } => self.end_run(run_id, envelope)?,
+            | Event::RunCancelled { run_id, .. }
+            | Event::RunFailed { run_id, .. } => self.end_run(run_id, event, envelope)?,
+            Event::HistoryLeftOut { parts } => self.choose(parts, envelope),
             Event::StepStarted { step, attempt } => self.begin_step(*step, *attempt, envelope)?,
             Event::ModelCompleted { step, attempt, .. } => {
                 self.finish_model(*step, *attempt, envelope)?;
@@ -209,6 +295,106 @@ impl History {
             }
             _ => {}
         }
+        Ok(())
+    }
+    /// The head of a cut history: the first message that is in, and what became of what lay before the beginning.
+    fn headed(
+        &mut self,
+        head: &HistoryHead,
+        envelope: Envelope<'_>,
+    ) -> Result<(), ProjectionError> {
+        if !self.entries.is_empty() || envelope.seq.next() != Some(head.begin) {
+            return Err(invalid(
+                envelope.seq,
+                "a head that isn't before the beginning",
+            ));
+        }
+        match &head.first_message {
+            Some(ServerFrame::Event {
+                seq,
+                event:
+                    Event::MessageUser {
+                        text, attachments, ..
+                    },
+                ..
+            }) => {
+                let first = Envelope {
+                    seq: *seq,
+                    run: None,
+                    step: None,
+                };
+                self.user(text, attachments, first)?;
+            }
+            None => {}
+            Some(_) => return Err(invalid(envelope.seq, "a head whose first message is none")),
+        }
+        // The first message's own run is long over: the beginning is another's.
+        self.ended_before = head.first_message.is_some();
+        self.filed_before = head.first_message_filed;
+        self.chosen_before(head.chosen.as_ref());
+        self.head = Some(Box::new(head.clone()));
+        Ok(())
+    }
+    /// The last choice made in what isn't here.
+    fn chosen_before(&mut self, chosen: Option<&(Seq, Vec<LeftOutPart>)>) {
+        if let Some(chosen) = chosen {
+            self.left_out.clone_from(&chosen.1);
+            self.choices.push(chosen.clone());
+        }
+    }
+    /// What stands for a part that the person left out: the environments in it stay known.
+    fn passed(&mut self, away: &PutAway, envelope: Envelope<'_>) -> Result<(), ProjectionError> {
+        if self.active.is_some() || away.part.through != envelope.seq {
+            return Err(invalid(
+                envelope.seq,
+                "a part put away where it doesn't lie",
+            ));
+        }
+        for frame in &away.environments {
+            let ServerFrame::Event {
+                seq,
+                event:
+                    Event::EnvironmentChanged {
+                        template,
+                        capabilities,
+                        ..
+                    },
+                ..
+            } = frame
+            else {
+                return Err(invalid(envelope.seq, "a part put away with another event"));
+            };
+            self.entries.push(environment(template, capabilities));
+            self.starts
+                .push((*seq, seq.previous().unwrap_or(Seq::ZERO)));
+        }
+        for inside in &away.summaries {
+            let ServerFrame::Event {
+                seq,
+                event:
+                    Event::Compaction {
+                        through_seq,
+                        summary,
+                        first_message_filed,
+                        ..
+                    },
+                ..
+            } = &inside.event
+            else {
+                return Err(invalid(envelope.seq, "a part put away with another event"));
+            };
+            self.summaries.push(Compacted {
+                seq: *seq,
+                through: *through_seq,
+                summary: summary.clone(),
+                current_user: None,
+                first_message_filed: *first_message_filed,
+                left_out: inside.left_out.clone(),
+            });
+        }
+        self.chosen_before(away.chosen.as_ref());
+        self.open.extend_from_slice(&away.open);
+        self.put_away.push(away.clone());
         Ok(())
     }
     /// A no-progress warning inside its run adds the fixed nudge as a notice.
@@ -283,27 +469,48 @@ impl History {
         if !self.dangling().is_empty() {
             return Err(invalid(envelope.seq, "ended run has unanswered calls"));
         }
+        // A run begins with the message it answers.
+        let begin = self
+            .entries
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::User(_)))
+            .map_or(envelope.seq, |index| self.starts[index].0);
+        self.runs.push(Run {
+            id: run.clone(),
+            started: envelope.seq,
+            begin,
+            end: None,
+            failure: None,
+        });
         self.active = Some(run.clone());
         self.current = None;
         Ok(())
     }
-    fn end_run(&mut self, run: &RunId, envelope: Envelope<'_>) -> Result<(), ProjectionError> {
+    fn end_run(
+        &mut self,
+        run: &RunId,
+        event: &Event,
+        envelope: Envelope<'_>,
+    ) -> Result<(), ProjectionError> {
         if self.active.as_ref() != Some(run) || envelope.run.is_some_and(|header| header != run) {
             return Err(invalid(envelope.seq, "invalid run end"));
         }
         self.active = None;
-        self.run_ended = true;
+        if let Some(last) = self.runs.last_mut() {
+            last.end = Some(envelope.seq);
+            if let Event::RunFailed { failure, .. } = event {
+                last.failure = *failure;
+            }
+        }
         for step in self.steps.iter_mut().filter(|step| &step.run_id == run) {
             step.ended = true;
         }
         Ok(())
     }
     pub(crate) fn dangling(&self) -> Vec<ToolCallId> {
-        self.steps
-            .iter()
-            .filter(|step| step.ended)
-            .flat_map(Step::dangling)
-            .collect()
+        let steps = self.steps.iter().filter(|step| step.ended);
+        let open = self.open.iter().map(|open| open.call_id.clone());
+        open.chain(steps.flat_map(Step::dangling)).collect()
     }
     fn active_step(&mut self, envelope: Envelope<'_>) -> Result<&mut Step, ProjectionError> {
         let index = self

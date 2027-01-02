@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE templates SET checked_version=NULL WHERE image=$1 AND checked_version IS NOT NULL AND CASE WHEN $2 THEN check_reason LIKE 'rootfs_%' ELSE check_state='verified' END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f975dcc7d0b27503482807d98d76032f96c3c0a72d857a7a4bc27a48910a7549"
+}

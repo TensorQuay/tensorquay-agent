@@ -174,7 +174,7 @@ impl Idle {
                 self.since = self.clock.now();
             }
             Event::RunCompleted { run_id }
-            | Event::RunCancelled { run_id }
+            | Event::RunCancelled { run_id, .. }
             | Event::RunFailed { run_id, .. } => {
                 if self.active.as_ref() == Some(run_id) {
                     self.active = None;

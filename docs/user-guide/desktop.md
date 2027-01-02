@@ -137,6 +137,26 @@ Each thing the agent does on the desktop is one line in the transcript, in plain
 When the agent looked at the screen, the line shows **What the model saw**. On such a picture, "The numbers mark the
 elements the agent could act on." Choose a picture to open it wide.
 
+## Ask to see the screen
+Ask the agent to show you how something looks now, for example a form before it is sent. It saves the screen as a picture
+in the workspace, in the `screenshots` folder, and shows it in its answer. The picture has no numbers on it. Choose it
+to open it large.
+
+- It is a file like any other: everyone who shares the workspace can open it, it goes along when the files are downloaded,
+  and it stays until someone deletes it.
+- If the workspace is a Git repository, saved pictures are left out of it. To put one in, use `git add -f` or copy it to
+  another folder. A project whose own `.gitignore` takes pictures in (`!*.png`) takes these too; the agent then says that
+  the picture may be committed.
+- Password fields of the window in front and of the browser's pages in sight are covered, and so are fields that a page
+  itself calls a password, a one-time code or a card's number. What can't be known is not covered: a password in a text,
+  a mail or a terminal, and one shown as text by an application, or by a page that doesn't say what the field is. Look
+  at the picture before you share it.
+- If such a field can't be covered for sure, for example while the page moves, has a dialog open or has a part that
+  doesn't answer, nothing is saved and the agent says why. Some windows, such as a terminal or a large table, don't say
+  what their fields are. Then the picture is saved with nothing covered in that window, and the agent is told to look at
+  it before it is shared.
+- A run saves at most 50.
+
 ## Replay
 The panel's **Replay** shows a run's desktop actions one picture at a time, after the run, or while the desktop runs
 by choosing **Replay** instead of **Live**. It starts at the latest run's last step. **Run** picks another run, named by

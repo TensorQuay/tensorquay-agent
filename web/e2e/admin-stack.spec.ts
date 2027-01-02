@@ -23,7 +23,7 @@ const env = (name: string) => {
 const UPSTREAM_ANSWER = '"proxy_authorization"';
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const blocked = () =>
-  `Blocked network access to ${env("TQA_ADMIN_UPSTREAM")}:${env("TQA_ADMIN_PORT")}: the network allow-list doesn't allow it. An administrator can change the list under Settings › Administration › Internet access.`;
+  `The agent couldn't reach ${env("TQA_ADMIN_UPSTREAM")}:${env("TQA_ADMIN_PORT")}: it wasn't on the list of allowed sites. An administrator can allow it under Settings › Administration › Internet access.`;
 
 /** Starts a new conversation on a route, asks for the fixture page and returns its id once the run is done. */
 async function fetchInNewConversation(page: Page, route: string) {

@@ -135,7 +135,7 @@ pub(super) async fn settle(
     } else {
         Vec::new()
     };
-    let is_taken = |sent: OffsetDateTime| journaled.iter().any(|at| *at >= sent);
+    let is_taken = |sent: OffsetDateTime| journaled.iter().any(|message| message.at >= sent);
     let last_stop = left
         .iter()
         .rev()

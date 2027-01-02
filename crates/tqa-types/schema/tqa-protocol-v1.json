@@ -479,6 +479,17 @@
               ],
               "description": "On an agent team member's first turn, the lead's brief (revision 12, ADR-0034); absent, and not written,\non every other message."
             },
+            "left_out": {
+              "description": "Every part of the task that its person left out (revision 19, ADR-0048), which only the gateway adds as it\ndelivers the turn; an empty list says that everything is back, and without one nothing has changed.",
+              "items": {
+                "$ref": "#/definitions/LeftOutPart"
+              },
+              "maxItems": 64,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "origin": {
               "anyOf": [
                 {
@@ -1015,6 +1026,21 @@
         }
       ]
     },
+    "EndCause": {
+      "description": "Why the gateway ended a run whose person may no longer run it (`cause` on `run.cancelled`).",
+      "oneOf": [
+        {
+          "const": "account_off",
+          "description": "Their account was switched off.",
+          "type": "string"
+        },
+        {
+          "const": "workspace_access",
+          "description": "They can no longer edit the workspace.",
+          "type": "string"
+        }
+      ]
+    },
     "EntryKind": {
       "description": "A directory entry's kind.",
       "oneOf": [
@@ -1273,6 +1299,11 @@
         {
           "const": "host_keys_unsupported",
           "description": "The task's sender has keys for web addresses the task could use, but its environment's runtime is older than\nrevision 11 and can't take them: the run goes ahead without them until the environment is rebuilt (ADR-0037).\nAn unsequenced notice, gateway to clients only (revision 11).",
+          "type": "string"
+        },
+        {
+          "const": "left_out_unreadable",
+          "description": "What a person left out of the task can't be read from its journal (ADR-0048): nothing is sent until they bring it\nback. A runtime says it only to a gateway from revision 19 on, else `internal`.",
           "type": "string"
         }
       ]
@@ -1944,6 +1975,11 @@
               ],
               "description": "For a `fallback_parse` retry, what exactly made the reply unreadable, named without any of its content\n(ADR-0007); absent on every other retry and from older runtimes."
             },
+            "provider_code": {
+              "description": "The provider's own error code, in a plain form (revision 19); absent when it named none, or another.",
+              "pattern": "^([a-z_]{1,48}|[0-9]{1,6})$",
+              "type": "string"
+            },
             "provider_message": {
               "description": "The provider's own words about the failure, sanitised and bounded; absent when there are none.",
               "maxLength": 300,
@@ -2464,6 +2500,28 @@
           "type": "object"
         },
         {
+          "description": "The person's choice of what is left out (revision 19, ADR-0048): every part, so the last such event alone counts;\nan empty list says that everything is back. The runtime writes it just before the message that carried it.",
+          "properties": {
+            "parts": {
+              "description": "The parts, in the journal's order.",
+              "items": {
+                "$ref": "#/definitions/LeftOutPart"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "type": {
+              "const": "history.left_out",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "parts"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A run completes successfully.",
           "properties": {
             "run_id": {
@@ -2488,6 +2546,17 @@
         {
           "description": "A run stops after cancellation.",
           "properties": {
+            "cause": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/EndCause"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why the gateway ended it, when its person may no longer run it (revision 19); absent for a Stop."
+            },
             "run_id": {
               "allOf": [
                 {
@@ -2517,6 +2586,22 @@
                 }
               ],
               "description": "The stable failure classification."
+            },
+            "failure": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/RunFailure"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What kind of failure it is (revision 19, ADR-0048); absent from an older runtime."
+            },
+            "provider_code": {
+              "description": "The provider's own error code, in a plain form (revision 19); absent when it named none, or another.",
+              "pattern": "^([a-z_]{1,48}|[0-9]{1,6})$",
+              "type": "string"
             },
             "provider_message": {
               "description": "The provider's own words about the failure, sanitised and bounded; absent when there are none.",
@@ -3606,6 +3691,33 @@
       ],
       "type": "object"
     },
+    "LeftOutPart": {
+      "additionalProperties": false,
+      "description": "One part of a task that the model gets nothing of: whole turns, from a message to the last event before the point where\nthe person went on. Everything in it stays in the history.",
+      "properties": {
+        "from": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Seq"
+            }
+          ],
+          "description": "The sequence of its first message."
+        },
+        "through": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Seq"
+            }
+          ],
+          "description": "The sequence of its last event."
+        }
+      },
+      "required": [
+        "from",
+        "through"
+      ],
+      "type": "object"
+    },
     "ListItem": {
       "additionalProperties": false,
       "description": "One directory entry.",
@@ -4163,6 +4275,11 @@
           "const": "own_limit",
           "description": "One of the same person's tasks to end: they have as many running as `admission.per_user` allows. Only browsers\nread it, and one that doesn't know it says that the run is queued, so it needed no revision (ADR-0026).",
           "type": "string"
+        },
+        {
+          "const": "environment_build",
+          "description": "Its environment's microVM file system, which the gateway is building (after an upgrade, or when microVMs are\nchosen). A word only browsers read, as `OwnLimit` (ADR-0026).",
+          "type": "string"
         }
       ]
     },
@@ -4315,6 +4432,26 @@
       ],
       "type": "object"
     },
+    "RunFailure": {
+      "description": "What kind of failure ended a run (`run.failed`'s `failure`, revision 19): what a person can do about it, and whether\nlines that wait for the task go by themselves.",
+      "oneOf": [
+        {
+          "const": "refused",
+          "description": "The provider refused what was sent: the same conversation is refused again.",
+          "type": "string"
+        },
+        {
+          "const": "action_needed",
+          "description": "Somebody has to act first: a key, the account, a model's name, a full disk.",
+          "type": "string"
+        },
+        {
+          "const": "passing",
+          "description": "It may pass by itself, or with another message.",
+          "type": "string"
+        }
+      ]
+    },
     "RunId": {
       "description": "A validated run identifier, encoded as a JSON string.",
       "maxLength": 64,
@@ -4360,6 +4497,34 @@
         "max_steps",
         "wall_clock_secs",
         "tool_result_bytes"
+      ],
+      "type": "object"
+    },
+    "RunningWatcher": {
+      "additionalProperties": false,
+      "description": "A watcher that runs now (`watchers.now`, revision 19).",
+      "properties": {
+        "command": {
+          "description": "What it runs, as the agent gave it: plain text, at most 4,096 bytes.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "description": "Its id in its sandbox (`w1`).",
+          "pattern": "^w[0-9]{1,9}$",
+          "type": "string"
+        },
+        "started_at": {
+          "description": "When it started, by the runtime's clock: RFC 3339.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "command",
+        "started_at"
       ],
       "type": "object"
     },
@@ -4947,7 +5112,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Why a task's environment didn't start or keeps ending, beside its code; written by the gateway only, absent when\nnothing more is known. A page that doesn't know the word says what the code says."
+              "description": "Why a task's environment didn't start or keeps ending, beside its code (revision 19); written by the gateway only,\nabsent when nothing more is known. A page that doesn't know the word says what the code says."
             },
             "code": {
               "allOf": [
@@ -5099,6 +5264,72 @@
           "required": [
             "type",
             "title"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Gateway to clients only (ADR-0048, section 4): what the person has left out of the task changed, and this is the whole\nlist as it stands now; empty when everything is back. Unsequenced and never stored; the conversation record is the\ndurable view. A runtime never sends or receives it, so it takes no revision row (ADR-0026).",
+          "properties": {
+            "left_out": {
+              "description": "The parts, in the history's order.",
+              "items": {
+                "$ref": "#/definitions/LeftOutPart"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "type": {
+              "const": "history.left_out.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "left_out"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The watchers that run in the task's sandbox now (revision 19, ADR-0042): the whole list, after each start and end and\nafter each registration. A run's events follow one another without a gap, so `watcher.started` and `watcher.ended` are\njournaled only after it; this says at once what the journal can't yet. From the runtime to the gateway, which passes it on\nto the open pages. Unsequenced and never stored.",
+          "properties": {
+            "type": {
+              "const": "watchers.now",
+              "type": "string"
+            },
+            "watchers": {
+              "description": "Oldest first; empty when none runs.",
+              "items": {
+                "$ref": "#/definitions/RunningWatcher"
+              },
+              "maxItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "watchers"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The run has begun and its runtime still loads the earlier part of the task (revision 19, ADR-0048): said once that has\ntaken three seconds, and again every three seconds, so that a page opened meanwhile hears it. From the runtime to the\ngateway, which passes it on to the open pages; the run's next event ends it. Unsequenced and never stored.",
+          "properties": {
+            "run_id": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/RunId"
+                }
+              ],
+              "description": "The run."
+            },
+            "type": {
+              "const": "run.loading",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "run_id"
           ],
           "type": "object"
         },
@@ -5583,6 +5814,56 @@
         {
           "const": "history",
           "description": "The task's history is over the runtime's limit, so no environment can go on with it; a new task in the same workspace\ncan.",
+          "type": "string"
+        },
+        {
+          "const": "engine",
+          "description": "The container engine or the microVM launcher refused.",
+          "type": "string"
+        },
+        {
+          "const": "host",
+          "description": "The host lacks something, or a setting it needs is missing.",
+          "type": "string"
+        },
+        {
+          "const": "image",
+          "description": "The environment's image is gone or was replaced.",
+          "type": "string"
+        },
+        {
+          "const": "setting",
+          "description": "A size or a value of the environment isn't valid.",
+          "type": "string"
+        },
+        {
+          "const": "slow",
+          "description": "The start took longer than it may.",
+          "type": "string"
+        },
+        {
+          "const": "environment",
+          "description": "The environment failed before the agent ran.",
+          "type": "string"
+        },
+        {
+          "const": "network",
+          "description": "The sandbox got no address on its network.",
+          "type": "string"
+        },
+        {
+          "const": "agent_settings",
+          "description": "The agent couldn't read its settings.",
+          "type": "string"
+        },
+        {
+          "const": "no_answer",
+          "description": "The gateway didn't take the agent in within its time.",
+          "type": "string"
+        },
+        {
+          "const": "too_old",
+          "description": "The environment's image is older than what is asked of it.",
           "type": "string"
         }
       ]

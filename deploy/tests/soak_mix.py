@@ -13,10 +13,15 @@ stack-wide faults reach them as they reach everything:
   starts a watcher that prints a line every WATCH_TICK_SECONDS and sends the inbox a task message with a file; the
   inbox reads the file and answers. Once the watching task has had WATCH_WAKES wakes and the answer, and the inbox the
   message (hop 1, answer hop 2), the person's Stop watchers ends the watcher; then both are deleted. Beside Docker its
-  rounds alternate: even ones on Docker, odd ones in microVMs.
+  rounds alternate: even ones on Docker, odd ones in microVMs;
+- the return lane (ADR-0048; 18.7.0): a task writes a report and a picture and shows both in its answer, where the page
+  reads them; then its person goes back to before their second message, goes on, and brings the part back. The scripted
+  model numbers its answers by how many earlier ones it was sent, so each answer says whether the part was left out.
+  Beside Docker its rounds alternate as the watcher lane's.
 After each delete the lane waits for what that conversation held to go (soak_mix_audit), then the next starts once
 its period has passed. A lane never blocks the soak's loop: it polls the API every POLL_SECONDS."""
 import dataclasses
+import re
 import subprocess
 import threading
 import time
@@ -31,6 +36,12 @@ import soak_stack
 TEAM_PHRASE = "SOAK-TEAM"
 DESK_PHRASE = "SOAK-DESK"
 WATCH_PHRASE, INBOX_PHRASE = "SOAK-WATCHER", "SOAK-INBOX"
+RETURN_PHRASE = "SOAK-RETURN"
+# What the return lane's first answer shows, and what each file holds: a picture of one point.
+REPORT, REPORT_TEXT, PICTURE = "report.md", "soak report", "point.png"
+PICTURE_BASE64 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+# Its numbered answers: three are needed, more when a fault makes a model be asked again.
+RETURN_ANSWERS = 12
 # The lane's two tasks keep their titles: a task message names its target by the title list_tasks shows (TK-U-055).
 WATCH_TITLE, INBOX_TITLE = "Soak watcher", "Soak inbox"
 WATCH_TICK_SECONDS, WATCH_WAKES = 20, 3
@@ -48,8 +59,8 @@ CONVERSATION_SECONDS = 900
 SETTLE_SECONDS = 300
 # The resources sampled at most this often during the run (each sample lists the storage root from a container).
 SAMPLE_SECONDS = 300
-# A team adds its lead and two helpers; a Desktop task one sandbox; the watcher lane two.
-TEAM_SANDBOXES, DESKTOP_SANDBOXES, WATCH_SANDBOXES = 1 + len(HELPERS), 1, 2
+# A team adds its lead and two helpers; a Desktop task one sandbox; the watcher lane two; the return lane one.
+TEAM_SANDBOXES, DESKTOP_SANDBOXES, WATCH_SANDBOXES, RETURN_SANDBOXES = 1 + len(HELPERS), 1, 2, 1
 USAGE = {"prompt_tokens": 40, "completion_tokens": 20}
 
 
@@ -59,6 +70,7 @@ class MixOptions:
     teams_every: int = None
     desktops_every: int = None
     watchers_every: int = None
+    returns_every: int = None
 
     @property
     def teams(self):
@@ -73,13 +85,18 @@ class MixOptions:
         return self.watchers_every is not None
 
     @property
+    def returns(self):
+        return self.returns_every is not None
+
+    @property
     def on(self):
-        return self.teams or self.desktops or self.watchers
+        return self.teams or self.desktops or self.watchers or self.returns
 
 
 def check_mix(options, backend, model):
     for name, value in (("--teams-every", options.teams_every), ("--desktops-every", options.desktops_every),
-                        ("--watchers-every", options.watchers_every)):
+                        ("--watchers-every", options.watchers_every),
+                        ("--returns-every", options.returns_every)):
         require(value is None or (type(value) is int and 2 <= value <= 60),
                 "{} takes whole minutes from 2 to 60".format(name))
     if options.on:
@@ -159,13 +176,24 @@ def watch_replies():
     return [reply(WATCH_PHRASE, event) for event in watch] + [reply(INBOX_PHRASE, event) for event in inbox]
 
 
-def lane_scenario(teams, desktops, watchers=False):
+def return_replies():
+    """The return lane's script: the files and the answer that shows them, then answers that say how many earlier ones
+    their request held (the scripted model chooses by that number)."""
+    write = "printf '{}' > {} && printf %s {} | base64 -d > {}".format(REPORT_TEXT, REPORT, PICTURE_BASE64, PICTURE)
+    first = [call("shell", {"command": write}),
+             {"type": "text", "text": "The report is in [{0}]({0}).\n\n![A point]({1})".format(REPORT, PICTURE)}]
+    later = [{"type": "text", "text": "Answer {}.".format(number)}
+             for number in range(len(first), len(first) + RETURN_ANSWERS)]
+    return [reply(RETURN_PHRASE, event) for event in first + later]
+
+
+def lane_scenario(teams, desktops, watchers=False, returns=False):
     """The lanes' own scripted model's scenario: prompt selection, each lane's replies by its phrase. The slots' model
     and script stay today's: the fake model takes at most MAX_RESPONSES replies, and the slots' script holds 127."""
-    if not teams and not desktops and not watchers:
+    if not (teams or desktops or watchers or returns):
         return None
     replies = ((team_replies() if teams else []) + (desktop_replies() if desktops else [])
-               + (watch_replies() if watchers else []))
+               + (watch_replies() if watchers else []) + (return_replies() if returns else []))
     require(len(replies) <= MAX_RESPONSES, "the lanes' script passes the fake model's reply cap")
     return {"model": "fixture", "select": "prompt", "responses": replies}
 
@@ -201,12 +229,12 @@ def listeners(teams):
     return 1 if teams else 0
 
 
-def max_live(slots, teams, desktops, watchers=False):
-    """Today's room for the slots, plus a team's, a Desktop's and the watcher lane's sandboxes when they run (22 at 8
-    slots, within the network pool's 64 subnets)."""
+def max_live(slots, teams, desktops, watchers=False, returns=False):
+    """Today's room for the slots, plus a team's, a Desktop's, the watcher lane's and the return lane's sandboxes when
+    they run (23 at 8 slots, within the network pool's 64 subnets)."""
     live = (soak_stack.max_live(slots) + (TEAM_SANDBOXES if teams else 0) + (DESKTOP_SANDBOXES if desktops else 0)
-            + (WATCH_SANDBOXES if watchers else 0))
-    if teams or desktops or watchers:
+            + (WATCH_SANDBOXES if watchers else 0) + (RETURN_SANDBOXES if returns else 0))
+    if teams or desktops or watchers or returns:
         subnets = 2 ** (29 - pool_prefix(MixOptions(teams_every=10)))
         require(2 * live <= subnets, "the mix's pool of {} subnets holds max_live {} at most".format(subnets,
                                                                                               subnets // 2))
@@ -311,11 +339,13 @@ class Lane:
         self.state, self.next_start, self.next_poll = "waiting", start + FIRST_START_SECONDS, start
         self.count, self.records, self.retries = 0, [], 0
         self.conversation, self.started, self.deadline, self.sent = None, None, None, False
-        self.resent = set()
+        self.resent, self.trying = set(), {}
         # The soak's disk-full windows (wall-clock) and the clock that places a conversation among them.
         self.disk_windows, self.wall, self.opened_at = disk_windows, wall, None
         # The soak's database outages (wall-clock), and the rounds one cut short, which never count as done.
         self.database_windows, self.cut, self.counted = database_windows, [], True
+        # A judged round whose delete has no answer yet: its record, whether it counts, and whether a delete was tried.
+        self.judged, self.tried = None, False
 
     def idle(self):
         return self.state == "waiting"
@@ -348,10 +378,10 @@ class Lane:
         if now < self.deadline:
             return
         if self.state == "running":
-            if paused:
+            if paused or (self.judged is not None and now < self.deadline + SETTLE_SECONDS):
                 return
             try:
-                if self.set_aside(now):
+                if self.judged is None and self.set_aside(now):
                     return
             except Exception as error:
                 if not transient(error):
@@ -375,13 +405,24 @@ class Lane:
         record = next((record for record in records if record is not None), None)
         if record is None:
             return False
-        self.remove()
-        cut = {"conversation": self.conversation, "number": self.count, "seconds": round(now - self.started, 1),
-               "record": record}
-        self.cut.append(cut)
-        self.settle(now, cut, counted=False)
-        self.log("mix_cut", lane=self.kind, record=cut)
+        self.leave(now, {"conversation": self.conversation, "number": self.count,
+                         "seconds": round(now - self.started, 1), "record": record}, counted=False)
         return True
+
+    def leave(self, now, record, counted=True):
+        """Deletes the round's tasks, once it is judged. A delete whose answer a fault took is asked again at the next
+        poll, and nothing else of the round is: a 404 then says that it arrived. On the first try a 404 is a fault."""
+        again, self.judged, self.tried = self.tried, (record, counted), True
+        try:
+            self.remove()
+        except urllib.error.HTTPError as error:
+            if error.code != 404 or not again:
+                raise
+        self.judged, self.tried = None, False
+        self.settle(now, record, counted)
+        if not counted:
+            self.cut.append(record)
+        self.log("mix_ended" if counted else "mix_cut", lane=self.kind, record=record)
 
     def settle(self, now, record, counted=True):
         self.record, self.counted, self.state, self.deadline = record, counted, "settling", now + SETTLE_SECONDS
@@ -397,7 +438,7 @@ class Lane:
         if self.state == "waiting":
             self.conversation = self.open()
             self.started, self.deadline, self.state, self.sent = now, now + CONVERSATION_SECONDS, "running", False
-            self.resent = set()
+            self.resent, self.trying = set(), {}
             self.opened_at = self.wall()
             self.log("mix_opened", lane=self.kind, conversation=self.conversation, number=self.count)
         if self.state == "running" and not self.sent:
@@ -405,6 +446,8 @@ class Lane:
             self.api.request(self.path() + "/messages", {"text": self.message(), "attachments": []})
             self.sent = True
         elif self.state == "running":
+            if self.judged is not None:
+                return self.leave(now, *self.judged)
             if self.resend_dropped():
                 return
             try:
@@ -415,9 +458,7 @@ class Lane:
                 raise
             if record is not None:
                 record.update(conversation=self.conversation, number=self.count, seconds=round(now - self.started, 1))
-                self.remove()
-                self.settle(now, record)
-                self.log("mix_ended", lane=self.kind, record=record)
+                self.leave(now, record)
         else:
             problems = self.leftovers(self.api.mix_probe(self.helpers()))
             if not problems:
@@ -440,15 +481,25 @@ class Lane:
     def resend_from(self, conversation, text):
         """Sends `text` to `conversation` again for the first dropped record of a start failure not sent again yet."""
         path = "/api/v1/conversations/" + conversation
-        for item in self.api.request(path + "/messages/queued")["items"]:
+        items = self.api.request(path + "/messages/queued")["items"]
+        for item in items:
             if (item.get("state") == "dropped" and item.get("reason") in START_FAILED_REASONS
                     and item["id"] not in self.resent):
+                # Marked once it is answered: a send that a fault met goes again, unless it arrived all the same.
+                if item["id"] not in self.trying or not self.arrived(conversation, self.trying[item["id"]], items):
+                    text = self.trying.setdefault(item["id"], text)
+                    self.api.request(path + "/messages", {"text": text, "attachments": []})
                 self.resent.add(item["id"])
-                self.api.request(path + "/messages", {"text": text, "attachments": []})
                 self.retries += 1
                 self.log("mix_retry", lane=self.kind, conversation=conversation, error=item["reason"])
                 return True
         return False
+
+    def arrived(self, conversation, text, items):
+        """Whether `text` is on its way or in the task's history: a message that a run has taken is in the history alone."""
+        return (any(item.get("text") == text and item.get("state") != "dropped" for item in items)
+                or any(event_kind(item) == "message.user" and item["event"].get("text") == text
+                       for page in self.api.stored(conversation) for item in page))
 
     def open(self):
         """A new conversation for the lane; its id."""
@@ -563,14 +614,14 @@ class WatchLane(Lane):
 
     def __init__(self, api, every_seconds, start, log, backends=("docker",), **faults):
         super().__init__(api, every_seconds, start, log, **faults)
-        self.backends, self.inbox, self.backend, self.stopped = backends, None, None, False
+        self.backends, self.inbox, self.backend, self.stopped, self.pressed = backends, None, None, False, False
         # The round whose inbox is made and asked to wait: a fault after either step never makes a second inbox.
         self.inbox_round, self.inbox_waits = None, False
 
     def open(self):
         """The round's inbox, waiting, then its watching task (the lane's conversation), both on the round's backend:
         the inbox first, so the watching task's list_tasks finds it."""
-        self.backend, self.stopped = self.backends[self.count % len(self.backends)], False
+        self.backend, self.stopped, self.pressed = self.backends[self.count % len(self.backends)], False, False
         if self.inbox_round != self.count:
             body = {"title": INBOX_TITLE, "model_route": MIX_ROUTE}
             self.inbox = self.api.create_conversation(body, self.backend)["id"]
@@ -628,8 +679,19 @@ class WatchLane(Lane):
                 "{}: the answer came from {}".format(where, answers[0]["origin"]))
         listed = self.api.request(self.path() + "/watchers")["watchers"]
         if not self.stopped:
-            require(len(listed) == 1, "{}: watchers listed {}".format(where, listed))
-            self.api.request(self.path() + "/watchers/stop", {})
+            # Pressed before, and none is listed any more: it arrived, and a fault took its answer. How it ended is judged below.
+            if listed or not self.pressed:
+                require(len(listed) == 1, "{}: watchers listed {}".format(where, listed))
+                self.pressed = True
+                try:
+                    self.api.request(self.path() + "/watchers/stop", {})
+                except urllib.error.HTTPError as error:
+                    if error.code != 409:
+                        raise
+                    # Its runtime isn't linked again yet, after a kill of the gateway: pressed again at the next poll.
+                    self.retries += 1
+                    self.log("mix_retry", lane=self.kind, conversation=self.conversation, error="refused for now")
+                    return None
             self.stopped = True
             return None
         ends = [item["event"] for item in watch if event_kind(item) == "watcher.ended"]
@@ -647,6 +709,151 @@ class WatchLane(Lane):
 
     def leftovers(self, probe):
         return own_sandboxes(probe["sandboxes"], {self.conversation, self.inbox})
+
+
+def run_of(events, text):
+    """The run of the person's message `text`: the message's place, its answer's words and its kinds of events; None
+    while it isn't in the history or its run goes on."""
+    place = next((item["seq"] for item in events if event_kind(item) == "message.user"
+                  and item["event"].get("text") == text), None)
+    if place is None:
+        return None
+    own = [item for item in events if item.get("run_id") == "r-{}".format(place)]
+    kinds = [event_kind(item) for item in own]
+    if "run.completed" not in kinds:
+        return None
+    return place, "".join(item["event"].get("text") or "" for item in own if event_kind(item) == "text.delta"), kinds
+
+
+class ReturnLane(Lane):
+    """ADR-0048 for a day: an answer that shows files, going back, going on, and bringing back. Each step is judged by
+    what is stored, so a step that a fault met is asked for again and never done twice."""
+    kind = "return"
+
+    def __init__(self, api, every_seconds, start, log, backends=("docker",), **faults):
+        super().__init__(api, every_seconds, start, log, **faults)
+        self.backends, self.backend, self.held_by = backends, None, []
+
+    def open(self):
+        self.backend, self.held_by = self.backends[self.count % len(self.backends)], []
+        body = {"title": "Soak return {}".format(self.count), "model_route": MIX_ROUTE}
+        return self.api.create_conversation(body, self.backend)["id"]
+
+    def words(self):
+        """The round's messages: the report, the one that is left out, one after going back, one after it is back."""
+        return ["{} {}: write a report with a picture.".format(RETURN_PHRASE, self.count), "This turn is left out.",
+                "Go on from the report.", "Is it all there again?"]
+
+    def message(self):
+        return self.words()[0]
+
+    def resend_dropped(self):
+        """Whichever message was dropped is the round's last one."""
+        stored = [item["event"].get("text") for item in self.events() if event_kind(item) == "message.user"]
+        return self.resend_from(self.conversation, next((text for text in self.words() if text not in stored),
+                                                        self.words()[-1]))
+
+    def events(self):
+        return [item for page in self.api.stored(self.conversation) for item in page]
+
+    def say(self, text):
+        """Sends the round's next message, unless one waits already."""
+        listed = self.api.request(self.path() + "/messages/queued")["items"]
+        self.held_by = [item for item in listed if self.waits(item)]
+        if not self.held_by:
+            self.api.request(self.path() + "/messages", {"text": text, "attachments": []})
+
+    def waits(self, item):
+        """Whether a listed message is still on its way. The list also keeps, for the idempotency retention, a drop that
+        was sent again and a message that a run has taken (the 24 h run of 1 Jan 2027 waited for an empty list for
+        ever)."""
+        if item["state"] == "dropped":
+            return item["id"] not in self.resent
+        return item["state"] != "sent" or item.get("taken") is False
+
+    def overdue(self):
+        """The round's error, with what held its next message back."""
+        held = ", ".join("{} ({}, {})".format(item["id"], item["state"], item.get("reason") or "no reason")
+                         for item in self.held_by)
+        return super().overdue() + ("; held back by " + held if held and self.state == "running" else "")
+
+    def left_out(self):
+        return self.api.request(self.path()).get("left_out") or []
+
+    def choose(self, events, change):
+        """Goes back or brings back, naming what the page has seen."""
+        change(self.path() + "/history/left-out", {"last_seq": events[-1]["seq"], "left_out": self.left_out()})
+
+    def files(self, where):
+        """Both files that the answer shows, read as the page reads them."""
+        read = {name: self.api.request("{}/files/content?path={}".format(self.path(), name))
+                for name in (REPORT, PICTURE)}
+        require(read[REPORT].get("text") == REPORT_TEXT, "{}: the report reads {}".format(where, read[REPORT]))
+        require(read[PICTURE].get("binary") is True and read[PICTURE].get("size", 0) > 0,
+                "{}: the picture reads {}".format(where, read[PICTURE]))
+
+    def ended(self):
+        """The round's next step. A 409 says "not now" (something is on its way, the environment is starting): asked
+        again at the next poll, within the round's bound."""
+        try:
+            return self.step_on()
+        except urllib.error.HTTPError as error:
+            if error.code != 409:
+                raise
+            self.retries += 1
+            self.log("mix_retry", lane=self.kind, conversation=self.conversation, error="refused for now")
+            return None
+
+    def step_on(self):
+        events, where = self.events(), "the return lane's round {} ({})".format(self.count, self.backend)
+        require("run.failed" not in [event_kind(item) for item in events], "{}: a run failed".format(where))
+        texts = self.words()
+        report, aside, onward, again = (run_of(events, text) for text in texts)
+        if report is None:
+            return None
+        if not self.sent_yet(events, texts[1]):
+            require("]({})".format(REPORT) in report[1] and "]({})".format(PICTURE) in report[1],
+                    "{}: the answer shows no files: {}".format(where, report[1][:200]))
+            self.files(where)
+            return self.say(texts[1])
+        if aside is None:
+            return None
+        if not self.sent_yet(events, texts[2]):
+            if [part["from"] for part in self.left_out()] == [aside[0]]:
+                return self.say(texts[2])
+            return self.choose(events, lambda path, seen: self.api.put(path, {"from": aside[0], **seen}))
+        if onward is None:
+            return None
+        if not self.sent_yet(events, texts[3]):
+            if not self.left_out():
+                return self.say(texts[3])
+            return self.choose(events, lambda path, seen: self.api.request(path + "/bring-back", seen))
+        if again is None:
+            return None
+        require(self.left_out() == [], "{}: something is left out at its end".format(where))
+        self.files(where)
+        return {"backend": self.backend, "left_out_from": aside[0], "proved": self.judge(where, aside, onward, again)}
+
+    def sent_yet(self, events, text):
+        return any(event_kind(item) == "message.user" and item["event"].get("text") == text for item in events)
+
+    def judge(self, where, *runs):
+        """Whether the part had left what the model gets and came back, by the answers' numbers: the same number again
+        after going back, two more once it is back. A run in which the model was asked more than once (a fault) shifts
+        the numbers: such a round proves nothing, and says so."""
+        numbers = [int(found[1]) if (found := re.fullmatch(r"Answer (\d+)\.", run[1])) else None for run in runs]
+        if any(run[2].count("model.completed") != 1 or "run.resumed" in run[2] for run in runs):
+            return False
+        require(None not in numbers, "{}: answers {}".format(where, [run[1][:80] for run in runs]))
+        aside, onward, again = numbers
+        require(onward == aside, "{}: what was left out still reached the model: answer {} after {}".format(
+            where, onward, aside))
+        require(again == aside + 2, "{}: what was brought back didn't reach the model: answer {} after {}".format(
+            where, again, aside))
+        return True
+
+    def leftovers(self, probe):
+        return own_sandboxes(probe["sandboxes"], {self.conversation})
 
 
 class MixRun:
@@ -673,8 +880,11 @@ class MixRun:
         if self.options.desktops:
             self.lanes.append(DesktopLane(self.api, self.options.desktops_every * 60, now, self.log,
                                           disk_windows=self.disk_windows, **self.faults))
+        backends = ("docker", "firecracker") if getattr(self.api, "backend", "docker") == "beside" else ("docker",)
+        if self.options.returns:
+            self.lanes.append(ReturnLane(self.api, self.options.returns_every * 60, now, self.log, backends,
+                                         **self.faults))
         if self.options.watchers:
-            backends = ("docker", "firecracker") if getattr(self.api, "backend", "docker") == "beside" else ("docker",)
             self.lanes.append(WatchLane(self.api, self.options.watchers_every * 60, now, self.log, backends,
                                         **self.faults))
         self.log("mix_started", counts=self.start_counts, max_sessions=self.sessions)
@@ -757,11 +967,14 @@ class MixRun:
             require(self.clock() < deadline, "left at the end of the mix: " + "; ".join(problems))
             self.sleep(POLL_SECONDS)
         self.log("mix_audit", counts=counts)
+        returns = [record["proved"] for lane in self.lanes if isinstance(lane, ReturnLane) for record in lane.records]
+        require(2 * returns.count(False) <= len(returns),
+                "only {} of {} return rounds proved what reached the model".format(returns.count(True), len(returns)))
         summary = {"start": self.start_counts, "end": counts, "high_water": self.high_water, "samples": self.samples,
                    "missed_samples": self.missed_samples, "max_sessions": self.sessions}
         for lane in self.lanes:
             summary[lane.kind + "s"] = {"conversations": len(lane.records), "retries": lane.retries,
                                         "records": lane.records, "cut": lane.cut}
-        for name in ("teams", "desktops", "watchers"):
+        for name in ("teams", "desktops", "watchers", "returns"):
             summary.setdefault(name, {"conversations": 0, "retries": 0, "records": [], "cut": []})
         return summary

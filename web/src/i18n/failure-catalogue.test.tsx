@@ -15,7 +15,7 @@ const reference = messages(join("src", "i18n", "locales", "en.json"));
 const IO = reference["fail.io"];
 
 // WEB-U-392 (a review before 17.0): the copy a run's failure shows (fail, retry, retryShort, quota and the server's
-// refusals) loads on its first use, so the conversation page's first scripts stay within 245,760 B (WEB-U-014) with
+// refusals) loads on its first use, so the conversation page's first scripts stay within WEB-U-014's limit with
 // room for fixes. The browser's own refusals (no connection, a timeout) and the request errors stay core: they show
 // when a download may not work.
 describe("WEB-U-392 run-failure copy loads on its first use", () => {

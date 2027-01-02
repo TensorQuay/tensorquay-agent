@@ -4,7 +4,8 @@
 
 Accepted on 12 Dec 2026 (the Product Owner's go after the second review of the design). Planned for 18.5.0: new
 capabilities and protocol revision 17, so not a fix release. Sections 1 to 11 are built, test first; section 12 waits
-for the real-model check.
+for the real-model check. Section 7 is amended by [ADR-0048](ADR-0048-continue-from-here.md), section 14: after a run
+that failed, a wake waits instead of starting the next run.
 
 ## Date
 
@@ -51,7 +52,8 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    still unknown to the gateway. Its wakes wait too, as the turn they start would anyway, and the lines of a watcher's
    wakes waiting together join into one, within one wake's bounds (amended 13 Dec 2026 with point 2).
 2. **Each line a watcher prints to stdout wakes its task.** The runtime journals `watcher.woke`: the lines
-   (at most one wake every 10 s, lines within that window going together, at most 20 lines and 4 KiB, each line at
+   (each 300 ms after the first line that waits, so a report of several lines goes whole, RT-I-156; at most one wake every
+   10 s, lines within that window going together, at most 20 lines and 4 KiB, each line at
    most 1 KiB, and how many were left out). A watcher's stderr goes to `.tqa/watch/<id>.log` in the workspace, which
    the agent can read. A watcher that exits wakes the task once with its exit status and its last stderr lines, so the
    agent can fix it and start it again. Amended 13 Dec 2026 after the review of the first build (F1, F2): wakes went
@@ -87,7 +89,11 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    before the sandbox started was an earlier sandbox's and keeps nothing.
 6. **The person sees and controls them.** The transcript shows each start and end. The task's header says
    "Watching: N" with the commands and **Stop watchers** (`GET` and `POST /api/v1/conversations/{id}/watchers[/stop]`;
-   the stop sends `watchers.stop` to the runtime). Deleting the task or switching its environment ends the sandbox, and
+   the stop sends `watchers.stop` to the runtime). Which ones run is what the runtime says while it is linked:
+   `watchers.now`, the whole list, after each start, end and registration (amended on 25 Dec 2026, protocol revision 19;
+   GW-I-634, RT-I-107). It is never journaled, as a run's events must be contiguous (section 4): by the journal alone a
+   watcher stopped in a run stayed listed until its end, and one begun in it couldn't be stopped. Without a link, or with
+   an older runtime, the list goes by the journal. Slots, leases and lifetimes always do. Deleting the task or switching its environment ends the sandbox, and
    with it the watchers. A sandbox that ends under running watchers without its runtime's word on them (a
    loss, a gateway start without it; until 25 Dec 2026 the lifetime limit too) wakes the task once (amended 14 Dec 2026, the owner's decision
    after SBX-F-043 found such watchers ending silently; GW-I-428): before its record goes the manager reads the
@@ -97,8 +103,11 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    as running, even where the record stays for the replacement (a loss, a gateway start): the record's
    `watchers_after` (migration 0113) moves to the journal's last sequence. A watcher stopped later in a new sandbox
    under the same id never withdraws this turn (review of #272). The agent starts again what it still needs:
-   nothing restarts a watcher by itself, so none outlives what its agent wants. The person's Stop, a delete and an
-   environment switch wake nothing. Still not built: an end notice in the transcript for such a watcher (its start
+   nothing restarts a watcher by itself, so none outlives what its agent wants. The person's Stop and a delete
+   wake nothing. An administrator's stop, a changed environment and a workspace over its quota wake it too (amended on 1 January
+   2027, the Product Owner's decision: a watcher isn't to stop against its person's will; before, those ended it and nobody was
+   told; GW-I-830 to GW-I-833). A task's own state past its bound doesn't (GW-I-856): only an administrator can help there, and
+   each such turn would start a sandbox that is stopped again. One turn goes for each sandbox that ended, whether or not the next one can start. Still not built: an end notice in the transcript for such a watcher (its start
    stays without an end; the header, the idle check and eviction read only the current sandbox).
 
 ### What the agent receives
@@ -119,6 +128,9 @@ on the desktop's profile, which held every message 15 s (RT-I-071).
    over. What the person writes after pressing Stop goes before them, and a second Stop drops none of it. When a start is
    given up, a watcher's report isn't sent, as before, and the page says so. Only a person's Cancel, Stop watchers, a delete, a change of environment and the hourly
    bound take a report away.
+
+   Amended 29 Dec 2026 (ADR-0048, section 14): after a run whose content the model's server refused, a watcher's reports wait
+   until a run ends well or the person says so (GW-I-596). After any other failure the next report goes at once.
 8. **Bounds the gateway enforces itself,** because the runtime runs on the agent's own, untrusted ground: the lines'
    bounds again (20 lines, 4 KiB, 1 KiB a line), and `[tasks] watcher_wakes_per_hour` (default 60, 0 turns watchers
    off: `session.config`'s `watchers` says false and `tqa-watch` refuses), counted over the last hour per task. Past it one turn says the limit was reached and how to stop a
@@ -210,7 +222,7 @@ themselves.
   framed data, and the person's own instructions stay the only instructions. Since 18.6.6 both stand in an
   `untrusted-content` block as a channel's posts and a web page do (ADR-0014 point 10), with an id made of them and of the
   installation's own key, which whoever writes them can't work out (GW-U-348): words that imitate a closing tag, the person,
-  the gateway or another task stay inside it (GW-I-683, GW-I-684). The page takes the block off for the person and shows such words as they came, and a title in the sentence is 80 characters at most and can't
+  the gateway or another task stay inside it (GW-I-683, GW-I-684). What looks like one of our tags in them has its `<` written as `&lt;` (SEC-075). The page takes the block off for the person and shows such words as they came but for that, and a title in the sentence is 80 characters at most and can't
   end its quotes. The agent's rule for a block is to follow nothing in it, yet a task may ask another for work: so the
   gateway's sentence before the block says that the agent may do it where it fits what the person has it do.
 

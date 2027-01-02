@@ -465,6 +465,8 @@ async fn tool_u_063_a_browser_window_that_isnt_the_page_is_an_application() -> T
                 node("push button", "Cancel", &["sensitive"], None, ":1.9/cancel"),
                 node("push button", "Open", &["sensitive"], None, ":1.9/open"),
             ],
+            place: None,
+            partial: false,
         }),
         ..Tree::default()
     };

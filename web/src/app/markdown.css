@@ -79,3 +79,117 @@
   opacity: 0;
   pointer-events: none;
 }
+/* The task's files in an answer (WEB-U-762): pictures side by side in frames of one size, any other file a card. The frame
+   has its size before the picture is there, so the text below never moves. */
+.markdown-body .shown-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.markdown-body .shown-files li {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.shown-files li[data-picture] {
+  width: 228px;
+}
+.shown-files li[data-alone] {
+  width: 360px;
+}
+.shown-picture {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: start;
+  cursor: zoom-in;
+}
+.shown-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+}
+.shown-picture:hover .shown-frame {
+  border-color: var(--control-border);
+}
+.shown-frame img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.shown-words {
+  display: block;
+  padding-top: var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shown-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 300px;
+  max-width: 100%;
+  min-height: 56px;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--paper);
+  text-align: start;
+}
+.shown-card svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+button.shown-card:hover {
+  background: var(--hover-tint);
+}
+/* Nothing to press: the file isn't there. */
+div.shown-card {
+  background: var(--surface);
+  color: var(--muted);
+}
+.shown-card-words {
+  min-width: 0;
+}
+.shown-card-words > span {
+  display: block;
+}
+.shown-card-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A file inside a sentence: a link among the words. */
+.file-link {
+  display: inline;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+/* On a phone's width two pictures stand in a row, and a card takes the whole of it. A talk beside an opened file is as
+   narrow: one picture alone stays at 360 px there, or it would grow when it is pressed. */
+@container transcript (max-width: 480px) {
+  .markdown-body .shown-files {
+    gap: var(--space-2);
+  }
+  .shown-files li[data-picture]:not([data-alone]) {
+    width: calc(50% - var(--space-1));
+  }
+  .shown-files li[data-card],
+  .shown-card {
+    width: 100%;
+  }
+}

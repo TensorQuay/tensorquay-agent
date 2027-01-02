@@ -110,6 +110,7 @@ fn llm_u_036_an_error_without_words_has_none() {
         LlmError::RateLimited {
             retry_after: None,
             message: None,
+            code: None,
         },
         LlmError::Unavailable {
             retry_after: None,

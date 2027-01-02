@@ -228,8 +228,27 @@ def exercise(check, case, old, new):
         key = ("TQA_NEW_" if running == new else "TQA_") + service.upper() + "_IMAGE"
         actual = run(["docker", "inspect", "--format", "{{.Image}}", cid]).stdout.strip()
         check_image(service, actual, os.environ[key])
+    if case == "010":
+        settled(check, args, candidate, env, new)
     verify(check, session, saved, case == "010")
     check.say("History, existing login, file, setting, credential, old and new turns and readiness verified")
+
+
+def settled(check, args, candidate, env, new):
+    """No container keeps the installer's first-start.yml in its label, and the same command again changes nothing."""
+    listed = ["docker", "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project=" + check.name]
+    form = '{{.Name}} {{index .Config.Labels "com.docker.compose.project.config_files"}}'
+    before = run(listed).stdout.split()
+    files = run(["docker", "inspect", "--format", form, *before]).stdout
+    require(len(before) >= 3 and "docker.yml" in files and "first-start.yml" not in files, "a label names first-start.yml")
+    again = subprocess.run(args, cwd=candidate, env=env, text=True, capture_output=True, timeout=600)
+    output = again.stdout + again.stderr
+    check.printed.append(output)
+    require(not check.secrets_printed()[0], "sensitive output")
+    (check.output / "second-run.log").write_text(output)
+    require(again.returncode == 0 and "Already on " + new in output, "the second run didn't say it is done")
+    require(sorted(run(listed).stdout.split()) == sorted(before), "the second run changed a container")
+    check.say("No label names first-start.yml; a second run says Already on " + new + " and changes no container")
 
 
 def clean_scratch(check):
@@ -264,7 +283,6 @@ def main():
     require(os.environ.get("TQA_DOCKER_TESTS") == "1", "Docker tests require TQA_DOCKER_TESTS=1")
     require(not run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.service=gateway"]).stdout.strip(),
             "use a dedicated engine without an installation")
-    fixture.IMAGES["fake-model"] = "TQA_FAKE_MODEL_IMAGE"
     for variable in fixture.IMAGES.values():
         for key in (variable, "TQA_NEW_" + variable[4:]):
             require(fixture.image_id(os.environ[key]), "missing image for " + key)

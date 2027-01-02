@@ -188,6 +188,9 @@ impl Harness {
             gateway_link: None,
             screenshots: None,
             screen_store: None,
+            filer: None,
+            gateway_revision: Some(tqa_types::PROTOCOL_REVISION),
+            begun: false,
         };
         Ok(Self {
             directory,
@@ -224,6 +227,7 @@ pub fn route() -> RouteSnapshot {
 }
 pub fn turn() -> UserTurn {
     UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,

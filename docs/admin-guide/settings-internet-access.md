@@ -3,8 +3,8 @@
 ## Internet access
 <!-- Tests: WEB-U-040, WEB-E2E-006, WEB-U-118, WEB-U-119, WEB-E2E-034, WEB-U-150, WEB-U-162. -->
 Egress is the allow-list of hosts and ports that task environments may connect to. Everything not on the list is
-refused, and the person sees a notice in the task, such as "Blocked network access to …: the network allow-list
-doesn't allow it." An empty list means environments can reach nothing outside. A fresh installation starts that
+refused, and the task says so, also to whoever opens it later: "The agent couldn't reach …: it wasn't on the list of allowed
+sites." An empty list means environments can reach nothing outside. A fresh installation starts that
 way, and **New task** says so under the message box: "Tasks can't reach the internet: no sites are allowed yet." For
 an administrator it comes with **Allow sites**, which opens this page; members are told to ask an administrator to
 allow sites.

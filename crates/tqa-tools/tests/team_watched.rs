@@ -1,5 +1,6 @@
 //! TOOL-U-176 (F193): a lead that watches keeps its files past its turn's end, so a helper on them can't start. It reads so
 //! as it starts or brings back the helper, and when it waits for the team, with what lets the helper start.
+//! TOOL-U-195: a helper whose environment is being prepared reads as such, not as one that waits for a slot.
 #[path = "support/context.rs"]
 mod support;
 use async_trait::async_trait;
@@ -66,7 +67,7 @@ impl TeamClient for Fixed {
         _: &str,
         _: &CancellationToken,
     ) -> Result<Value, TeamFailure> {
-        Err(TeamFailure::new("unused", "unused"))
+        Ok(self.read.clone())
     }
     async fn read(
         &self,
@@ -108,6 +109,105 @@ fn start(more: &Value) -> Value {
         answer.extend(more.clone());
     }
     answer
+}
+
+// TEST: TOOL-U-190
+#[tokio::test]
+async fn tool_u_190_an_older_or_unknown_queue_reason_keeps_the_existing_words() -> TestResult {
+    for now in [
+        json!({"state": "queued"}),
+        json!({"state": "queued", "reason": "future_reason"}),
+    ] {
+        let read = reads(
+            "read_helper",
+            json!({"name": "editor", "since": null, "limit": null}),
+            json!({"now": now, "events": [], "last_seq": 0, "more": false}),
+        )
+        .await?;
+        assert_eq!(
+            read.lines().next(),
+            Some("editor is queued: it starts when a slot frees.")
+        );
+    }
+    Ok(())
+}
+
+// TEST: TOOL-U-190
+#[tokio::test]
+async fn tool_u_190_the_lead_reads_each_known_wait() -> TestResult {
+    // Inject queued answers to exercise both formatters. An own copy normally starts as
+    // "starting"; the lead learns its actual wait later through read_helper.
+    let args = json!({"role": "editor", "workspace": "own_copy", "profile": null, "files": null,
+                      "brief": {"objective": "Review the draft.", "output": "Notes.",
+                                "sources": null, "boundaries": "Read only."}});
+    for (reason, sentence) in [
+        (
+            "desktop_sessions",
+            "editor is queued: waiting for a free Desktop.",
+        ),
+        ("slot", "editor is queued: waiting for a free slot."),
+        (
+            "workspace",
+            "editor is queued: waiting for its turn on the files it works on.",
+        ),
+        (
+            "own_limit",
+            "editor is queued: waiting for one of this person's tasks to finish.",
+        ),
+        (
+            "own_sandbox",
+            "editor is starting: another idle environment of the same person closes first to make room.",
+        ),
+        ("starting", "editor is starting."),
+    ] {
+        let answer = start(
+            &json!({"member": {"name": "editor", "workspace": "own_copy",
+                                               "state": "queued", "reason": reason}}),
+        );
+        let started = reads("start_member", args.clone(), answer).await?;
+        assert!(started.ends_with(sentence), "{started}");
+        let read = reads(
+            "read_helper",
+            json!({"name": "editor", "since": null, "limit": null}),
+            json!({"now": {"state": "queued", "reason": reason}, "events": [], "last_seq": 0, "more": false}),
+        )
+        .await?;
+        assert_eq!(read.lines().next(), Some(sentence));
+    }
+    // On the lead's own files it is the lead's turn that it waits for.
+    let answer = start(
+        &json!({"member": {"name": "editor", "workspace": "my_files",
+                                          "state": "queued", "reason": "workspace"}}),
+    );
+    let started = reads("start_member", args, answer).await?;
+    assert!(
+        started.ends_with("editor is queued: waiting for its turn on your files."),
+        "{started}"
+    );
+    Ok(())
+}
+
+// TEST: TOOL-U-195
+#[tokio::test]
+async fn tool_u_195_the_lead_reads_that_a_helpers_environment_is_being_prepared() -> TestResult {
+    let sentence = "editor is queued: its environment is being prepared; it starts by itself.";
+    let member = json!({"name": "editor", "workspace": "own_copy", "state": "queued", "reason": "environment_build"});
+    let started = reads(
+        "start_member",
+        json!({"role": "editor", "workspace": "own_copy", "profile": null, "files": null,
+               "brief": {"objective": "o", "output": "p", "sources": null, "boundaries": "b"}}),
+        start(&json!({"member": member})),
+    )
+    .await?;
+    assert!(started.ends_with(sentence), "{started}");
+    let read = reads(
+        "read_helper",
+        json!({"name": "editor", "since": null, "limit": null}),
+        json!({"now": {"state": "queued", "reason": "environment_build"}, "events": [], "last_seq": 0, "more": false}),
+    )
+    .await?;
+    assert_eq!(read.lines().next(), Some(sentence));
+    Ok(())
 }
 
 #[tokio::test]

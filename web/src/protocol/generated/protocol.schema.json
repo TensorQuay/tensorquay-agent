@@ -358,6 +358,18 @@
         }
       ]
     },
+    "EndCause": {
+      "oneOf": [
+        {
+          "const": "account_off",
+          "type": "string"
+        },
+        {
+          "const": "workspace_access",
+          "type": "string"
+        }
+      ]
+    },
     "EntryKind": {
       "oneOf": [
         {
@@ -486,6 +498,10 @@
         },
         {
           "const": "host_keys_unsupported",
+          "type": "string"
+        },
+        {
+          "const": "left_out_unreadable",
           "type": "string"
         }
       ]
@@ -1082,6 +1098,10 @@
                 }
               ]
             },
+            "provider_code": {
+              "pattern": "^([a-z_]{1,48}|[0-9]{1,6})$",
+              "type": "string"
+            },
             "provider_message": {
               "maxLength": 300,
               "minLength": 1,
@@ -1545,6 +1565,26 @@
         },
         {
           "properties": {
+            "parts": {
+              "items": {
+                "$ref": "#/definitions/LeftOutPart"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "type": {
+              "const": "history.left_out",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "parts"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "run_id": {
               "allOf": [
                 {
@@ -1565,6 +1605,16 @@
         },
         {
           "properties": {
+            "cause": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/EndCause"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "run_id": {
               "allOf": [
                 {
@@ -1591,6 +1641,20 @@
                   "$ref": "#/definitions/ErrorCode"
                 }
               ]
+            },
+            "failure": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/RunFailure"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "provider_code": {
+              "pattern": "^([a-z_]{1,48}|[0-9]{1,6})$",
+              "type": "string"
             },
             "provider_message": {
               "maxLength": 300,
@@ -2215,6 +2279,30 @@
       ],
       "type": "object"
     },
+    "LeftOutPart": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Seq"
+            }
+          ]
+        },
+        "through": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Seq"
+            }
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "through"
+      ],
+      "type": "object"
+    },
     "ListItem": {
       "additionalProperties": false,
       "properties": {
@@ -2425,17 +2513,61 @@
         {
           "const": "own_limit",
           "type": "string"
+        },
+        {
+          "const": "environment_build",
+          "type": "string"
         }
       ]
     },
     "ReasoningItem": {
       "type": "string"
     },
+    "RunFailure": {
+      "oneOf": [
+        {
+          "const": "refused",
+          "type": "string"
+        },
+        {
+          "const": "action_needed",
+          "type": "string"
+        },
+        {
+          "const": "passing",
+          "type": "string"
+        }
+      ]
+    },
     "RunId": {
       "maxLength": 64,
       "minLength": 1,
       "pattern": "^[A-Za-z0-9_-]+$",
       "type": "string"
+    },
+    "RunningWatcher": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^w[0-9]{1,9}$",
+          "type": "string"
+        },
+        "started_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "command",
+        "started_at"
+      ],
+      "type": "object"
     },
     "SandboxBackend": {
       "oneOf": [
@@ -3069,6 +3201,66 @@
         },
         {
           "properties": {
+            "left_out": {
+              "items": {
+                "$ref": "#/definitions/LeftOutPart"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "type": {
+              "const": "history.left_out.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "left_out"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "watchers.now",
+              "type": "string"
+            },
+            "watchers": {
+              "items": {
+                "$ref": "#/definitions/RunningWatcher"
+              },
+              "maxItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "watchers"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "run_id": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/RunId"
+                }
+              ]
+            },
+            "type": {
+              "const": "run.loading",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "run_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "last_seq": {
               "format": "uint64",
               "minimum": 0,
@@ -3483,6 +3675,46 @@
         },
         {
           "const": "history",
+          "type": "string"
+        },
+        {
+          "const": "engine",
+          "type": "string"
+        },
+        {
+          "const": "host",
+          "type": "string"
+        },
+        {
+          "const": "image",
+          "type": "string"
+        },
+        {
+          "const": "setting",
+          "type": "string"
+        },
+        {
+          "const": "slow",
+          "type": "string"
+        },
+        {
+          "const": "environment",
+          "type": "string"
+        },
+        {
+          "const": "network",
+          "type": "string"
+        },
+        {
+          "const": "agent_settings",
+          "type": "string"
+        },
+        {
+          "const": "no_answer",
+          "type": "string"
+        },
+        {
+          "const": "too_old",
           "type": "string"
         }
       ]

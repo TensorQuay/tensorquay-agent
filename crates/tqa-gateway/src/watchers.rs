@@ -1,7 +1,8 @@
 //! Watchers wake their task (ADR-0042), the gateway's side: a runtime's journaled `watcher.woke` becomes the task's
 //! next turn, marked as the watcher's, in the gateway's own words around what the watcher printed; `[tasks]
 //! watcher_wakes_per_hour` bounds a task's wakes. The person lists a task's running watchers and stops them. A sandbox
-//! that ends under running watchers without its runtime's word on them wakes the task too (GW-I-428).
+//! that ends under running watchers without its runtime's word on them wakes the task too (GW-I-428). After a failed run
+//! what wakes the task waits ([`waiting`], ADR-0048).
 use crate::{GatewayError, app::State, auth::Authz, conversations::idempotent::Keyed};
 use axum::{
     Json,
@@ -18,8 +19,12 @@ use std::{
 use tokio::{sync::mpsc, time::Instant};
 use tqa_types::{ClientFrame, ConversationId, ServerFrame, TurnOrigin, WatcherExit};
 
+#[path = "watchers/now.rs"]
+pub(crate) mod now;
 #[path = "watchers/sentence.rs"]
 mod sentence;
+#[path = "watchers/waiting.rs"]
+pub(crate) mod waiting;
 pub(crate) use sentence::{SandboxEnd, exited, limited, printed, sandbox_ended};
 
 /// The window the per-hour bound counts in.
@@ -46,11 +51,12 @@ pub(crate) struct Wake {
     pub seq: tqa_types::Seq,
 }
 
-/// A task's wakes in the last hour, and when it was last told it reached the bound.
+/// A task's wakes in the last hour, each with its journal sequence, and the one that last told it of the bound. A wake can
+/// come twice, live and as one [`recover`] found without a turn; it is one turn, by its key, and counts once (GW-U-352).
 #[derive(Default)]
 struct Budget {
-    wakes: VecDeque<Instant>,
-    told: Option<Instant>,
+    wakes: VecDeque<(Instant, Option<tqa_types::Seq>)>,
+    told: Option<(Instant, Option<tqa_types::Seq>)>,
 }
 
 /// What a wake may do.
@@ -70,8 +76,13 @@ type Turns = mpsc::UnboundedSender<(String, ClientFrame)>;
 /// Each task's delivery worker, which sends its wakes (each under its own key) one after another, in the order they came.
 static QUEUES: LazyLock<Mutex<HashMap<ConversationId, Turns>>> = LazyLock::new(Mutex::default);
 
-/// Counts a wake of `conversation` against `limit` an hour (0: wakes are off).
-fn admit(conversation: &ConversationId, limit: u32, now: Instant) -> Admit {
+/// Counts a wake of `conversation` against `limit` an hour (0: wakes are off); the one at `seq` only once.
+fn admit(
+    conversation: &ConversationId,
+    limit: u32,
+    seq: Option<tqa_types::Seq>,
+    now: Instant,
+) -> Admit {
     if limit == 0 {
         return Admit::Drop;
     }
@@ -81,28 +92,33 @@ fn admit(conversation: &ConversationId, limit: u32, now: Instant) -> Admit {
             budget
                 .wakes
                 .back()
-                .is_some_and(|last| now.saturating_duration_since(*last) < HOUR)
+                .is_some_and(|(last, _)| now.saturating_duration_since(*last) < HOUR)
         });
     }
     let budget = budgets.entry(conversation.clone()).or_default();
     while budget
         .wakes
         .front()
-        .is_some_and(|first| now.saturating_duration_since(*first) >= HOUR)
+        .is_some_and(|(first, _)| now.saturating_duration_since(*first) >= HOUR)
     {
         budget.wakes.pop_front();
     }
+    // Here before: what was said of it then.
+    if seq.is_some() && budget.wakes.iter().any(|(_, counted)| *counted == seq) {
+        return Admit::Wake;
+    }
     if budget.wakes.len() < usize::try_from(limit).unwrap_or(usize::MAX) {
-        budget.wakes.push_back(now);
+        budget.wakes.push_back((now, seq));
         return Admit::Wake;
     }
     if budget
         .told
-        .is_some_and(|told| now.saturating_duration_since(told) < HOUR)
+        .is_some_and(|(told, _)| now.saturating_duration_since(told) < HOUR)
     {
-        return Admit::Drop;
+        let again = seq.is_some() && budget.told.is_some_and(|(_, last)| last == seq);
+        return if again { Admit::Limit } else { Admit::Drop };
     }
-    budget.told = Some(now);
+    budget.told = Some((now, seq));
     Admit::Limit
 }
 
@@ -110,7 +126,7 @@ fn admit(conversation: &ConversationId, limit: u32, now: Instant) -> Admit {
 /// (never holding up the link it came on).
 pub(crate) fn woke(state: &Arc<State>, conversation: &ConversationId, wake: Wake) {
     let limit = state.config.tasks.watcher_wakes_per_hour;
-    let text = match admit(conversation, limit, Instant::now()) {
+    let text = match admit(conversation, limit, Some(wake.seq), Instant::now()) {
         Admit::Wake => match &wake.exit {
             Some(exit) => exited(&wake.watcher, exit),
             None => printed(&wake.watcher, &wake.lines, wake.left_out),
@@ -160,16 +176,18 @@ fn told_ended(state: &Arc<State>, ended: &Ended) {
         return;
     };
     let limit = state.config.tasks.watcher_wakes_per_hour;
-    let text = match admit(&ended.conversation, limit, Instant::now()) {
-        Admit::Wake => {
-            let watchers: Vec<(&str, &str)> = ended
-                .watchers
-                .iter()
-                .map(|watcher| (watcher.id.as_str(), watcher.command.as_str()))
-                .collect();
-            sandbox_ended(&watchers, ended.end)
-        }
-        Admit::Limit => limited(limit),
+    let watchers: Vec<(&str, &str)> = ended
+        .watchers
+        .iter()
+        .map(|watcher| (watcher.id.as_str(), watcher.command.as_str()))
+        .collect();
+    let end = sandbox_ended(&watchers, ended.end);
+    let text = match admit(&ended.conversation, limit, None, Instant::now()) {
+        Admit::Wake => end,
+        // The hour's last turn says both: with the limit alone, the agent never learnt that they ended (GW-I-835).
+        Admit::Limit => format!("{end}\n\n{}", limited(limit)),
+        // Ended by a person's hand, so no loop comes of it: dropped, it left the task without its watchers (GW-I-834).
+        Admit::Drop if limit > 0 && ended.end.by_hand() => end,
         Admit::Drop => {
             tracing::info!(conversation_id = %ended.conversation, "a sandbox's end under its watchers wasn't told: wakes are off or at their bound");
             return;
@@ -196,6 +214,7 @@ fn enqueue(
         team_wake: None,
         channel_wake: None,
         origin: Some(Box::new(TurnOrigin::Watcher { watcher })),
+        left_out: None,
     };
     let mut queues = QUEUES.lock().unwrap_or_else(PoisonError::into_inner);
     let turn = match queues.get(conversation) {
@@ -438,7 +457,7 @@ pub(crate) async fn watching(
 }
 
 /// `GET /api/v1/conversations/{id}/watchers`: `200 {"watchers": [{id, command, started_at}]}`, the watchers running
-/// in the task's sandbox, oldest first.
+/// in the task's sandbox, oldest first: as its runtime says while it is linked (GW-I-634), else by the journal.
 ///
 /// # Errors
 /// `403` for another person's task, `404` for a missing one; a store failure.
@@ -452,7 +471,7 @@ pub(crate) async fn list(
     let watchers = crate::io::bounded(
         state.config.io_timeout(),
         &state.cancel,
-        running(&state.pool, conversation),
+        now::listed(&state, &id, conversation),
     )
     .await?;
     Ok(Json(serde_json::json!({ "watchers": watchers })))
@@ -486,7 +505,7 @@ pub(crate) async fn stop(
         }
         // Delivered with no connection held, so a stalled link keeps no transaction open (GW-I-427). Two stops under
         // one key at once may both reach the runtime: the second stops nothing more.
-        if !running(&state.pool, conversation).await?.is_empty() {
+        if !now::listed(&state, &id, conversation).await?.is_empty() {
             match state.links.sandbox(&id) {
                 Some((_, revision)) if revision < tqa_types::WATCHERS_REVISION => {}
                 Some(_) => state

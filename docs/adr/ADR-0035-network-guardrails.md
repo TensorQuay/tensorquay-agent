@@ -146,6 +146,17 @@ gain, so it's left out. If E2E runs show agents misreading bare 403s, it can be 
 from the sandbox and never reach the gateway, so nothing can name them. The prompt says to use the proxy. Capturing
 such connections is not part of this decision.
 
+**Amended on 29 Dec 2026 (18.7.0): the refusal stays with the task.** The notice reached only the person whose page was open just
+then: whoever opened the task later read "403". The gateway now keeps one row for each run, host, port and reason beside the
+task's history (`egress_refusals`), and the task's page reads them.
+- **Not in the history itself:** only the runtime numbers its events, so that would need a protocol revision and new sandbox
+  images, and a sandbox could write it falsely.
+- **Only host, port and reason**, never a path, a query or a header. The host is the one the program asked for, never an
+  address it resolved to. Whoever may read the task's events may read them; they go with the task's history.
+- **The program never waits for it:** the 403 goes out first, then the row, then the notice. Without the row the notice still
+  goes out. A run keeps its first 50, and the answer says when there were more.
+- **A key sent over plain http** (ADR-0037 §4) is told in the same way; before, only its 403 said so.
+
 ### 4. Outside systems apply their own rules; credentials stay in the gateway
 - **Git hosts, APIs and connectors decide** what the credentials the gateway adds may do: branch protection, token
   scopes, connector permissions. Their refusals go back to the agent as they are.

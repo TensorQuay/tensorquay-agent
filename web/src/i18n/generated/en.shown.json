@@ -1,0 +1,19 @@
+{
+  "language": "English",
+  "messages": {
+    "shown.list": "Files in this answer",
+    "shown.openPicture": "Open {name}: {words}",
+    "shown.openCard": "Open {name}. {said}",
+    "shown.changed": "Changed since this answer",
+    "shown.gone": "Not in the workspace now",
+    "shown.asleep": "Press to open",
+    "shown.more": "Show {count} more",
+    "shown.kindImage": "Image",
+    "shown.kindDocument": "Document",
+    "shown.kindTable": "Table",
+    "shown.kindPage": "Web page",
+    "shown.kindPdf": "PDF",
+    "shown.kindSheet": "Spreadsheet",
+    "shown.kindFile": "File"
+  }
+}

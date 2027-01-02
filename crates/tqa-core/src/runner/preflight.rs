@@ -1,6 +1,8 @@
 //! Initialization failures use the same durable turn/run boundary without model services.
 use super::{UserTurn, journal, recovery, run_id_for_message, validate_turn};
-use crate::{CoreError, EventContext, EventSink, RunOutcome, SinkError};
+use crate::{
+    CoreError, EventContext, EventSink, RunOutcome, SinkError, limits::LOCAL_PROJECTION_TIMESTAMP,
+};
 use tokio_util::sync::CancellationToken;
 use tqa_context::ResumePoint;
 use tqa_types::{ErrorCode, Event, RunId, Seq, ServerFrame};
@@ -35,57 +37,77 @@ pub async fn fail_before_run(
     {
         return Err(CoreError::InvalidConfiguration("pre-run failure reason"));
     }
-    let point = tqa_context::resume_point(input.history)?;
-    if input.message.is_some() && !matches!(point, ResumePoint::Idle { .. }) {
-        return Err(CoreError::Busy);
-    }
-    if let Some(message) = &input.message {
-        validate_turn(message)?;
-    }
-    if shutdown.is_cancelled() {
-        return Ok(RunOutcome::Interrupted);
-    }
-    let mut writer = FailureJournal {
-        sink,
-        shutdown,
-        context: EventContext::default(),
-        previous: input.history.iter().rev().find_map(journal::sequence),
+    let failed = Event::RunFailed {
+        // The run's own name is set once it is known.
+        run_id: run_id_for_message(Seq::from(1))?,
+        code: input.code,
+        reason: input.reason.into(),
+        provider_message: None,
+        provider_code: None,
+        too_long: None,
+        failure: Some(tqa_types::RunFailure::of(input.code)),
     };
-    let Some((run_id, started)) = writer.start(point, input.history, input.message).await? else {
-        return Ok(if shutdown.is_cancelled() {
+    let ended = end_before_run(sink, (input.history, input.message), shutdown, failed).await?;
+    Ok(ended.unwrap_or(RunOutcome::Failed {
+        code: input.code,
+        reason: input.reason.into(),
+    }))
+}
+
+/// Journals the stop of a run that has begun ([`begin_run`]) and asked nothing yet.
+///
+/// # Errors
+/// As [`fail_before_run`].
+pub async fn cancel_before_run(
+    sink: &dyn EventSink,
+    history: &[ServerFrame],
+    shutdown: &CancellationToken,
+) -> Result<RunOutcome, CoreError> {
+    let cancelled = Event::RunCancelled {
+        run_id: run_id_for_message(Seq::from(1))?,
+        cause: None,
+    };
+    let ended = end_before_run(sink, (history, None), shutdown, cancelled).await?;
+    Ok(ended.unwrap_or(RunOutcome::Cancelled))
+}
+
+/// Journals a pending turn and its run's start, for a preparation that takes time: the page shows the message, and a Stop has a
+/// run to name. The events it wrote, with the times of [`LOCAL_PROJECTION_TIMESTAMP`]; `None` when a shutdown came between, and
+/// the journal is resumable. The run then goes on with [`crate::RunnerDeps::begun`].
+///
+/// # Errors
+/// As [`fail_before_run`].
+pub async fn begin_run(
+    sink: &dyn EventSink,
+    history: &[ServerFrame],
+    message: UserTurn,
+    shutdown: &CancellationToken,
+) -> Result<Option<Vec<ServerFrame>>, CoreError> {
+    let mut writer = FailureJournal::new(sink, history, shutdown);
+    let begun = writer.begin(history, Some(message)).await?;
+    Ok(begun.map(|_| writer.written))
+}
+
+/// Ends the run of `message`, or the one that has begun, with `end`, whose run is named here; an outcome when it came to nothing.
+async fn end_before_run(
+    sink: &dyn EventSink,
+    (history, message): (&[ServerFrame], Option<UserTurn>),
+    shutdown: &CancellationToken,
+    mut end: Event,
+) -> Result<Option<RunOutcome>, CoreError> {
+    let mut writer = FailureJournal::new(sink, history, shutdown);
+    let Some(run) = writer.begin(history, message).await? else {
+        return Ok(Some(if shutdown.is_cancelled() {
             RunOutcome::Interrupted
         } else {
             RunOutcome::Idle
-        });
+        }));
     };
-    writer.context.run_id = Some(run_id.clone());
-    if !started
-        && writer
-            .append(Event::RunStarted {
-                run_id: run_id.clone(),
-            })
-            .await?
-            .is_none()
-    {
-        return Ok(RunOutcome::Interrupted);
+    if let Event::RunFailed { run_id, .. } | Event::RunCancelled { run_id, .. } = &mut end {
+        *run_id = run;
     }
-    if writer
-        .append(Event::RunFailed {
-            run_id,
-            code: input.code,
-            reason: input.reason.into(),
-            provider_message: None,
-            too_long: None,
-        })
-        .await?
-        .is_none()
-    {
-        return Ok(RunOutcome::Interrupted);
-    }
-    Ok(RunOutcome::Failed {
-        code: input.code,
-        reason: input.reason.into(),
-    })
+    let written = writer.append(end).await?;
+    Ok(written.is_none().then_some(RunOutcome::Interrupted))
 }
 
 struct FailureJournal<'a> {
@@ -93,8 +115,50 @@ struct FailureJournal<'a> {
     shutdown: &'a CancellationToken,
     context: EventContext,
     previous: Option<Seq>,
+    written: Vec<ServerFrame>,
 }
-impl FailureJournal<'_> {
+impl<'a> FailureJournal<'a> {
+    fn new(
+        sink: &'a dyn EventSink,
+        history: &[ServerFrame],
+        shutdown: &'a CancellationToken,
+    ) -> Self {
+        Self {
+            sink,
+            shutdown,
+            context: EventContext::default(),
+            previous: history.iter().rev().find_map(journal::sequence),
+            written: Vec::new(),
+        }
+    }
+    /// The run of `message`, begun, or the one that has begun already; `None` when there is none, or a shutdown came between.
+    async fn begin(
+        &mut self,
+        history: &[ServerFrame],
+        message: Option<UserTurn>,
+    ) -> Result<Option<RunId>, CoreError> {
+        let point = tqa_context::resume_point(history)?;
+        if message.is_some() && !matches!(point, ResumePoint::Idle { .. }) {
+            return Err(CoreError::Busy);
+        }
+        if let Some(message) = &message {
+            validate_turn(message)?;
+        }
+        if self.shutdown.is_cancelled() {
+            return Ok(None);
+        }
+        let Some((run_id, started)) = self.start(point, history, message).await? else {
+            return Ok(None);
+        };
+        self.context.run_id = Some(run_id.clone());
+        if !started {
+            let run_id = run_id.clone();
+            if self.append(Event::RunStarted { run_id }).await?.is_none() {
+                return Ok(None);
+            }
+        }
+        Ok(Some(run_id))
+    }
     async fn start(
         &mut self,
         point: ResumePoint,
@@ -109,6 +173,11 @@ impl FailureJournal<'_> {
                 let Some(message) = message else {
                     return Ok(None);
                 };
+                if let Some(choice) = super::brief::choice_event(history, &message)
+                    && self.append(choice).await?.is_none()
+                {
+                    return Ok(None);
+                }
                 let Some(seq) = self.append(super::brief::message_event(message)?).await? else {
                     return Ok(None);
                 };
@@ -134,7 +203,7 @@ impl FailureJournal<'_> {
         if self.shutdown.is_cancelled() {
             return Ok(None);
         }
-        let seq = self.sink.emit(event, self.context.clone()).await?;
+        let seq = self.sink.emit(event.clone(), self.context.clone()).await?;
         if seq == Seq::ZERO
             || self
                 .previous
@@ -145,6 +214,13 @@ impl FailureJournal<'_> {
             }));
         }
         self.previous = Some(seq);
+        self.written.push(ServerFrame::Event {
+            seq,
+            run_id: self.context.run_id.clone(),
+            step: self.context.step,
+            ts: LOCAL_PROJECTION_TIMESTAMP.into(),
+            event,
+        });
         Ok(Some(seq))
     }
 }

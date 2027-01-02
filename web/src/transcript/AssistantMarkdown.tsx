@@ -1,11 +1,20 @@
-import { useMemo } from "react";
+import { lazy, Suspense, useContext, useMemo, type ReactNode } from "react";
 import Markdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { useT } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n/translate";
 
+import { AnswerFilesContext } from "./answer-files";
 import { CodeBlock } from "./CodeBlock";
+import {
+  fileNameOf,
+  isPicture,
+  placeFiles,
+  shownFiles,
+  type ShownFile,
+} from "./place-files";
+import type { ShownFiles as ShownList } from "./ShownFiles";
 import "../i18n/deferred-catalogue";
 
 // Only "~~" strikes text out: a model writes a single "~" for "about" ("~30%", "~$5K"), and GitHub's single-tilde
@@ -44,7 +53,61 @@ const elements = [
   "img",
   // Only the streaming caret, which caretAfterLastWord adds: the model's own HTML always stays text.
   "span",
+  // Only what placeFiles adds: a row of the task's files, and a file inside a sentence.
+  "figure",
+  "button",
 ];
+
+// What draws an answer's files loads with the first answer that names one (WEB-E2E-251). Where its code can't load (a tab
+// older than an upgrade, a dropped connection), the answer names them in plain words.
+const ShownFiles = lazy(() =>
+  import("./ShownFiles").then(
+    ({ ShownFiles }) => ({ default: ShownFiles }),
+    (): { default: typeof ShownList } => ({
+      default: ({ files }) => (
+        <p>{files.map(({ path }) => fileNameOf(path)).join(", ")}</p>
+      ),
+    }),
+  ),
+);
+/** Holds the line of the words under a picture. */
+const BLANK = "\u00a0";
+/** The row's places while its code loads: as large as what comes, so the text below stays where it is. */
+function Places({ files }: { files: readonly ShownFile[] }) {
+  return (
+    <ul className="shown-files" aria-hidden="true">
+      {files.slice(0, 4).map(({ path }) =>
+        isPicture(path) ? (
+          <li
+            key={path}
+            data-picture=""
+            data-alone={files.length === 1 || undefined}
+          >
+            <span className="shown-frame" />
+            <span className="shown-words type-label">{BLANK}</span>
+          </li>
+        ) : (
+          <li key={path} data-card="">
+            <span className="shown-card" />
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+/** A file inside a sentence: a link's look, a button's work, as it opens the panel and leads to no address. */
+function FileLink({ path, children }: { path: string; children: ReactNode }) {
+  const files = useContext(AnswerFilesContext);
+  return (
+    <button
+      type="button"
+      className="file-link"
+      onClick={() => files?.onOpenFile(path, { wide: isPicture(path) })}
+    >
+      {children}
+    </button>
+  );
+}
 // A cell this short reads as one value ("2,124 B", "Ready"): it never wraps, so the table layout cannot split it
 // (WEB-U-027). Longer cells wrap between words.
 const SHORT_CELL = 16;
@@ -76,6 +139,17 @@ function components(t: Translate): Components {
           source: typeof src === "string" ? src : "",
         })}
       </span>
+    ),
+    figure: ({ node }) => {
+      const files = shownFiles(node);
+      return (
+        <Suspense fallback={<Places files={files} />}>
+          <ShownFiles files={files} />
+        </Suspense>
+      );
+    },
+    button: ({ node, children }) => (
+      <FileLink path={String(node?.properties.dataFile)}>{children}</FileLink>
     ),
     input: ({ checked }) => (
       <input
@@ -160,11 +234,11 @@ function caretAfterLastWord() {
     });
   };
 }
-const noPlugins: [] = [];
 
 /**
- * Renders a partial answer through an element allow-list; HTML and images remain inert text. While `caret`, the text
- * is still arriving and the caret follows its last word.
+ * Renders a partial answer through an element allow-list; HTML and images from elsewhere remain inert text, and the files
+ * of the answer's own task show as themselves (AnswerFiles). While `caret`, the text is still arriving and the caret
+ * follows its last word.
  */
 export function AssistantMarkdown({
   text,
@@ -175,10 +249,18 @@ export function AssistantMarkdown({
 }) {
   const t = useT();
   const renderers = useMemo(() => components(t), [t]);
+  const showsFiles = useContext(AnswerFilesContext) !== null;
+  // Before the caret: a row takes the place of a line's own words.
+  const plugins = useMemo(() => {
+    const list: NonNullable<Options["rehypePlugins"]> = [];
+    if (showsFiles) list.push([placeFiles, { writing: caret }]);
+    if (caret) list.push(caretAfterLastWord);
+    return list;
+  }, [showsFiles, caret]);
   return (
     <Markdown
       remarkPlugins={remarkPlugins}
-      rehypePlugins={caret ? [caretAfterLastWord] : noPlugins}
+      rehypePlugins={plugins}
       allowedElements={elements}
       unwrapDisallowed
       components={renderers}

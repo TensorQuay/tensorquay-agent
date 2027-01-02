@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{
     CoreError,
+    history_filer::{Making, forget_other_choice, is_cut},
     limits::{RETRY_BASE, RETRY_CAP, SUMMARY_RETRY_ATTEMPTS},
 };
 use futures::StreamExt;
@@ -20,7 +21,7 @@ use tqa_llm::{
 use tqa_types::{
     COMPACT_AT_PERCENT, COMPACT_KEEP_TURNS, COMPACT_LOW_WATER_PERCENT,
     COMPACTION_DEFAULT_OUTPUT_TOKENS, COMPACTION_OUTPUT_TOKENS, COMPACTION_VERSION,
-    CompactionSource, CompactionSummary, Event, ServerFrame,
+    CompactionSource, CompactionSummary, ErrorCode, Event,
 };
 
 /// Opens the data block that carries the conversation to the summary call.
@@ -34,8 +35,25 @@ impl Execution<'_> {
     /// Replaces older turns with a summary when the next request would need more than
     /// [`COMPACT_AT_PERCENT`] of the input capacity. Nothing is written if the summary call is
     /// cancelled; a retryable transport failure is retried up to [`SUMMARY_RETRY_ATTEMPTS`] times, and an unusable reply
-    /// falls back to the deterministic summary at once. Whether anything was replaced.
+    /// falls back to the deterministic summary at once. A long first message that this run shows whole is cut again before any
+    /// summary is made (CORE-E-071). Whether the next request is any smaller.
     pub(super) async fn compact_if_needed(&mut self, attempt: u32) -> Result<bool, Stop> {
+        let (mut needed, mut capacity) = self.need().await?;
+        if !over_threshold(needed, capacity) {
+            return Ok(false);
+        }
+        let cut = self.first_message_cut_again();
+        if cut {
+            (needed, capacity) = self.need().await?;
+            if !over_threshold(needed, capacity) {
+                return Ok(true);
+            }
+        }
+        Ok(self.fold(needed, capacity, attempt).await? || cut)
+    }
+
+    /// What the next request needs with all it carries, and the input capacity.
+    async fn need(&self) -> Result<(u64, u32), Stop> {
         let (needed, capacity) = request::measure(self).await?;
         let needed = needed
             .saturating_add(self.image_tokens().await?)
@@ -43,9 +61,11 @@ impl Execution<'_> {
             .saturating_add(self.picture_tokens()?)
             .saturating_add(self.pdf_page_tokens()?)
             .saturating_add(self.read_sound_tokens().await?);
-        if needed.saturating_mul(100) <= u64::from(capacity).saturating_mul(COMPACT_AT_PERCENT) {
-            return Ok(false);
-        }
+        Ok((needed, capacity))
+    }
+
+    /// Replaces older turns with a summary, now that the next request needs `needed` tokens, if one can help. Whether any was.
+    async fn fold(&mut self, needed: u64, capacity: u32, attempt: u32) -> Result<bool, Stop> {
         let floor = u64::from(request::capacity_at_floor(self)?);
         // Too few turns to fold as usual while the request fits: nothing to fold yet (CORE-U-073 folds fewer only to
         // make a request fit).
@@ -76,9 +96,7 @@ impl Execution<'_> {
         // Even the fewest turns kept leave the need over the threshold while the request still fits: a compaction
         // would only cost a summary call and detail, and come again next step. It waits until the request no longer
         // fits, when it makes it fit (CORE-U-073).
-        if needed <= floor
-            && after.saturating_mul(100) > u64::from(capacity).saturating_mul(COMPACT_AT_PERCENT)
-        {
+        if needed <= floor && over_threshold(after, capacity) {
             tracing::debug!("compaction: waits, as it can't bring the request under the threshold");
             return Ok(false);
         }
@@ -121,10 +139,12 @@ impl Execution<'_> {
                 output_bytes(self.summary_output(capacity, window)?)
             }
         };
+        // Of this run's own view nothing gets into the journal, whoever repeated it.
+        tqa_context::forget_being_made(&mut summary);
         shorten(&mut summary, room);
         // The replaced turns go to the task's history file first, so the summary can name it and the model can search
         // it later (CORE-E-043). A write that fails names nothing; the next one brings what is missing (CORE-E-046).
-        let filed = self.keep_history(Some(plan)).await?;
+        let filed = self.keep_history(Some(plan)).await? == Making::Done;
         if filed {
             name_history(
                 &mut summary,
@@ -141,29 +161,162 @@ impl Execution<'_> {
             first_message_filed: filed && plan.files_first_message(),
         })
         .await?;
+        if !filed {
+            self.first_message_whole().await?;
+        }
         Ok(())
     }
 
-    /// Before a run's first step: completes the history file, and names it in the newest summary, which was perhaps made
+    /// Gives the model the task's long first message whole while no summary can send it to the file with the rest (CORE-E-071), as
+    /// after going back until the new file is made. Only in what this run works with, and only while the whole request with it
+    /// stays under where a summary would begin: else it would cost summaries that can't help, and a task whose file can never be
+    /// made would be stuck (CORE-E-047). It then stays cut to the run's end, and its note says that the rest can't be read just now.
+    async fn first_message_whole(&mut self) -> Result<(), Stop> {
+        if self.first_message_stays_cut || !tqa_context::first_message_filed(&self.frames)? {
+            return Ok(());
+        }
+        let said = tqa_context::first_message_not_filed(&mut self.frames);
+        self.unfiled.extend(said);
+        let (needed, capacity) = self.need().await?;
+        if over_threshold(needed, capacity) {
+            self.first_message_cut_again();
+        }
+        Ok(())
+    }
+
+    /// Cuts the first message again that this run shows whole, to its end. Whether it was whole.
+    fn first_message_cut_again(&mut self) -> bool {
+        let said = std::mem::take(&mut self.unfiled);
+        if said.is_empty() {
+            return false;
+        }
+        tqa_context::first_message_filed_again(&mut self.frames, &said);
+        self.first_message_stays_cut = true;
+        true
+    }
+
+    /// Whether the history file lies in the workspace and says that it begins with the task's first message.
+    async fn file_has_the_first_message(&self) -> Result<bool, Stop> {
+        let Some(directory) = self.runner.spill_dir.parent().map(Into::into) else {
+            return Ok(false);
+        };
+        let directory: std::path::PathBuf = directory;
+        let filed = self
+            .watch()
+            .wait(tokio::task::spawn_blocking(move || {
+                tqa_context::filed(&directory)
+            }))
+            .await?;
+        Ok(filed
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+            .is_some_and(|filed| filed.first_message))
+    }
+
+    /// Before a run asks the model anything, when what is left out of the task was ever chosen (ADR-0048). A choice that the
+    /// journal doesn't bear out fails the run: nothing is sent, neither with everything in it nor with a part left out that the
+    /// person didn't name. And a history file made for another choice goes at once, since the agent may search it (CORE-E-055).
+    pub(super) async fn follow_choice(&mut self) -> Result<(), Stop> {
+        let Some((choice, parts)) = tqa_context::last_choice(&self.frames) else {
+            return Ok(());
+        };
+        let nothing_out = parts.is_empty();
+        if tqa_context::needs_the_whole(&self.frames)? {
+            // The runtime loads it again before the run; this is only for one that didn't.
+            return Err(Stop::Failed(
+                ErrorCode::Internal,
+                "what was left out of this task needs a part of it that isn't loaded; nothing was sent".into(),
+            ));
+        }
+        if !tqa_context::choice_is_readable(&self.frames)? {
+            // A gateway from before the code couldn't read the event at all.
+            let code = if self.runner.gateway_revision >= Some(tqa_types::LEFT_OUT_REVISION) {
+                ErrorCode::LeftOutUnreadable
+            } else {
+                ErrorCode::Internal
+            };
+            self.failure = Some(tqa_types::RunFailure::ActionNeeded);
+            return Err(Stop::Failed(
+                code,
+                "what was left out of this task can't be read; nothing was sent".into(),
+            ));
+        }
+        let parent = self.runner.spill_dir.parent();
+        let Some(directory) = parent.map(std::path::Path::to_path_buf) else {
+            return Ok(());
+        };
+        let making = match &self.runner.filer {
+            Some(filer) => self.watch().wait(filer.stop_other(choice)).await?,
+            None => false,
+        };
+        let gone = self
+            .watch()
+            .wait(tokio::task::spawn_blocking(move || {
+                forget_other_choice(&directory, choice, making)
+            }))
+            .await?;
+        if matches!(gone, Ok(Ok(()))) || nothing_out {
+            return Ok(());
+        }
+        tracing::warn!("the history file of another choice could not be removed");
+        Err(Stop::Failed(
+            ErrorCode::Internal,
+            "the task's history file still holds what was left out and can't be removed; nothing was sent. Make the workspace's .tqa folder \
+             writable, or bring everything back, then send the message again"
+                .into(),
+        ))
+    }
+
+    /// Before a run's first step: completes the history file, and names it in the summary that counts, which was perhaps made
     /// without one, or nothing would send the model there before the next summary. Only in what this run works with; the
     /// journal stays as it is, and the next run does the same (CORE-E-046).
     pub(super) async fn catch_up_history(&mut self) -> Result<(), Stop> {
-        if self.keep_history(None).await? {
-            let path = tqa_context::history_path(&self.runner.conversation_id);
-            let mut newest_first = self.frames.iter_mut().enumerate().rev();
-            let newest = newest_first.find_map(|(index, frame)| match frame {
-                ServerFrame::Event {
-                    event: Event::Compaction { summary, .. },
-                    ..
-                } => Some((index, summary)),
-                _ => None,
-            });
-            if let Some((index, summary)) = newest {
-                self.renamed = Some((index, summary.clone()));
+        let conversation = &self.runner.conversation_id;
+        let whole = tqa_context::history_path(conversation);
+        let being_made = tqa_context::history_path_being_made(conversation);
+        // While it is being made, the model hears that, and isn't sent to a file that isn't there.
+        let path = match self.keep_history(None).await? {
+            Making::Done => Some(whole.clone()),
+            Making::Beside => Some(being_made),
+            Making::Failed => None,
+        };
+        let Some(seq) = tqa_context::summary_that_counts(&self.frames)? else {
+            return Ok(());
+        };
+        let names = tqa_context::summary_mut(&mut self.frames, seq)
+            .is_some_and(|summary| summary.key_paths.contains(&whole));
+        // What the journal names is said only of a file that is there: going back takes the old one away (CORE-E-068).
+        let stays = path.is_none() && names && self.history_is_there().await?;
+        if let Some(summary) = tqa_context::summary_mut(&mut self.frames, seq) {
+            self.renamed = Some((seq, summary.clone()));
+            tqa_context::forget_being_made(summary);
+            // One that is named keeps its place: moved, it would change what the provider has cached (CORE-E-072).
+            let keeps = stays || path.as_ref() == Some(&whole);
+            summary.key_paths.retain(|path| keeps || *path != whole);
+            if let Some(path) = path {
                 name_history(summary, path, usize::MAX);
             }
         }
-        Ok(())
+        let sent_there = tqa_context::summary_mut(&mut self.frames, seq)
+            .is_some_and(|summary| summary.key_paths.contains(&whole));
+        if sent_there && self.file_has_the_first_message().await? {
+            return Ok(());
+        }
+        self.first_message_whole().await
+    }
+
+    /// Whether the task's history file lies in the workspace, however old.
+    async fn history_is_there(&self) -> Result<bool, Stop> {
+        let Some(directory) = self.runner.spill_dir.parent() else {
+            return Ok(false);
+        };
+        let file = directory.join("history.md");
+        let there = self
+            .watch()
+            .wait(tokio::task::spawn_blocking(move || file.is_file()))
+            .await?;
+        Ok(there.unwrap_or(false))
     }
 
     /// Keeps the task's history file, beside the spill folder, complete: through `plan`'s replaced turns, or, before a
@@ -174,17 +327,18 @@ impl Execution<'_> {
     pub(super) async fn keep_history(
         &mut self,
         plan: Option<&CompactionPlan>,
-    ) -> Result<bool, Stop> {
+    ) -> Result<Making, Stop> {
         let summarised = tqa_context::summarised_through(&self.frames);
         let wanted = plan.map(|plan| plan.through_seq).or(summarised);
         let parent = self.runner.spill_dir.parent();
         let Some((through, directory)) = wanted.zip(parent.map(std::path::Path::to_path_buf))
         else {
-            return Ok(false);
+            return Ok(Making::Failed);
         };
         // The task's long first message belongs into the file when this summary is to cut it, or an earlier one did.
         let first_message = plan.is_some_and(CompactionPlan::files_first_message)
             || tqa_context::first_message_filed(&self.frames)?;
+        let choice = tqa_context::last_choice(&self.frames).map(|(seq, _)| seq);
         let place = directory.clone();
         let filed = self
             .watch()
@@ -192,24 +346,33 @@ impl Execution<'_> {
                 tqa_context::filed(&place)
             }))
             .await?;
-        // One that can't be read, or lacks the first message, is written anew, or not at all.
+        // One that can't be read, is of another choice or lacks the first message, is written anew, or not at all.
         let found = filed
             .ok()
             .and_then(Result::ok)
             .flatten()
-            .filter(|found| found.first_message || !first_message);
+            .filter(|found| found.choice == choice && (found.first_message || !first_message));
         let first_message = first_message || found.is_some_and(|found| found.first_message);
         let filed = found.map(|found| found.through);
         // Ahead of the journal: a summary wrote its section and stopped before it was journaled.
         if filed == Some(through) || (plan.is_none() && filed > summarised) {
-            return Ok(true);
+            return Ok(Making::Done);
         }
-        let append = plan.is_some() && filed.is_some() && filed == summarised;
-        let mut text = if append {
-            String::new()
-        } else {
-            tqa_context::recorded_history_with(&self.frames, first_message)?
-        };
+        let mut append = plan.is_some() && filed.is_some() && filed == summarised;
+        let mut text = String::new();
+        if !append {
+            match self.made_from_pages(&directory, first_message).await? {
+                None => match tqa_context::recorded_history_with(&self.frames, first_message) {
+                    Ok(recorded) => text = recorded,
+                    // The memory lacks turns that belong into it.
+                    Err(_) if is_cut(&self.frames) => return Ok(Making::Failed),
+                    Err(error) => return Err(error.into()),
+                },
+                // What is there now is complete through the last summary; this one's section goes behind it.
+                Some(Making::Done) if plan.is_some() => append = true,
+                Some(making) => return Ok(making),
+            }
+        }
         if let Some(plan) = plan {
             text.push_str(&tqa_context::history_section(
                 through,
@@ -222,18 +385,50 @@ impl Execution<'_> {
                 let filed = tqa_context::Filed {
                     through,
                     first_message,
+                    choice,
                 };
                 tqa_context::write_history_as(&directory, &text, append, filed)
             }))
             .await?;
         match written {
-            Ok(Ok(())) => Ok(true),
+            Ok(Ok(())) => Ok(Making::Done),
             Ok(Err(error)) => {
                 tracing::warn!(%error, "compaction: the history file could not be written");
-                Ok(false)
+                Ok(Making::Failed)
             }
-            Err(_) => Ok(false),
+            Err(_) => Ok(Making::Failed),
         }
+    }
+
+    /// Makes the file from the stored journal, where the memory holds only the end of the task, or the task is long; `None` when
+    /// it is to be made from memory, as there is no summary yet or no stored journal to ask for (CORE-E-051).
+    async fn made_from_pages(
+        &self,
+        directory: &std::path::Path,
+        first_message: bool,
+    ) -> Result<Option<Making>, Stop> {
+        let events = self
+            .frames
+            .iter()
+            .rev()
+            .find_map(super::journal::sequence)
+            .unwrap_or(tqa_types::Seq::ZERO);
+        let Some((filer, through)) = self
+            .runner
+            .filer
+            .as_ref()
+            .zip(tqa_context::summarised_through(&self.frames))
+            .filter(|(filer, _)| is_cut(&self.frames) || filer.is_long(events))
+        else {
+            return Ok(None);
+        };
+        let wanted = tqa_context::Filed {
+            through,
+            first_message,
+            choice: tqa_context::last_choice(&self.frames).map(|(seq, _)| seq),
+        };
+        let making = filer.make(directory.to_path_buf(), wanted, events);
+        Ok(Some(self.watch().wait(making).await?))
     }
 
     /// Returns the model's summary, `None` when it is unusable, or the run's interruption.
@@ -348,6 +543,7 @@ impl Execution<'_> {
         let delay = retry_after.min(RETRY_CAP);
         if throttles.report(delay, self.runner.clock.now()) {
             self.emit(Event::ProviderRetry {
+                provider_code: None,
                 attempt: step_attempt,
                 delay_ms: millis(delay),
                 reason: super::model::provider_reason(error),
@@ -451,6 +647,11 @@ fn name_history(summary: &mut CompactionSummary, path: String, room: usize) {
     }
     summary.key_paths.push(path);
     shorten(summary, room);
+}
+
+/// Whether a request that needs `needed` tokens is past the point where a summary is made.
+fn over_threshold(needed: u64, capacity: u32) -> bool {
+    needed.saturating_mul(100) > u64::from(capacity).saturating_mul(COMPACT_AT_PERCENT)
 }
 
 /// The bytes that `tokens` of output hold, as the runtime estimates.

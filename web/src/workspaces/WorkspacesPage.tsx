@@ -8,6 +8,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
 import { searchText } from "../api/search-text";
+import {
+  createWorkspace,
+  forkWorkspace,
+  updateWorkspace,
+} from "../api/workspace-changes";
 import { useConversationStart } from "../conversations/StartProvider";
 import { useConversationList } from "../conversations/use-conversation-list";
 import { useT } from "../i18n/I18nProvider";
@@ -200,7 +205,7 @@ export function WorkspacesPage() {
   const rename = (workspace: Workspace) => ({
     onCommit: async (name: string) => {
       try {
-        await api.updateWorkspace(workspace.id, { name });
+        await updateWorkspace(api, workspace.id, { name });
         await cache.invalidateQueries({ queryKey: ["workspaces"] });
         return true;
       } catch {
@@ -214,7 +219,7 @@ export function WorkspacesPage() {
     onEnd: () => setRenaming(null),
   });
   async function fork(source: Workspace, name: string) {
-    const copy = await api.forkWorkspace(source.id, { name });
+    const copy = await forkWorkspace(api, source.id, { name });
     prepend(copy);
     // The server has only begun it: how it ends is on the copy's own row (WEB-U-876).
     toastStore.push({
@@ -342,7 +347,7 @@ export function WorkspacesPage() {
           title={t("workspaces.new")}
           confirm={t("workspaces.create")}
           onSubmit={async (name) => {
-            const created = await api.createWorkspace({ name });
+            const created = await createWorkspace(api, { name });
             prepend(created);
           }}
           onClose={() => setOpen(null)}

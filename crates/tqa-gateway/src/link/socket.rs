@@ -130,6 +130,25 @@ async fn run(
     end
 }
 
+/// What a run's end sets off beside the link, each in the background.
+fn after_run(state: &Arc<State>, conversation: &ConversationId, completed: bool, cut: Option<i64>) {
+    // A completed run may be the task's first: it may then get a short title (GW-I-138).
+    if completed {
+        crate::relay::title::after_first_run(state, conversation);
+        // With long-term memory on, the task's digest (ADR-0041), in the background.
+        crate::files::digest::after_run(state, conversation);
+    }
+    if cut.is_some() {
+        // Another task may wait for this run's answer (GW-I-682), also when the next run has begun by the time that is
+        // looked for (GW-I-698).
+        state.tasks.spawn(crate::task_messages::run_ended(
+            Arc::clone(state),
+            conversation.clone(),
+            cut,
+        ));
+    }
+}
+
 /// Acts on one received runtime frame's outcome; nothing here waits on the store.
 async fn inbound(
     socket: &mut WebSocket,
@@ -165,21 +184,7 @@ async fn inbound(
                 completed,
                 cut,
             } => {
-                // A completed run may be the task's first: it may then get a short title (GW-I-138).
-                if completed {
-                    crate::relay::title::after_first_run(state, conversation);
-                    // With long-term memory on, the task's digest (ADR-0041), in the background.
-                    crate::files::digest::after_run(state, conversation);
-                }
-                if cut.is_some() {
-                    // Another task may wait for this run's answer (GW-I-682), also when the next run has begun by the time
-                    // that is looked for (GW-I-698).
-                    state.tasks.spawn(crate::task_messages::run_ended(
-                        Arc::clone(state),
-                        conversation.clone(),
-                        cut,
-                    ));
-                }
+                after_run(state, conversation, completed, cut);
                 // A lifecycle event is journaled, so the conversation already has history.
                 super::session::notice(state, conversation, sandbox, true)
             }
@@ -187,6 +192,13 @@ async fn inbound(
             super::Received::Wake(wake) => {
                 crate::watchers::woke(state, conversation, *wake);
                 Ok(())
+            }
+            super::Received::WatcherStopped(watcher) => {
+                crate::watchers::waiting::stopped(state, conversation, watcher);
+                Ok(())
+            }
+            super::Received::Watchers(watchers) => {
+                crate::watchers::now::said(state, conversation, registration.generation, watchers)
             }
             super::Received::Busy(frame) => {
                 if state.manager.busy_refused(conversation) {

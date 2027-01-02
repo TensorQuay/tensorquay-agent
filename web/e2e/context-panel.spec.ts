@@ -10,7 +10,7 @@ async function run(page: Page, text: string) {
   });
 }
 
-// FR-11: the Context tab shows what the latest run loaded, in plain words, reachable by keyboard (WEB-U-046).
+// FR-11: what the latest run loaded, in plain words, from the task's menu and by keyboard (WEB-U-046, WEB-U-902).
 for (const [width, theme] of [
   [1280, "light"],
   [1440, "dark"],
@@ -26,13 +26,25 @@ for (const [width, theme] of [
       await toggle.click();
     const panel = page.getByRole("complementary", { name: "Files" });
     const tabs = panel.getByRole("tablist", { name: "Task views" });
-    // The tab is there only once a run has loaded something.
-    await expect(tabs.getByRole("tab", { name: "Context" })).toHaveCount(0);
+    const more = page
+      .getByRole("button", { name: /^More actions for / })
+      .last();
+    const item = page.getByRole("menuitem", { name: "What the agent read" });
+    // The entry is there only once a run has loaded something.
+    await more.click();
+    await expect(page.getByRole("menuitem").first()).toBeVisible();
+    await expect(item).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await run(page, "Load the context");
-    await tabs.getByRole("tab", { name: "Files" }).focus();
-    await page.keyboard.press("ArrowLeft");
-    await expect(tabs.getByRole("tab", { name: "Context" })).toBeFocused();
-    const view = panel.getByRole("tabpanel", { name: "Context" });
+    await expect(tabs.getByRole("tab")).toHaveText(["Files", "Changes"]);
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await item.focus();
+    await page.keyboard.press("Enter");
+    const view = panel.getByRole("region", { name: "What the agent read" });
+    await expect(
+      panel.getByRole("heading", { name: "What the agent read" }),
+    ).toBeVisible();
     const files = view.getByRole("region", { name: "Instructions · 2" });
     await expect(files.getByRole("listitem")).toHaveText([
       "AGENTS.md",

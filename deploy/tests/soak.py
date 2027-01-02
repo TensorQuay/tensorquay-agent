@@ -175,6 +175,8 @@ def covered(kinds_per_conversation, kinds=FAULT_KINDS):
 
 class Soak:
     """Own readers, lifecycle audits, the seeded schedule and bounded evidence files."""
+    ended_on_demand = False
+
     def __init__(self, stack, options):
         self.stack, self.options = stack, options
         stack.on_slow = self.record_slow
@@ -752,6 +754,15 @@ class Soak:
         self.log("resources", **sample, driver_threads=threading.active_count(), cursors=[client.receipts.last_seq for client in self.clients],
                  completed=[audit.completed for audit in self.audits])
 
+    def end_asked(self, elapsed, made):
+        """Whether the operator just asked for the end: a file `end-now` in the run's folder. The chaos ends here, with the
+        faults made so far as its plan; the drain and every end check follow, and the result says so."""
+        if self.ended_on_demand or not (self.stack.output / "end-now").exists():
+            return False
+        self.ended_on_demand, self.seconds, self.plan = True, elapsed, self.plan[:made]
+        self.log("ended_on_demand", seconds=elapsed, faults=made)
+        return True
+
     def exercise(self):
         self.started = time.monotonic()
         self.log_start = self.log_last = time.time()
@@ -765,6 +776,8 @@ class Soak:
             self.mix.check()
             now = time.monotonic()
             elapsed = now - self.started
+            if self.end_asked(elapsed, next_fault):
+                deadline = now + DRAIN_SECONDS
             if next_fault < len(self.plan) and elapsed >= self.plan[next_fault]["at"] and \
                     not soak_vm_cuts.holds_others(self.pending, self.options.rehearsal):
                 self.inject(self.plan[next_fault])
@@ -796,9 +809,10 @@ class Soak:
         require(covered([set(conversation["faults"]) for conversation in conversations],
                         {kind for kind, _ in planned}), "missing fault kind")
         if "vm_link_cut" in self.kinds:
-            soak_vm_cuts.check(self.faults, soak_vm_cuts.enough(self.options.hours, self.options.rehearsal))
+            hours = self.seconds // HOUR if self.ended_on_demand else self.options.hours
+            soak_vm_cuts.check(self.faults, soak_vm_cuts.enough(hours, self.options.rehearsal))
         orphans = self.orphans({conversation["id"] for conversation in conversations})
-        # M5 is judged on the 24 h run's one 12 h gateway lifetime (hours 12–24, free of restarts); the 2 h run has no
+        # M5 is judged on the 24 h run's one 12 h gateway lifetime (hours 0–12, free of restarts); the 2 h run has no
         # lifetime of 4 h and reports growth as not judged.
         problem = missed_sample_problem(self.missed_samples, len(self.samples) + self.missed_samples)
         require(problem is None, problem or "")
@@ -811,7 +825,8 @@ class Soak:
         mix = self.mix.finish()
         if mix is not None:
             mix.update(desktop_image=self.stack.desktop, network_pool=self.stack.network_pool)
-        return {"status": "passed", "gate_evidence": self.stack.evidence(self.options.rehearsal),
+        return {"status": "passed", "ended_on_demand": self.ended_on_demand,
+                "gate_evidence": self.stack.evidence(self.options.rehearsal) and not self.ended_on_demand,
                 **({"mix": mix} if mix is not None else {}),
                 "seed": self.options.seed,
                 "growth": growth, "orphans": orphans, "disk_replacements": self.disk_replacements,
@@ -892,13 +907,16 @@ def main():
                         help="a Desktop task every MIN minutes beside the slots (soak_mix); off unless given")
     parser.add_argument("--watchers-every", type=int, metavar="MIN",
                         help="a watcher and a task message every MIN minutes beside the slots (soak_mix); off unless given")
+    parser.add_argument("--returns-every", type=int, metavar="MIN",
+                        help="a task that shows files and goes back every MIN minutes beside the slots (soak_mix); off unless given")
     # Test-only: rotate each conversation after this many responses, to prove the generation path in a rehearsal.
     parser.add_argument("--rotate-after", type=int, help=argparse.SUPPRESS)
     options = parser.parse_args()
     run_seconds(options.hours, options.rehearsal)
     soak_real.check_mode(options.model, options.hours, options.rehearsal, options.conversations)
     check_rotate_after(options.rotate_after, options.rehearsal)
-    options.mix = soak_mix.MixOptions(options.teams_every, options.desktops_every, options.watchers_every)
+    options.mix = soak_mix.MixOptions(options.teams_every, options.desktops_every, options.watchers_every,
+                                      options.returns_every)
     soak_mix.check_mix(options.mix, options.backend, options.model)
     # The real-model run keeps to reconnect faults and hourly restarts: the GPU slot is not where the engine and the
     # database are also stressed.

@@ -1,6 +1,6 @@
 //! GW-I-633: a message is known as one whatever its size: also where the events' table holds only the place of its file.
 //! GW-I-698: a run's end is looked at by its place, whatever has begun since.
-use super::{cut_short, messages, unanswered_files};
+use super::{Message, cut_short, messages, unanswered_files};
 use crate::{GatewayConfig, storage::Storage};
 use sqlx::PgPool;
 use std::{
@@ -68,7 +68,7 @@ async fn record(
     let run = match &event {
         Event::RunStarted { run_id }
         | Event::RunCompleted { run_id }
-        | Event::RunCancelled { run_id } => Some(run_id.clone()),
+        | Event::RunCancelled { run_id, .. } => Some(run_id.clone()),
         _ => None,
     };
     let lifecycle = match &event {
@@ -172,13 +172,10 @@ async fn gw_i_633_a_message_is_known_whatever_its_size(pool: PgPool) -> Result<(
     }
     let mut connection = pool.acquire().await?;
     let (all, log) = log_of(messages(&mut connection, &storage, task, (0, None))).await?;
-    let stored: Vec<time::OffsetDateTime> =
-        sqlx::query_scalar("SELECT created_at FROM events WHERE conversation_id = $1 ORDER BY seq")
-            .bind(task)
-            .fetch_all(&pool)
-            .await?;
-    // The third is the watcher's end; the fourth's file is gone.
-    assert_eq!(all?, [stored[0], stored[1], stored[3]]);
+    let known = |found: Vec<Message>| -> Vec<(i64, bool)> {
+        found.iter().map(|found| (found.seq, found.read)).collect()
+    };
+    assert_eq!(known(all?), [(1, true), (2, true), (4, false)]);
     // The log says which event of which task, and nothing of what it holds.
     assert_eq!(log.lines().count(), 1, "{log}");
     assert!(
@@ -187,7 +184,7 @@ async fn gw_i_633_a_message_is_known_whatever_its_size(pool: PgPool) -> Result<(
     );
     assert!(!log.contains(TEXT), "{log}");
     let between = messages(&mut connection, &storage, task, (1, Some(4))).await?;
-    assert_eq!(between, [stored[1]], "neither end is in it");
+    assert_eq!(known(between), [(2, true)], "neither end is in it");
     Ok(())
 }
 
@@ -271,7 +268,13 @@ async fn gw_i_698_a_run_cut_short_is_found_after_the_next_one_began(pool: PgPool
     for (seq, event) in [
         (1, message()),
         (2, started(&first)),
-        (3, Event::RunCancelled { run_id: first }),
+        (
+            3,
+            Event::RunCancelled {
+                run_id: first,
+                cause: None,
+            },
+        ),
         (4, message()),
         (5, started(&second)),
     ] {

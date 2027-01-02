@@ -1,4 +1,5 @@
 import { ApiError } from "../api/error";
+import "../auth/catalogue";
 import type { MessageKey, Translate } from "../i18n/translate";
 
 /** Account failures the reader can act on, in their words; anything else keeps the generic error copy. */

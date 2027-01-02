@@ -44,7 +44,7 @@ impl Tasks {
     }
 
     /// `task`'s turn is stored: called once that is committed.
-    pub(super) fn waits(&self, task: Uuid) {
+    pub(crate) fn waits(&self, task: Uuid) {
         *self.lock().entry(task).or_default() += 1;
     }
 
@@ -59,6 +59,27 @@ impl Tasks {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, u64>> {
         self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Whether `conversation`'s workspace takes no turn that no person sent, as `store::run_ready` has it.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn full(
+    connection: &mut sqlx::PgConnection,
+    conversation: Uuid,
+    config: &crate::GatewayConfig,
+) -> Result<bool, GatewayError> {
+    let workspace = sqlx::query!(
+        "SELECT COALESCE(w.size_bytes,0) AS \"size!\", w.quota_bytes, c.backend FROM workspaces w \
+         JOIN conversations c ON c.workspace_id=w.id WHERE c.id=$1",
+        conversation
+    )
+    .fetch_one(connection)
+    .await?;
+    let quota = crate::workspaces::quota(config, workspace.quota_bytes);
+    Ok(workspace.backend != "firecracker"
+        && u64::try_from(workspace.size).is_ok_and(|size| size > quota))
 }
 
 /// Whether a turn is told once only: the gateway's own (`wake`), of a watcher or of another task's message.
@@ -184,6 +205,34 @@ async fn go(state: &State, task: Uuid) -> Result<(), GatewayError> {
         .await?;
         if active.as_deref() != Some("active") {
             return Ok(());
+        }
+        // Behind a refused run a watcher's reports wait with the others: they would be refused as well (GW-I-727).
+        if crate::watchers::waiting::refused(&mut transaction, task).await? {
+            // The lock of the places, then the rows, as a cancel takes them (GW-I-734).
+            crate::db::queue(
+                &mut transaction,
+                crate::db::Queue::Key(crate::watchers::waiting::PLACES),
+            )
+            .await?;
+            sqlx::query!(
+                "UPDATE idempotency SET execution_status='waiting',held=false,updated_at=CURRENT_TIMESTAMP \
+                 WHERE conversation_id=$1 AND execution_status='failed' AND execution_error IS NULL AND held \
+                 AND (key LIKE 'watcher-wake:%' OR key LIKE 'watchers-ended:%')",
+                task
+            )
+            .execute(&mut *transaction)
+            .await?;
+            let more = sqlx::query_scalar!(
+                "SELECT EXISTS(SELECT 1 FROM idempotency WHERE conversation_id=$1 AND execution_status='failed' \
+                 AND execution_error IS NULL AND held) AS \"more!\"",
+                task
+            )
+            .fetch_one(&mut *transaction)
+            .await?;
+            if !more {
+                transaction.commit().await?;
+                return Ok(());
+            }
         }
         let (admission, _slot) = state.manager.admit(&mut transaction, task).await?;
         let gone = sqlx::query!(

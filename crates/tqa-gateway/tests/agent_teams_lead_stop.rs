@@ -52,6 +52,7 @@ async fn gw_i_250_stop_on_the_leads_run_leaves_the_team_and_its_helpers_working(
                     ts: "2026-01-01T00:00:01Z".into(),
                     event: tqa_types::Event::RunCancelled {
                         run_id: "r-1".parse()?,
+                        cause: None,
                     },
                 },
             )

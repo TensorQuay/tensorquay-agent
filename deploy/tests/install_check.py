@@ -2,8 +2,8 @@
 
 The installer stays exactly as users run it: it pulls the release its checkout is tagged with, through
 deploy/pull-images.sh. So the check gives it a release of the images under test:
-- a registry of its own on a free loopback port, holding TQA_RUNTIME_IMAGE, TQA_GATEWAY_IMAGE and TQA_WEB_IMAGE
-  under the release's names;
+- a registry of its own on a free loopback port, holding TQA_RUNTIME_IMAGE, TQA_GATEWAY_IMAGE, TQA_WEB_IMAGE
+  and TQA_FAKE_MODEL_IMAGE under the release's names;
 - a clone of this checkout's commit with one release tag of its own (the clone has no remote, so the tag goes
   nowhere).
 
@@ -18,13 +18,12 @@ own name, pool, port and folder, and checks the person's view:
 - the folder and its secret files are private;
 - no secret appears in anything the installer printed.
 
-The engine is shared, so the check moves no one else's tags for good: pull-images.sh retags tqa-runtime:base and
-:minimal, and the installer builds tqa-fake-model:local. Their IDs are written to the output folder before the first
-change and restored at the end; after a hard kill, that file is the restore by hand. Everything the check starts
+The engine is shared, so the check moves no one else's tags for good: pull-images.sh retags tqa-runtime:base,
+:minimal and tqa-fake-model:local. Their IDs are written to the output folder before the first change and restored at the end; after a hard kill, that file is the restore by hand. Everything the check starts
 carries its name and is removed at the end.
 
 Usage: TQA_DOCKER_TESTS=1 TQA_GATEWAY_IMAGE=<id> TQA_WEB_IMAGE=<id> TQA_RUNTIME_IMAGE=<id> \
-  python3 deploy/tests/install_check.py --output DIR
+  TQA_FAKE_MODEL_IMAGE=<id> python3 deploy/tests/install_check.py --output DIR
 """
 import argparse
 import hashlib
@@ -52,9 +51,10 @@ import shell  # noqa: E402
 # The registry image, by digest, never pulled here: the check needs no network beyond this engine.
 REGISTRY = "registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
 TOYBOX = "tianon/toybox:0.8.14@sha256:8fe8776eca4b6dabdee10f3522ae0ab9c51dbac70aaff9dfd377eac548f8e7f7"
-# The shared tags the installer's steps move: pull-images.sh's runtime tags and the installer's test model build.
+# The shared tags pull-images.sh moves: the runtime's and the test model's.
 SHARED_TAGS = ("tqa-runtime:base", "tqa-runtime:minimal", "tqa-fake-model:local")
-IMAGES = {"runtime": "TQA_RUNTIME_IMAGE", "gateway": "TQA_GATEWAY_IMAGE", "web": "TQA_WEB_IMAGE"}
+IMAGES = {"runtime": "TQA_RUNTIME_IMAGE", "gateway": "TQA_GATEWAY_IMAGE", "web": "TQA_WEB_IMAGE",
+          "fake-model": "TQA_FAKE_MODEL_IMAGE"}
 EMAIL = "inst-check@example.org"
 INSTALL_SECONDS, TASK_SECONDS = 1500, 180
 # A sandbox pool outside the first installation's 10.213.0.0/16 (the installer refuses that one) and the test
@@ -229,7 +229,7 @@ class Check:
         self.password_file.write_text(self.password + "\n")
         self.password_file.chmod(0o600)
         env = dict(self.env, TQA_IMAGE_REGISTRY=registry)
-        # --no-workstation: the check's registry holds the three images under test, not Workstation (INST-U-004
+        # --no-workstation: the check's registry holds the images under test, not Workstation (INST-U-004
         # pulls it by default; its own tests cover that, and the release checks install with it).
         args = ["deploy/install.sh", "--yes", "--fake-model", "--no-workstation", "--admin-email", EMAIL,
                 "--admin-password-file", str(self.password_file), "--install-dir", str(self.install_dir), "--name",

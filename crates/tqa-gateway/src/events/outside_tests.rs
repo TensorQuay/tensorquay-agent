@@ -96,6 +96,7 @@ fn cancelled(seq: u64, run: &str) -> Result<ServerFrame> {
         Some(run),
         Event::RunCancelled {
             run_id: run.parse()?,
+            cause: None,
         },
     )
 }
@@ -128,7 +129,7 @@ async fn lifecycle(events: &EventStore, id: &ConversationId) -> Result<(Vec<Stri
         contiguous &= *seq == u64::try_from(index + 1)?.into();
         match event {
             Event::RunStarted { run_id } => seen.push(format!("started {run_id}")),
-            Event::RunCancelled { run_id } => seen.push(format!("cancelled {run_id}")),
+            Event::RunCancelled { run_id, .. } => seen.push(format!("cancelled {run_id}")),
             _ => {}
         }
     }

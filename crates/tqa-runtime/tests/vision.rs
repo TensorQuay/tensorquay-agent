@@ -32,6 +32,7 @@ async fn turn_bodies(vision: bool) -> Result<Vec<Value>, Box<dyn std::error::Err
             text: "what is in this picture?".into(),
             attachments: vec!["uploads/a.png".into()],
             host_keys: Vec::new(),
+            left_out: None,
         })
         .await?;
     f.wait_event("run.completed").await?;

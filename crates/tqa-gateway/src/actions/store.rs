@@ -103,7 +103,7 @@ async fn brain_ready(
 /// # Errors
 /// `409 workspace_not_ready`, `409 workspace_copy_failed`, `409 workspace_quota`, `409 desktop_needs_docker`, those of
 /// [`brain_ready`].
-async fn run_ready(
+pub(crate) async fn run_ready(
     state: &State,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     conversation: uuid::Uuid,
@@ -204,7 +204,7 @@ async fn stored(
         // Acquire the write lock before global admission, avoiding a shared-lock upgrade cycle.
         let lifecycle = sqlx::query_scalar!("SELECT state FROM conversations WHERE id=$1 FOR UPDATE", conversation).fetch_one(&mut *transaction).await?;
         if lifecycle != "active" { return Err(GatewayError::Conflict("conversation_deleted")); }
-        sqlx::query!("DELETE FROM idempotency WHERE key=$1 AND user_id=$2 AND execution_status<>'queued' AND created_at<=CURRENT_TIMESTAMP-make_interval(secs=>$3::double precision)", action.key, user.id, retention).execute(&mut *transaction).await?;
+        sqlx::query!("DELETE FROM idempotency WHERE key=$1 AND user_id=$2 AND execution_status NOT IN ('queued','waiting') AND created_at<=CURRENT_TIMESTAMP-make_interval(secs=>$3::double precision)", action.key, user.id, retention).execute(&mut *transaction).await?;
         let cached = sqlx::query!("SELECT route,response_status,response_body,body_hash,execution_status FROM idempotency WHERE key=$1 AND user_id=$2", action.key, user.id)
             .fetch_optional(&mut *transaction).await?;
         if let Some(cached) = cached {
@@ -220,6 +220,15 @@ async fn stored(
         // The person may still run this task, and that stays so until this commits (GW-I-461). Before the team's rows:
         // switching the person off holds theirs and then wants the team's (GW-I-444).
         crate::workspaces::may_run::hold(&mut transaction, conversation).await?;
+        // A watcher's report behind a refused run is stored to wait: no sandbox starts for it, and it holds no place (ADR-0048).
+        if crate::watchers::waiting::waits(&mut transaction, conversation, &action.frame, &state.config).await? {
+            let (stored, _) = record(&mut transaction, user, id, conversation, (action, true)).await?;
+            transaction.commit().await?;
+            if let Err(error) = super::held::publish(&state.pool, &state.events, id, None).await {
+                tracing::warn!(conversation_id = %id, code = error.code(), "held messages notice not delivered");
+            }
+            return response(StatusCode::ACCEPTED, stored, "waiting").map(Some);
+        }
         // A team's own turn goes only while its team runs with this task in it, read under the team's and the member's
         // row locks: a stop (`stopping`, or a helper's `stopped`) that comes now waits for this to commit, and its drop
         // then finds the turn; one that came first refuses it here. Read before and stored after the stop's drop, a
@@ -258,7 +267,7 @@ async fn stored(
             return Err(GatewayError::Conflict("workspace_busy"));
         }
         room(&mut transaction, id, conversation, (attachments, state.config.limits.action_capacity)).await?;
-        let (response, held) = record(&mut transaction, user, id, conversation, action).await?;
+        let (response, held) = record(&mut transaction, user, id, conversation, (action, false)).await?;
         let copied = copy_for_lead(&mut transaction, state, (conversation, user), (action, copy.is_some(), held)).await?;
         transaction.commit().await?;
         if let Some(copy) = copy.as_deref_mut() {
@@ -276,27 +285,6 @@ async fn stored(
     }).await
 }
 
-/// Starts what a committed turn waits for, as its admission says.
-///
-/// # Errors
-/// A slot table that can't take it.
-pub(super) fn begin(
-    state: &State,
-    id: &ConversationId,
-    admission: &crate::manager::Admission,
-) -> Result<(), GatewayError> {
-    match admission {
-        // The message is stored: never a 429 for work the gateway kept (PERF-020 on c16).
-        crate::manager::Admission::Admitted => state.manager.schedule_admitted(id),
-        // Queued behind other work: the admission task starts it and streams its position.
-        crate::manager::Admission::Waiting | crate::manager::Admission::WaitingForWorkspace(_) => {
-            state.manager.nudge_admission();
-            Ok(())
-        }
-        crate::manager::Admission::Retiring => state.manager.accepted_while_retiring(id),
-    }
-}
-
 /// Stores `action`'s turn as one that waits for room, and commits: its answer.
 async fn no_room(
     state: &State,
@@ -306,7 +294,7 @@ async fn no_room(
 ) -> Result<Response, GatewayError> {
     let most = state.config.limits.action_capacity;
     super::no_room::space(&mut transaction, conversation, most).await?;
-    let (answer, _) = record(&mut transaction, user, id, conversation, action).await?;
+    let (answer, _) = record(&mut transaction, user, id, conversation, (action, false)).await?;
     sqlx::query!(
         "UPDATE idempotency SET execution_status='failed',held=true WHERE key=$1 AND user_id=$2",
         action.key,
@@ -378,6 +366,27 @@ async fn room(
     Ok(())
 }
 
+/// Starts work on what was just queued for the task, once it is committed, as it was admitted.
+///
+/// # Errors
+/// The gateway is stopping.
+pub(crate) fn begin(
+    state: &State,
+    id: &ConversationId,
+    admission: &crate::manager::Admission,
+) -> Result<(), GatewayError> {
+    match admission {
+        // The message is stored: never a 429 for work the gateway kept (PERF-020 on c16).
+        crate::manager::Admission::Admitted => state.manager.schedule_admitted(id),
+        // Queued behind other work: the admission task starts it and streams its position.
+        crate::manager::Admission::Waiting | crate::manager::Admission::WaitingForWorkspace(_) => {
+            state.manager.nudge_admission();
+            Ok(())
+        }
+        crate::manager::Admission::Retiring => state.manager.accepted_while_retiring(id),
+    }
+}
+
 /// A message's files checked before [`stored`]'s transaction: whether the check was skipped for a key with a record
 /// (never when `checks`), and the check's refusal.
 async fn checked_first(
@@ -443,19 +452,20 @@ async fn prepare(
     Ok(())
 }
 
-/// Records the accepted action as queued: its response and whether it is a message held behind the run (GW-I-129).
+/// Records the accepted action as queued, or, when it `waits`, as a watcher's line that does: its response and whether it is
+/// a message held behind the run (GW-I-129).
 async fn record(
     transaction: &mut sqlx::PgConnection,
     user: &User,
     id: &ConversationId,
     conversation: uuid::Uuid,
-    action: &Action,
+    (action, waits): (&Action, bool),
 ) -> Result<(serde_json::Value, bool), GatewayError> {
     let mut response = accepted(id);
     let message = matches!(&action.frame, tqa_types::ClientFrame::UserMessage { .. });
     // A message waits while the run is in progress, or behind messages still waiting, and goes out with them as one
     // turn when the run ends (GW-I-129); or while the desktop is taken over, until the hand-back (GW-I-219).
-    let held = message && (crate::screen::taken_over(id)
+    let held = message && !waits && (crate::screen::taken_over(id)
             || crate::events::run_activity(&mut *transaction, conversation).await?.unfinished()
             || sqlx::query_scalar!("SELECT EXISTS(SELECT 1 FROM idempotency WHERE conversation_id=$1 AND route=$2 AND held AND execution_status='queued')", conversation, action.route)
                 .fetch_one(&mut *transaction).await?.unwrap_or(false));
@@ -469,7 +479,7 @@ async fn record(
     }
     // Exact bytes: a message may contain U+0000, which `jsonb` cannot hold.
     let frame = serde_json::to_vec(&action.frame)?;
-    let ordinal = sqlx::query_scalar!("INSERT INTO idempotency (key,user_id,route,response_status,response_body,body_hash,conversation_id,queued_frame,execution_status,held) VALUES ($1,$2,$3,202,$4,$5,$6,$7,'queued',$8) RETURNING ordinal AS \"ordinal!\"", action.key, user.id, action.route, serde_json::to_vec(&response)?,action.fingerprint.as_slice(),conversation,frame,held)
+    let ordinal = sqlx::query_scalar!("INSERT INTO idempotency (key,user_id,route,response_status,response_body,body_hash,conversation_id,queued_frame,execution_status,held) VALUES ($1,$2,$3,202,$4,$5,$6,$7,$9,$8) RETURNING ordinal AS \"ordinal!\"", action.key, user.id, action.route, serde_json::to_vec(&response)?,action.fingerprint.as_slice(),conversation,frame,held,if waits { "waiting" } else { "queued" })
             .fetch_one(&mut *transaction).await?;
     if message {
         // Its id, for the queue's list and cancel, and whether it waits; a replayed key answers the same.
@@ -493,7 +503,8 @@ fn response(
     execution: &str,
 ) -> Result<Response, GatewayError> {
     let value = match execution {
-        "queued" => axum::http::HeaderValue::from_static("queued"),
+        // A client that sent it again learns that it hasn't gone out.
+        "queued" | "waiting" => axum::http::HeaderValue::from_static("queued"),
         "delivered" | "sending" => axum::http::HeaderValue::from_static("delivered"),
         "failed" => axum::http::HeaderValue::from_static("failed"),
         "cancelled" => axum::http::HeaderValue::from_static("cancelled"),

@@ -90,6 +90,10 @@ impl Session {
             last_stored_seq,
         ))
     }
+    /// Whether the gateway gives a task's history by the page's size and from its last summary on.
+    pub(crate) fn sized_history(&self) -> bool {
+        self.gateway_revision >= Some(tqa_types::HISTORY_FROM_SUMMARY_REVISION)
+    }
     /// A later registration of the same session, after a redial: every field that isn't frozen is taken, so the next
     /// run has it (RT-I-086). `compare_frozen` has refused a changed frozen field first. Named one by one, never with
     /// `..`: a new field doesn't compile here until someone decides whether it is frozen. Returns whether the sign-in

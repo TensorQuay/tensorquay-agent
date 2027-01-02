@@ -1,7 +1,9 @@
 //! GW-I-173: a task's first message still waiting for a slot (queued, not held behind a run) is listed as
 //! `waiting_for_slot` and can be cancelled by its author or the task's owner. The cancel withdraws the task from the
-//! slot queue: no sandbox starts for it, open streams re-read the list and see the task leave the queue. A cancel
-//! racing the slot grant either wins, and the message never goes out, or finds its turn claimed: `409 message_sent`.
+//! slot queue: open streams re-read the list and see the task leave the queue. Until its slot is granted no sandbox starts
+//! for it; after that one still does, finds nothing to do and goes when idle (decided on 24 Dec 2026: a person takes back
+//! the message, not the sandbox). A cancel either wins, and the message never goes out, or finds its turn claimed: `409
+//! message_sent`.
 //! GW-I-674: the list says a message's words and files exactly as they were sent. Until its own send is answered, a page
 //! knows its message in the list by them (WEB-U-835).
 #[path = "support/files_api.rs"]
@@ -204,13 +206,11 @@ async fn gw_i_173_a_first_message_waiting_for_a_slot_is_listed_and_its_cancel_wi
 // TEST: GW-I-173
 #[sqlx::test]
 #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
-async fn gw_i_173_a_cancel_after_the_slot_is_granted_finds_the_message_sent(
-    pool: PgPool,
-) -> TestResult {
+async fn gw_i_173_a_cancel_wins_until_the_message_is_handed_over(pool: PgPool) -> TestResult {
     support::run(pool, async |f| {
         let (owner, cookie) = f.admin().await?;
-        // Granted: the slot is the task's and its sandbox is starting, the message not sent yet. A 204 means no
-        // sandbox, so the cancel is too late: the sandbox starts and the agent gets the message.
+        // Granted: the slot is the task's and its sandbox is starting, the message not sent yet. It is taken back all the
+        // same; the sandbox starts and the agent's first turn is the next message.
         let task = f.conversation(owner.id).await?;
         let sent = send(f, &cookie, &task.id, "granted").await?;
         tokio::time::timeout(support::liveness(), async {
@@ -221,13 +221,11 @@ async fn gw_i_173_a_cancel_after_the_slot_is_granted_finds_the_message_sent(
         })
         .await??;
         let (code, body) = cancel(f, &cookie, &task.id, &sent).await?;
-        assert_eq!(
-            (code, &body["error"]["code"]),
-            (409, &json!("message_sent")),
-            "{body}"
-        );
+        assert_eq!(code, 204, "{body}");
+        assert_eq!(status(f, "granted").await?, "cancelled");
         let mut runtime = f.runtime(&task).await?;
-        assert_eq!(user_turn(&mut runtime).await?, "granted");
+        send(f, &cookie, &task.id, "next").await?;
+        assert_eq!(user_turn(&mut runtime).await?, "next");
         // The runtime has the turn: too late, and the agent gets it.
         let started = f.conversation(owner.id).await?;
         let sent = send(f, &cookie, &started.id, "started").await?;
@@ -399,6 +397,7 @@ async fn as_wake(f: &Fixture, key: &str, after: u64) -> TestResult {
         team_wake: Some(tqa_types::TeamWake { after }),
         channel_wake: None,
         origin: None,
+        left_out: None,
     };
     sqlx::query("UPDATE idempotency SET queued_frame=$1 WHERE key=$2")
         .bind(serde_json::to_vec(&wake)?)

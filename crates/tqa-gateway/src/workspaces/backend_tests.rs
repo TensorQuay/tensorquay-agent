@@ -71,6 +71,20 @@ fn gw_u_242_a_new_workspace_runs_where_its_tasks_can_start_now() {
     assert_eq!(place(vm, here(false, false)), vm);
 }
 
+// GW-U-353: a new workspace goes where it was wanted while its environment's file system is being built: placed in
+// Docker for those minutes, it would stay there for good.
+#[test]
+fn gw_u_353_a_build_under_way_counts_as_ready_and_nothing_else_does() {
+    for awaited in [true, false] {
+        assert!(!startable(false, Some(true), awaited), "no microVMs here");
+        assert!(!startable(false, Some(false), awaited), "no microVMs here");
+        assert!(startable(true, Some(true), awaited));
+        assert!(startable(true, None, awaited), "can't be told: as before");
+    }
+    assert!(startable(true, Some(false), true), "on its way");
+    assert!(!startable(true, Some(false), false), "missing or failed");
+}
+
 /// A workspace of `owner` on `backend`.
 async fn workspace(
     connection: &mut PgConnection,

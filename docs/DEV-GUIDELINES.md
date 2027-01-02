@@ -151,6 +151,7 @@ Tier 1 runs on every PR; tier 2 needs Docker; tier 3 needs a KVM host; tier 4 is
 | G-13 | 3 | Firecracker suite (SBX-C on firecracker, SBX-F) |
 | G-14 | 4 | Performance, soak and security suites; results stored as JSON with the environment |
 | G-15 | 4 | Release: images built by digest, SBOM produced, third-party notices current |
+| G-16 | 1 | Every test that a plain run leaves out, and every suite and case of the stack drivers, names where it does run in `tools/skipped-tests.toml`: a job on GitHub, or a row of TEST-PLAN section 1b with its last run |
 
 Status on 23 Sep 2026: G-01 to G-10 run in `tools/check.sh` and CI, with G-04's threshold on the pure crates and a
 workspace report; the web gates run in `web.yml`; the Docker suite runs in `docker.yml`. G-09 checks local Markdown

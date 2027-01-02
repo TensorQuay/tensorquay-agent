@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT i.conversation_id AS \"id!\" FROM idempotency i JOIN conversations c ON c.id=i.conversation_id WHERE i.execution_status='waiting' AND c.state='active'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "conversation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "29d5ee9a86db016016e24f4d77049240e632e81883f9f31909fb64a348dcc97a"
+}

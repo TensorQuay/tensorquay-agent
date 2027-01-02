@@ -116,11 +116,12 @@ pub fn plan_compaction_keeping(
 ) -> Result<Option<CompactionPlan>, ProjectionError> {
     let keep = keep.max(COMPACT_MIN_KEEP_TURNS);
     let history = History::parse(frames)?;
+    history.readable()?;
     let previous = history.compacted.as_ref().map(|done| done.through);
     let after_previous =
         |index: usize| previous.is_none_or(|through| history.starts[index].0 > through);
     let turns: Vec<usize> = (0..history.entries.len())
-        .filter(|&index| after_previous(index))
+        .filter(|&index| after_previous(index) && history.is_in(index))
         .filter(|&index| matches!(history.entries[index], Entry::User(_) | Entry::Step(_)))
         .collect();
     let Some(&first_kept) = turns.len().checked_sub(keep).and_then(|cut| turns.get(cut)) else {
@@ -142,7 +143,7 @@ pub fn plan_compaction_keeping(
         .and_then(|done| done.current_user);
     let candidates: Vec<usize> = (0..first_kept)
         .filter(|&index| after_previous(index) || Some(index) == kept_beside)
-        .filter(|index| !pinned.contains(index))
+        .filter(|&index| history.is_in(index) && !pinned.contains(&index))
         .collect();
     if first.is_none()
         && !candidates
@@ -156,7 +157,10 @@ pub fn plan_compaction_keeping(
     for &index in &candidates {
         replaced.extend(entry_messages(&history, index)?);
     }
-    let previous_summary = history.compacted.as_ref().map(|done| done.summary.clone());
+    let mut previous_summary = history.compacted.as_ref().map(|done| done.summary.clone());
+    if let Some(summary) = &mut previous_summary {
+        forget_being_made(summary);
+    }
     let fallback = fallback(&history, previous_summary.as_ref(), &candidates);
     Ok(Some(CompactionPlan {
         through_seq,
@@ -168,15 +172,13 @@ pub fn plan_compaction_keeping(
     }))
 }
 
-/// The first user message and the latest one; both stay verbatim through compaction.
+/// The first user message that is in and the latest one; both stay verbatim through compaction.
 pub(crate) fn pinned_users(history: &History) -> Vec<usize> {
-    let users = || {
-        (0..history.entries.len()).filter(|&index| matches!(history.entries[index], Entry::User(_)))
-    };
-    users()
+    history
+        .users_in()
         .next()
         .into_iter()
-        .chain(users().next_back())
+        .chain(history.users_in().next_back())
         .collect()
 }
 
@@ -192,6 +194,18 @@ pub(crate) fn summary_message(summary: &CompactionSummary) -> Message {
             text,
             "\nThe full text of the summarised turns is in {path}: search it (grep, then read_file) before answering \
              about anything earlier, and never guess."
+        );
+    } else if let Some(path) = summary
+        .key_paths
+        .iter()
+        .filter_map(|path| path.strip_suffix(BEING_MADE))
+        .find(|path| is_history_path(path))
+    {
+        use std::fmt::Write as _;
+        let _ = write!(
+            text,
+            "\nThe full text of the summarised turns is being written to {path} and isn't there yet. Asked about anything \
+             earlier that doesn't stand above, say that you can look it up in a moment, and never guess."
         );
     }
     Message::new(Role::User, text)
@@ -403,15 +417,17 @@ pub fn history_path(conversation: &tqa_types::ConversationId) -> String {
     format!(".tqa/{}/history.md", conversation.as_str())
 }
 
-const HISTORY_HEADER: &str = "# The task's summarised turns\n\nEach section below is the text of turns a summary \
+pub(crate) const HISTORY_HEADER: &str = "# The task's summarised turns\n\nEach section below is the text of turns a summary \
                               replaced, oldest first.\n";
-/// The file's last line begins so, then comes the last event the file is complete through, and [`WITH_FIRST`] when the task's
-/// first message is in it too. A version that doesn't know that word makes the file anew from the journal.
+/// The file's last line begins so, then comes the last event the file is complete through, [`OF_CHOICE`] with the event of the
+/// choice it was made for, when the task had one, and [`WITH_FIRST`] when the task's first message is in it too. A version that
+/// doesn't know a word makes the file anew from the journal.
 const COMPLETE: &str = "<!-- complete through_seq ";
 const COMMENT_END: &str = " -->\n";
 const WITH_FIRST: &str = " with-first-message";
+const OF_CHOICE: &str = " choice ";
 /// More than that last line ever has.
-const COMPLETE_BYTES: u64 = 96;
+const COMPLETE_BYTES: u64 = 128;
 
 /// What the history file says it holds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -420,6 +436,8 @@ pub struct Filed {
     pub through: Seq,
     /// And the task's long first message, whole.
     pub first_message: bool,
+    /// The event of the last choice of what is left out: a file of another one may tell what the person took out (CORE-E-055).
+    pub choice: Option<Seq>,
 }
 
 /// Whether a summary in `frames` has filed the task's long first message, so that the model gets it cut (CORE-E-047).
@@ -442,6 +460,12 @@ pub fn history_section(through: Seq, text: &str) -> String {
 /// The last sequence that the newest summary in `frames` replaced: how far the history file should be complete.
 #[must_use]
 pub fn summarised_through(frames: &[ServerFrame]) -> Option<Seq> {
+    if crate::history::has_choice(frames)
+        && let Ok(history) = History::look(frames, None)
+    {
+        // The one that counts: a choice may have put later ones out of use (CTX-U-026).
+        return history.compacted.map(|compacted| compacted.through);
+    }
     frames.iter().rev().find_map(|frame| match frame {
         ServerFrame::Event {
             event: Event::Compaction { through_seq, .. },
@@ -470,27 +494,75 @@ pub fn recorded_history_with(
     frames: &[ServerFrame],
     first_message: bool,
 ) -> Result<String, ProjectionError> {
-    let history = History::parse_whole(frames)?;
-    let first = pinned_users(&history).first().copied();
-    let mut text = HISTORY_HEADER.to_owned();
-    if let Some((_, message)) = crate::first_message::long(&history).filter(|_| first_message) {
-        text.push_str("\n## The task's first message\n\n");
-        text.push_str(&readable(std::slice::from_ref(message)));
+    let history = History::parse_whole(frames, None)?;
+    history.readable()?;
+    // What is put away is what the person left out, which belongs into no file; it stands for more only behind a summary.
+    let summed_up = history.fitting().next().is_some();
+    if history.head.is_some() || (summed_up && !history.put_away.is_empty()) {
+        // The turns it would hold aren't here; a file without them would say that it is complete.
+        return Err(crate::history::invalid(
+            history.last_seq,
+            "the history begins at its last summary",
+        ));
     }
+    let mut text = HISTORY_HEADER.to_owned();
+    if first_message {
+        text.push_str(&first_section(&history));
+    }
+    sections(&history, None, |_, section| {
+        text.push_str(section);
+        Ok::<_, ProjectionError>(())
+    })?;
+    Ok(text)
+}
+
+/// The task's first message as the file's first section, when it is long enough to be cut for the model.
+pub(crate) fn first_section(history: &History) -> String {
+    crate::first_message::long(history).map_or_else(String::new, |(_, message)| {
+        format!(
+            "\n## The task's first message\n\n{}",
+            readable(std::slice::from_ref(message))
+        )
+    })
+}
+
+/// Gives `each` the section of each summary that ends behind `after`, with its end: one by one, as all of them are most of a long
+/// task's text. The turns since the summary before it have to be in `history`, and the message that one kept beside it.
+pub(crate) fn sections<E: From<ProjectionError>>(
+    history: &History,
+    after: Option<Seq>,
+    mut each: impl FnMut(Seq, &str) -> Result<(), E>,
+) -> Result<(), E> {
+    let first = pinned_users(history).first().copied();
     let mut previous: Option<(Seq, Option<usize>)> = None;
-    for &(through, beside) in &history.summaries {
+    for summary in history.fitting() {
+        let (through, beside) = (summary.through, summary.current_user);
+        if previous.is_some_and(|(end, _)| through <= end) {
+            continue;
+        }
+        let before = previous.replace((through, beside));
+        if after.is_some_and(|after| through <= after) {
+            continue;
+        }
+        // As the summary's plan chose them: what came since the one before it, and the message that one had kept; nothing that
+        // the person left out.
+        let due = |index: usize, start: Seq| {
+            history.is_in(index)
+                && before.is_none_or(|(end, kept)| start > end || kept == Some(index))
+        };
         let mut replaced = Vec::new();
         for (index, (start, _)) in history.starts.iter().enumerate() {
-            // As the summary's plan chose them: what came since the one before it, and the message that one had kept.
-            let due = previous.is_none_or(|(end, kept)| *start > end || kept == Some(index));
-            if due && *start <= through && Some(index) != first && Some(index) != beside {
-                replaced.extend(entry_messages(&history, index)?);
+            if due(index, *start)
+                && *start <= through
+                && Some(index) != first
+                && Some(index) != beside
+            {
+                replaced.extend(entry_messages(history, index)?);
             }
         }
-        text.push_str(&history_section(through, &readable(&replaced)));
-        previous = Some((through, beside));
+        each(through, &history_section(through, &readable(&replaced)))?;
     }
-    Ok(text)
+    Ok(())
 }
 
 /// How far the history file in `directory` says it is complete, read from its last line alone: a task that is woken all
@@ -522,10 +594,16 @@ pub fn filed(directory: &std::path::Path) -> std::io::Result<Option<Filed>> {
         .rsplit_once(COMPLETE)
         .and_then(|(_, line)| line.strip_suffix(COMMENT_END))
         .and_then(|line| {
-            let number = line.strip_suffix(WITH_FIRST);
+            let whole = line.strip_suffix(WITH_FIRST);
+            let line = whole.unwrap_or(line);
+            let (through, choice) = match line.split_once(OF_CHOICE) {
+                Some((through, choice)) => (through, Some(choice.parse::<u64>().ok()?.into())),
+                None => (line, None),
+            };
             Some(Filed {
-                through: number.unwrap_or(line).parse::<u64>().ok()?.into(),
-                first_message: number.is_some(),
+                through: through.parse::<u64>().ok()?.into(),
+                first_message: whole.is_some(),
+                choice,
             })
         }))
 }
@@ -548,6 +626,7 @@ pub fn write_history(
         Filed {
             through,
             first_message: false,
+            choice: None,
         },
     )
 }
@@ -573,20 +652,40 @@ pub fn write_history_as(
         .rfind(COMPLETE)
         .map_or(before.as_str(), |line| &before[..line]);
     let staged = directory.join(".history.md.tmp");
-    let written = std::fs::write(
-        &staged,
-        format!(
-            "{before}{text}{COMPLETE}{}{}{COMMENT_END}",
-            filed.through,
-            if filed.first_message { WITH_FIRST } else { "" },
-        ),
-    )
-    .and_then(|()| std::fs::rename(&staged, path));
+    let written = std::fs::write(&staged, format!("{before}{text}{}", filed_line(filed)))
+        .and_then(|()| std::fs::rename(&staged, path));
     if written.is_err() {
         // On a full disk the half that fitted would only take the room.
         let _ = std::fs::remove_file(&staged);
     }
     written
+}
+
+/// The file's last line, which says what it holds.
+#[must_use]
+pub fn filed_line(filed: Filed) -> String {
+    let first = if filed.first_message { WITH_FIRST } else { "" };
+    let choice = filed
+        .choice
+        .map_or_else(String::new, |choice| format!("{OF_CHOICE}{choice}"));
+    format!("{COMPLETE}{}{choice}{first}{COMMENT_END}", filed.through)
+}
+
+/// How a run's own view of a summary names the history file while it is being made, never the journal (CORE-E-051).
+const BEING_MADE: &str = " (being made)";
+
+/// [`history_path`] while the file is being made.
+#[must_use]
+pub fn history_path_being_made(conversation: &tqa_types::ConversationId) -> String {
+    format!("{}{BEING_MADE}", history_path(conversation))
+}
+
+/// Takes out of `summary` that the history file is being made: true for one run at most, and never for the journal, which
+/// keeps it for good (CORE-E-067).
+pub fn forget_being_made(summary: &mut CompactionSummary) {
+    summary
+        .key_paths
+        .retain(|path| !path.strip_suffix(BEING_MADE).is_some_and(is_history_path));
 }
 
 /// Whether `path` is a task's history file as [`history_path`] makes it.

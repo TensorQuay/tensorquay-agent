@@ -111,8 +111,11 @@ where
     F: for<'a> AsyncFnOnce(&'a mut Fixture) -> TestResult,
 {
     require_database()?;
-    let mut fixture = Fixture::new(pool, registry, extra_config).await?;
-    let outcome = AssertUnwindSafe(test(&mut fixture)).catch_unwind().await;
+    // Boxed as in `run_configured`.
+    let mut fixture = Box::new(Box::pin(Fixture::new(pool, registry, extra_config)).await?);
+    let outcome = AssertUnwindSafe(Box::pin(test(&mut fixture)))
+        .catch_unwind()
+        .await;
     let cleanup = fixture.shutdown().await;
     match outcome {
         // The test's own error first: a clean-up that fails after it must not hide it.

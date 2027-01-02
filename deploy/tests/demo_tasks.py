@@ -78,7 +78,7 @@ class Hands:
                 continue
             try:
                 wanted = json.loads(ask.read_text())
-                answer = {"ok": {"restart": self.restart, "look": self.look}[wanted["do"]](wanted)}
+                answer = {"ok": self.can()[wanted["do"]](wanted)}
             except Exception as error:  # Reported to the spec, which fails naming it, and kept for the verdict.
                 self.failed = compose.redact("{}: {}".format(type(error).__name__, error), self.env)
                 answer = {"failed": self.failed}
@@ -86,6 +86,9 @@ class Hands:
             partial = self.markers / "answer.partial"
             partial.write_text(json.dumps(answer))
             os.replace(partial, self.markers / "answer")
+
+    def can(self):
+        return {"restart": self.restart, "look": self.look}
 
     def restart(self, _):
         """All down at once, then all up, as when the computer restarts or the installation is upgraded."""

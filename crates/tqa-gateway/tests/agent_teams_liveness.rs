@@ -179,6 +179,8 @@ async fn gw_i_343_a_helpers_failed_notice_carries_its_runs_code(pool: PgPool) ->
             code: ErrorCode::ReplyCut,
             provider_message: None,
             too_long: None,
+            failure: None,
+            provider_code: None,
         };
         event(f, &t.researcher.0, 2, "r-2", failed).await?;
         f.gateway.reconcile_agent_teams_now().await?;
@@ -206,6 +208,8 @@ async fn gw_i_111_a_helpers_failed_run_is_told_with_its_reason_once(pool: PgPool
             code: ErrorCode::ProviderError,
             provider_message: None,
             too_long: None,
+            failure: None,
+            provider_code: None,
         };
         event(f, &t.researcher.0, 2, "r-2", failed).await?;
         f.gateway.reconcile_agent_teams_now().await?;

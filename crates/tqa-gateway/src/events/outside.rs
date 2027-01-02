@@ -3,7 +3,7 @@
 use super::EventStore;
 use crate::GatewayError;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
-use tqa_types::{ConversationId, ErrorCode, Event, RunId, Seq, ServerFrame};
+use tqa_types::{ConversationId, EndCause, ErrorCode, Event, RunId, Seq, ServerFrame};
 
 /// Every writer takes the row lock the end decides under, so its place stays free; a gap still reads again.
 const ATTEMPTS: u32 = 5;
@@ -17,9 +17,21 @@ impl EventStore {
     /// # Errors
     /// Storage failure; a place in the history that stays taken.
     pub(crate) async fn end_run(&self, conversation: &ConversationId) -> Result<(), GatewayError> {
+        self.end_run_for(conversation, None).await
+    }
+
+    /// As [`Self::end_run`], and the end says why its person may no longer run it (GW-I-637).
+    ///
+    /// # Errors
+    /// As [`Self::end_run`].
+    pub(crate) async fn end_run_for(
+        &self,
+        conversation: &ConversationId,
+        cause: Option<EndCause>,
+    ) -> Result<(), GatewayError> {
         let mut attempt = 1;
         loop {
-            match self.write_end(conversation).await {
+            match self.write_end(conversation, cause).await {
                 Err(GatewayError::Protocol(ErrorCode::SeqGap)) if attempt < ATTEMPTS => {
                     attempt += 1;
                 }
@@ -31,7 +43,11 @@ impl EventStore {
     /// Decides and writes in one transaction under the conversation's row lock, which every append takes: an end that
     /// overlaps it waits, then finds the run ended and writes nothing (GW-I-490). It ends the cut run even if the task
     /// may run again by now: a runtime that found the run open would resume it.
-    async fn write_end(&self, conversation: &ConversationId) -> Result<(), GatewayError> {
+    async fn write_end(
+        &self,
+        conversation: &ConversationId,
+        cause: Option<EndCause>,
+    ) -> Result<(), GatewayError> {
         let id = crate::conversations::uuid(conversation)?;
         let node = self.hub.node(conversation)?;
         crate::io::bounded(self.timeout, &self.cancel, async {
@@ -49,7 +65,7 @@ impl EventStore {
             if state != "active" {
                 return Err(GatewayError::Conflict("conversation_deleted"));
             }
-            let frames = self.the_end(&mut transaction, id).await?;
+            let frames = self.the_end(&mut transaction, id, cause).await?;
             let mut stored = Vec::with_capacity(frames.len());
             for frame in frames {
                 let frame = crate::wire::validated(&frame)?;
@@ -79,6 +95,7 @@ impl EventStore {
         &self,
         transaction: &mut sqlx::PgConnection,
         id: uuid::Uuid,
+        cause: Option<EndCause>,
     ) -> Result<Vec<ServerFrame>, GatewayError> {
         // The run named by the frame's envelope, else by its event.
         let latest = sqlx::query!(
@@ -102,7 +119,7 @@ impl EventStore {
                 .as_deref()
                 .and_then(|run| run.parse().ok())
                 .ok_or(GatewayError::StoreUnavailable)?;
-            return Ok(vec![ended(next, run)?]);
+            return Ok(vec![ended(next, run, cause)?]);
         }
         let after = latest.map_or(0, |latest| latest.seq);
         let Some(message) = self.message_after(transaction, id, after).await? else {
@@ -115,7 +132,10 @@ impl EventStore {
         let started = Event::RunStarted {
             run_id: run.clone(),
         };
-        Ok(vec![frame(next, &run, started)?, ended(next + 1, run)?])
+        Ok(vec![
+            frame(next, &run, started)?,
+            ended(next + 1, run, cause)?,
+        ])
     }
 
     /// The last message recorded after `after`, the latest run's last word; read in the end's transaction, whose
@@ -150,8 +170,12 @@ fn message(frame: &ServerFrame) -> Option<Seq> {
     }
 }
 
-fn ended(seq: u64, run: RunId) -> Result<ServerFrame, GatewayError> {
-    frame(seq, &run.clone(), Event::RunCancelled { run_id: run })
+fn ended(seq: u64, run: RunId, cause: Option<EndCause>) -> Result<ServerFrame, GatewayError> {
+    frame(
+        seq,
+        &run.clone(),
+        Event::RunCancelled { run_id: run, cause },
+    )
 }
 
 fn frame(seq: u64, run: &RunId, event: Event) -> Result<ServerFrame, GatewayError> {

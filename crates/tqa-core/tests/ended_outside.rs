@@ -26,6 +26,7 @@ fn cut(
     events.extend(so_far);
     events.push(Event::RunCancelled {
         run_id: "r-1".parse()?,
+        cause: None,
     });
     Ok(Cut {
         name,
@@ -312,6 +313,7 @@ fn recorded_only() -> Result<[Recorded; 2], Box<dyn std::error::Error>> {
     let mut later = initial()?;
     later.push(Event::RunCancelled {
         run_id: "r-1".parse()?,
+        cause: None,
     });
     later.push(message.clone());
     let seq = later.len();
@@ -340,6 +342,7 @@ async fn core_u_099_a_recorded_message_given_its_run_and_its_end_starts_nothing(
         });
         ended.push(Event::RunCancelled {
             run_id: id.parse()?,
+            cause: None,
         });
         let ended = history(ended)?;
         let (outcome, frames, asked) = run(&ended, None).await?;

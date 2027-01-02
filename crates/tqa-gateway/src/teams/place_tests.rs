@@ -35,6 +35,7 @@ fn member() -> TeamPlace {
             }),
         },
         name: Some("researcher".into()),
+        workspace: Some("own_copy".into()),
         helper_state: Some("working"),
         can_stop: Some(true),
         round: 2,
@@ -53,7 +54,7 @@ fn gw_u_135_the_own_person_gets_every_field() -> Result<(), serde_json::Error> {
     assert_eq!(
         serde_json::to_value(member().for_viewer(true))?,
         json!({"role": "member", "id": team, "state": "running", "lead": {"id": task, "title": "Report on Q3"},
-               "name": "researcher", "helper_state": "working", "can_stop": true, "round": 2})
+               "name": "researcher", "workspace": "own_copy", "helper_state": "working", "can_stop": true, "round": 2})
     );
     // An untitled lead is null, not left out.
     let mut untitled = member();
@@ -155,6 +156,42 @@ fn gw_u_169_an_ended_teams_lead_counts_no_stuck_or_failed_helper() {
             failed: 0
         }
     );
+}
+
+// TEST: GW-U-340
+#[test]
+fn gw_u_340_the_team_keeps_the_reason_without_inventing_a_slot() -> Result<(), serde_json::Error> {
+    use super::Wait;
+    for (reason, has_place) in [
+        ("slot", true),
+        ("workspace", false),
+        ("own_sandbox", false),
+        ("desktop_sessions", false),
+        ("own_limit", true),
+        ("future_reason", true),
+    ] {
+        for ahead in [0, tqa_types::MAX_QUEUE_AHEAD] {
+            let input = json!({"ahead": ahead, "reason": reason});
+            let position: tqa_types::QueuePosition = serde_json::from_value(input)?;
+            let wait = serde_json::to_value(Wait::from(position))?;
+            assert_eq!(wait["position"], json!(has_place.then_some(ahead + 1)));
+            if reason == "future_reason" {
+                assert!(wait.get("reason").is_none());
+            } else {
+                assert_eq!(wait["reason"], reason);
+            }
+        }
+    }
+    let old: tqa_types::QueuePosition = serde_json::from_value(json!({"ahead": 0}))?;
+    assert_eq!(
+        serde_json::to_value(Wait::from(old))?,
+        json!({"position": 1})
+    );
+    assert_eq!(
+        serde_json::to_value(Wait::default())?,
+        json!({"position": null})
+    );
+    Ok(())
 }
 
 // TEST: GW-U-199

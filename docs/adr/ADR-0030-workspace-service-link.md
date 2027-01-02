@@ -121,9 +121,54 @@ Dec 2026 the Product Owner chose that an upload must never need a place, as on D
   agent without it, as on Docker when a file goes between the check and the delivery.
 - A fork taken while kept uploads go into its source may hold one of them twice, the second under the next free name.
 
+## Amendment, 24 Dec 2026: a page that shows a file by itself starts no sandbox
+
+Point 5 of the amendment above was written for a person who opens the files of a task. A page also reads files that
+nobody asked for: the pictures in a task's messages, as they come into view. On a microVM installation each such read
+started the task's sandbox, took a place, and could ask an idle sandbox to retire (found in reading on 24 Dec 2026).
+
+**Decision.** `GET …/files/content` and `GET …/files/download` take `if_awake=true`. With no live sandbox on the
+workspace the answer is then `409 sandbox_not_ready` at once: nothing is started, no place is waited for, nobody is asked
+to retire. With one, and on Docker, the answer is the same as without it. Who may read is asked first, as before. Without
+the parameter nothing changes, so a click still wakes the sandbox, and programs see no difference.
+
+**Consequence.** The page shows such a file as a card that says it can be opened, and only the person's press starts a
+sandbox. A kept upload isn't read from the gateway's own storage either: it answers as the rest of the workspace does.
+
+## Amendment, 27 Dec 2026: every question a page asks by itself starts no sandbox
+
+The amendment above was about pictures. A task's page asks for more by itself: what its last run changed, the open file
+list, an open preview or diff, a new pass for a page's preview. It asks as it loads, each time somebody comes back to its
+tab, and again after a failure. On a microVM installation each of these started the task's sandbox. Measured on 18.6.4 with
+an idle time of 20 s: a page nobody touched let the sandbox go; one whose tab was looked at every 10 s started it twice in
+65 s, with no run in between.
+
+**Decision.** `if_awake` is also taken by `GET …/runs/{run_id}/changes`, `GET …/runs/{run_id}/changes/diff` and
+`GET …/files`, and as a field by `POST …/site`, with the same answer. The page sends it with everything it asks by itself.
+It leaves it out for the one read that a person's press asks for: a view opened, a tab chosen, Refresh, Try again. A panel
+that is open because it was left open on an earlier visit is nobody's press. `GET …/files/view` and `GET …/files/sheet` take
+it too: the page reads an open file again by itself once a run changed it.
+
+A file of a page's preview (`GET …/site/{pass}/…`) never starts a sandbox, without any parameter: the previewed page's own
+script may ask for its data every few seconds, for as long as the tab is open. The person's act was the pass. So Reload,
+Stop scripts and Run scripts take a new pass, as a person's press, when the sandbox is at rest or the old pass is over.
+
+**Consequences.**
+
+- An old task's last turn says "Press to see which files changed" where the page doesn't know. A panel that came with the
+  page says that the task sleeps, and offers its files.
+- What the page has read stays on it when the sandbox goes to rest.
+- A read on a live sandbox doesn't count as use, as before: only a start and the task's own events move its idle time.
+- A page from before keeps asking without the word and is answered as before. A gateway from before refuses the word on the
+  file list, a file's preview, its bytes, the diff, a table and the pass, and the page asks again without it; on the
+  changes it ignores it.
+- A link followed inside a preview while the sandbox is at rest shows the gateway's answer in the frame: the page can't tell
+  a person's click there from a script's. Reload brings the page back.
+
 ## Links
 
 - ARCHITECTURE §3, §4.5, §4.6, §9, §12, §15; ENGINEERING-GUARDRAILS §1.4, §1.11, §8; DEV-GUIDELINES rules 7-10, 14, 22
 - ADR-0006 (Firecracker), ADR-0011 (revision 7 is shared), ADR-0026 (protocol revision)
 - TEST-PLAN GW-I-057, GW-I-064, WEB-E2E-021; the amendment of 6 Dec 2026: GW-I-409, GW-I-410, GW-I-411, WEB-U-564,
-  E2E-VM-013
+  E2E-VM-013; the amendment of 24 Dec 2026: GW-I-598; the amendment of 27 Dec 2026: GW-I-660, GW-I-675,
+  WEB-U-826, WEB-U-827, WEB-U-836, WEB-U-837, WEB-E2E-286, WEB-E2E-287

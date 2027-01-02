@@ -129,6 +129,29 @@
   flex: 1;
   margin: 0;
 }
+/* What is shown, and at the row's end the button that reads it again. */
+.files-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.files-row > .files-path {
+  flex: 1;
+  padding-bottom: 0;
+}
+.files-row > :first-child {
+  min-width: 0;
+}
+.files-row > .icon-button {
+  flex: none;
+}
+/* A heading at the start of its own text below (the view's and the body's padding). */
+.files-read {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--body-size);
+  font-weight: 700;
+}
 .files-path {
   display: flex;
   flex-wrap: wrap;
@@ -665,6 +688,10 @@ button.sent-picture {
    diff tints). */
 .files-tabs {
   flex: 1;
+}
+/* Last in its heading (a phone's panel has no button after it), the strip ends where the heading ends (WEB-E2E-097). */
+.files-tabs:last-child {
+  margin-inline-end: 0;
 }
 .change-status {
   flex-shrink: 0;

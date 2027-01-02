@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { BookOpen } from "lucide-react";
 import {
   Fragment,
   lazy,
@@ -29,6 +30,8 @@ import { useTaskLayout } from "../files/use-task-layout";
 import { useWorkspaceEmpty } from "../files/use-workspace-empty";
 import { useT } from "../i18n/I18nProvider";
 import { sentenceGap } from "../i18n/sentences";
+import type { Going } from "../left-out/go-back";
+import { counted, NO_PARTS } from "../left-out/parts";
 import type { Conversation, QueuedMessage } from "../protocol/generated/api";
 import {
   actedOnDesktop,
@@ -63,7 +66,7 @@ import {
   onDesktopWords,
 } from "./desktop-words-state";
 import { FollowControl } from "./FollowControl";
-import { keptUnstarted, onCards, startFailure } from "./not-started";
+import { holdsBack, keptUnstarted, onCards, startFailure } from "./not-started";
 import { noticeText } from "./notice-copy";
 import { OptimisticMessage } from "./OptimisticMessage";
 import { carriesOnNext, composerReason, stoppedBefore } from "./presentation";
@@ -78,6 +81,7 @@ import { useFollow } from "./use-follow";
 import { gatewayTurn, listHeld, useHeldMessages } from "./use-held";
 import { useKeyUses, withKeyUses } from "./use-key-uses";
 import type { FirstMessage } from "./use-prompt";
+import { useRefusedSites, withRefusedSites } from "./use-refused-sites";
 import { useTranscript } from "./use-transcript";
 import { useWatchers } from "./use-watchers";
 import { useWorkspaceWatched } from "./use-workspace-watched";
@@ -109,13 +113,19 @@ export function LiveConversation({
     conversation.id,
     conversation,
   );
-  // What goes on now, for the header, the box and Stop: never an old run that only passes by as the history loads.
-  const now = opening ?? transcript;
+  // What the person left out of the task (ADR-0048), by its record, which takes the stream's newer word below.
+  const leftOut = conversation.left_out ?? NO_PARTS;
+  // What goes on now, for the header, the box and Stop: never an old run that only passes by as the history loads, nor one
+  // that is left out (WEB-U-737).
+  const loaded = opening ?? transcript;
+  const now = useMemo(() => counted(loaded, leftOut), [loaded, leftOut]);
   // ADR-0037: the task's stored key uses, on their steps or once for their run (a page opened later).
   const keyUses = useKeyUses(conversation.id);
+  // The sites refused to its commands, also while nobody had the page open (WEB-U-880).
+  const refused = useRefusedSites(conversation.id, transcript.egress);
   const placed = useMemo(
-    () => withKeyUses(transcript, keyUses),
-    [transcript, keyUses],
+    () => withRefusedSites(withKeyUses(transcript, keyUses), refused),
+    [transcript, keyUses, refused],
   );
   const cache = useQueryClient();
   // New task's box carried its focus here (WEB-U-579): the box takes it on arrival, once.
@@ -148,7 +158,12 @@ export function LiveConversation({
       if (cache.getQueryState(key)?.status === "success")
         cache.setQueryData<Conversation>(
           key,
-          (record) => record && recordedRun(record, latest.current),
+          (record) =>
+            record &&
+            recordedRun(
+              record,
+              counted(latest.current, record.left_out ?? NO_PARTS),
+            ),
         );
     },
     [cache, conversation.id],
@@ -167,6 +182,9 @@ export function LiveConversation({
       // Notices sent while the stream was down are stored only: read them again.
       void cache.invalidateQueries({
         queryKey: ["key-uses", conversation.id],
+      });
+      void cache.invalidateQueries({
+        queryKey: ["egress-refusals", conversation.id],
       });
     }
     was.current = connection;
@@ -188,17 +206,28 @@ export function LiveConversation({
   const templates = useTemplates();
   const [switching, setSwitching] = useState(false);
   const session = useSession().data;
+  const admin = session?.role === "admin";
   const desktopSwitch = useMemo<DesktopSwitch>(
     () => ({ conversation }),
     [conversation],
   );
   // GW-I-129: a message sent while the agent works is held by the gateway until the run ends.
   const slotWait = ["queued", "creating"].includes(now.sandbox);
-  const held = useHeldMessages(
-    conversation.id,
-    transcript,
-    connection === "live",
+  // Which of them stand at the end goes by how the task stands now, as the header does: while a long history loads, the
+  // transcript has no environment yet, and one that starts meanwhile would be missed (WEB-U-878).
+  const stands = useMemo(
+    () =>
+      opening
+        ? {
+            ...transcript,
+            sandbox: opening.sandbox,
+            recovery: opening.recovery,
+            run: opening.run,
+          }
+        : transcript,
+    [transcript, opening],
   );
+  const held = useHeldMessages(conversation.id, stands, connection === "live");
   const actions = useActions(
     conversation.id,
     transcript,
@@ -213,6 +242,7 @@ export function LiveConversation({
     opening,
     held.unreadable,
     held,
+    admin,
   );
   // The task's model was deleted: the models are read again, and the task, whose profile no longer holds it to that one.
   const modelGone =
@@ -395,6 +425,15 @@ export function LiveConversation({
       else if (listed(draft)) actions.setDraft("");
     }
   });
+  /** Cancels a message nobody has yet; the person's own words and files go back to a box that is empty (WEB-U-895). */
+  const takeBack = async (message: QueuedMessage) => {
+    if ((await held.remove(message.id)) !== "removed") return;
+    // As the box is once the gateway has answered: what was written meanwhile stays.
+    const { actions: box, attachments: files } = here.current;
+    if (message.author.id !== me || box.draft || files.items.length > 0) return;
+    box.setDraft(message.text);
+    files.adopt(message.attachments);
+  };
   const sendAgain = async (message: QueuedMessage) => {
     if (actions.sending || resent) return;
     setBarPress(null);
@@ -459,9 +498,55 @@ export function LiveConversation({
     paused,
     unseen,
   } = useFollow(transcript.lastSeq);
+  // Going on from an earlier point, and bringing back (ADR-0048), for the task's own person: what the turns' part, which
+  // does it, needs of this page.
+  const here = useRef({ transcript, leftOut, actions, attachments });
+  useEffect(() => {
+    here.current = { transcript, leftOut, actions, attachments };
+  });
+  const own = me !== null && me === conversation.owner_id;
+  const waits = slotWait || (!working && holdsBack(held.held));
+  const works = working || actions.sending;
+  const unanswered = now.run.status === "queued";
+  const going = useMemo<Going | null>(
+    () =>
+      own
+        ? {
+            task: conversation,
+            waits,
+            works,
+            unanswered,
+            watchers,
+            desktop: desktopTask,
+            page: () => here.current,
+          }
+        : null,
+    [own, conversation, waits, works, unanswered, watchers, desktopTask],
+  );
   // The bar gets its divider only while content sits under it (UI-GUIDELINES §7).
   const [scrolled, setScrolled] = useState(false);
   const t = useT();
+  // What the agent read, once a run read something: in the task's menu, for the few who ask (WEB-U-902).
+  const read = Object.values(transcript.context).some(
+    (one) => one.instructions.length + one.skills.length + one.skipped.length,
+  );
+  const { show } = panel;
+  const { menu } = team.outputs;
+  const more = useMemo(
+    () =>
+      read
+        ? [
+            {
+              id: "read",
+              label: t("files.read"),
+              icon: BookOpen,
+              onSelect: () => show("context"),
+            },
+            ...menu,
+          ]
+        : menu,
+    [read, menu, show, t],
+  );
   const runStarts = useMemo(
     () =>
       Object.fromEntries(
@@ -524,8 +609,11 @@ export function LiveConversation({
   );
   const reasonOf = (message: QueuedMessage) =>
     failureSentence(
-      actionFailure(startFailure(message.reason ?? "", message.cause)),
+      actionFailure(
+        startFailure(message.reason ?? "", message.cause, leftOut.length > 0),
+      ),
       t,
+      admin,
     );
   const newest = cards.at(-1);
   const unsentReason = newest ? reasonOf(newest) : null;
@@ -586,7 +674,7 @@ export function LiveConversation({
               <FilesToggle open={panel.open} onToggle={panel.flip} />
             </>
           }
-          more={team.outputs.menu}
+          more={more}
           teamKnown={team.outputs.known}
           teamSeen={team.joining}
           choices={
@@ -647,7 +735,7 @@ export function LiveConversation({
                   : unsentReason
                     ? null
                     : transcript.banner
-                      ? noticeText(transcript.banner, t)
+                      ? noticeText(transcript.banner, t, admin)
                       : actions.error
               }
             />
@@ -700,8 +788,10 @@ export function LiveConversation({
                   onOpenFile={panel.showFile}
                   onFollowUp={followUp}
                   templateNames={templateNames}
-                  admin={session?.role === "admin"}
+                  admin={admin}
                   lines={lines}
+                  leftOut={leftOut}
+                  going={going}
                   failedNext={carriesOnNext(
                     team.outputs.leadCarriesOn,
                     composerReason(
@@ -721,13 +811,11 @@ export function LiveConversation({
                   <OptimisticMessage
                     text={message.text}
                     status={now.sandbox === "queued" ? "queued" : "starting"}
-                    // The gateway's rule (GW-I-173): only while it waits for a place, as the environment starts with that;
-                    // one put back after a loss is held, and can be taken back while the next one starts.
-                    {...((now.sandbox === "queued" ||
-                      (slotWait && message.state === "held")) &&
+                    // The gateway's rule (GW-I-595): until somebody has it, also while its environment starts.
+                    {...(slotWait &&
                     message.state !== "sent" &&
                     canCancel(message)
-                      ? { onCancel: () => void held.remove(message.id) }
+                      ? { onCancel: () => void takeBack(message) }
                       : {})}
                     onGone={arrival.request}
                   />
@@ -741,6 +829,7 @@ export function LiveConversation({
                   files={message.attachments}
                   failed
                   message={reasonOf(message)}
+                  cause={admin ? message.cause : null}
                   // Sent again, a task over its limit can only fail again (WEB-U-817).
                   onRetry={
                     message.cause === "history"
@@ -764,7 +853,9 @@ export function LiveConversation({
                   message={actions.prompt.failure ?? undefined}
                   error={actions.refused}
                   onRetry={() => {
-                    if (actions.prompt) void send(actions.prompt.text);
+                    if (!actions.prompt) return;
+                    const { text, again: apart } = actions.prompt;
+                    void (apart ? actions.send(text, [], true) : send(text));
                   }}
                   onGone={arrival.request}
                 />
@@ -798,6 +889,11 @@ export function LiveConversation({
           {...state}
           stored={conversation.run_status}
           storedAt={storedAt}
+          team={
+            conversation.team?.state === "running"
+              ? conversation.team.role
+              : null
+          }
         />
         <CannotRun code={conversation.cannot_run} />
         <PanelBoundary>
@@ -828,6 +924,13 @@ export function LiveConversation({
               notice: held.notice ? t(held.notice) : null,
               untilHandBack: screen.takenOver,
               line: team.outputs.heldLine,
+              lines: held.lines && {
+                ...held.lines,
+                task: conversation.id,
+                watching: watchers.length > 0,
+                mine: own,
+              },
+              nextTry: held.nextTry,
               onCancel: held.remove,
               onSendNow: actions.sendNow,
               // How the page saw that run end: "Stopped" only for a run really stopped (WEB-U-648).
@@ -858,6 +961,7 @@ export function LiveConversation({
           <LazyFilesPanel
             docks={docks}
             conversationId={conversation.id}
+            restored={panel.restored}
             target={panel.target}
             running={now.run.status === "running"}
             version={`${now.run.id ?? ""}:${now.run.status}`}

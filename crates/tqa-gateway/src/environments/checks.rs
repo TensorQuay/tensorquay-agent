@@ -107,6 +107,8 @@ pub struct CheckRequest<'a> {
     pub acknowledged_secret_files: &'a BTreeSet<String>,
     /// The credential-file scan's bounds (`[template_checks]`).
     pub scan_bounds: Bounds,
+    /// Its microVM file system is being built: that it isn't there yet is no verdict (GW-I-750).
+    pub rootfs_under_way: bool,
 }
 
 /// What a template's checks found.
@@ -225,6 +227,7 @@ async fn pass(state: &State, check: &dyn TemplateCheck) -> Result<bool, GatewayE
             sandbox_env: &sandbox_env,
             acknowledged_secret_files,
             scan_bounds: state.config.template_scan,
+            rootfs_under_way: state.manager.rootfs_awaited(&row.image).await,
         };
         let outcome = tokio::time::timeout(CHECK_TIMEOUT, check.check(&request))
             .await

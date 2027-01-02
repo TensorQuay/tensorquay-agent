@@ -210,6 +210,7 @@ async fn run(
         directory, deps, ..
     } = h;
     let turn = UserTurn {
+        left_out: None,
         lead_brief: None,
         team_wake: None,
         channel_wake: None,
