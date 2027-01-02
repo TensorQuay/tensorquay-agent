@@ -225,13 +225,15 @@ impl Services {
         if input.message.is_none() && is_idle(&input.history) {
             return Ok(std::mem::take(&mut input.history));
         }
-        let (workspace, mut prompt, mut tools) = self.prepare(input).await?;
+        let (teams, role) = self.team_role(input).await?;
+        let (workspace, mut prompt, mut tools) =
+            self.prepare(input, is_helper(role.as_ref(), input)).await?;
         let mut history = std::mem::take(&mut input.history);
         let out = self.prepare_mcp(input, &mut tools, &mut history).await?;
         prompt.system.push_str(&out);
         input.history = history;
         self.prepare_channels(input, &mut tools).await?;
-        self.prepare_teams(input, &mut tools).await?;
+        prepare_teams(teams, role, &mut tools)?;
         self.prepare_tasks(input, &mut tools)?;
         let fallback_routes = crate::provider::fallbacks(&self.config, &input.session, &self.time)?;
         let decision = self.decision_engine(&input.session, &tools)?;
@@ -363,45 +365,32 @@ impl Services {
     /// The channel tools, when the conversation belongs to a channel at this run's start (ADR-0014; asked at every run
     /// start, since membership changes between runs) and the profile's allow-list lets them in. The question is bounded:
     /// a gateway that doesn't answer in time leaves the tools out of this run.
-    /// The run's agent-team tools, by the role the gateway gives it (ADR-0034 slice 3): a member its two, a lead its
-    /// own, a task that may lead the lead's with `start_member` alone offered until it succeeds, otherwise none. They
-    /// come from the role, not the profile's tool list: a member must always be able to report to its lead. An older
-    /// gateway, or one that doesn't answer in time, gives none.
-    async fn prepare_teams(
+    /// The run's agent-team role, asked before its prompt is made: a helper's says whose words are its work (RT-I-162). None from
+    /// an older gateway, or one that doesn't answer in time.
+    async fn team_role(
         &self,
         input: &Invocation,
-        tools: &mut ToolRegistry,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<
+        (
+            Arc<crate::teams::GatewayTeams>,
+            Option<builtin::team::RoleAnswer>,
+        ),
+        RuntimeError,
+    > {
         let client = Arc::new(
             crate::teams::GatewayTeams::new(&self.config.origin, &self.config.token)?
                 .with_watchers(self.watchers.clone()),
         );
         // A role the gateway can't give in time leaves this run without team tools rather than hold up its start; a
         // member then can't report this run, so the timeout is logged (an older gateway's 404 is not).
-        let Ok(answer) = tokio::time::timeout(ROLE_TIMEOUT, client.role(&input.shutdown)).await
+        let Ok(role) = tokio::time::timeout(ROLE_TIMEOUT, client.role(&input.shutdown)).await
         else {
             tracing::warn!(
                 "the agent-team role call timed out; the team tools are left out of this run"
             );
-            return Ok(());
+            return Ok((client, None));
         };
-        // Without an answer (an older gateway), no team tool at all, as before; with one, a run that may not lead
-        // still knows the team tools' names, to say why in words (ADR-0034's rounds amendment, A6).
-        let Some(answer) = answer else {
-            return Ok(());
-        };
-        // A lead's `done` runs the administrator's acceptance check through the run's own shell tool (ADR-0034
-        // point 10): the same directory, environment and process cleanup as any shell command.
-        let check = tools
-            .get("shell")
-            .cloned()
-            .map(builtin::team::AcceptanceShell::new);
-        for tool in builtin::team::tools_for_answer(client, &answer, check) {
-            tools
-                .register(tool)
-                .map_err(|_| RuntimeError::Configuration("team tool schemas"))?;
-        }
-        Ok(())
+        Ok((client, role))
     }
     /// The task tools (ADR-0042 section 9): every run from a gateway at revision 17 or later, which has their routes,
     /// gets `list_tasks` and `send_to_task`, as the profile's allow-list lets them in. Nothing is asked at run start: the
@@ -471,6 +460,7 @@ impl Services {
     async fn prepare(
         &self,
         input: &Invocation,
+        team_helper: bool,
     ) -> Result<(WorkspaceRoot, PromptInputs, ToolRegistry), RuntimeError> {
         let config = self.config.clone();
         let workspace = input.session.workspace.clone();
@@ -533,7 +523,7 @@ impl Services {
                 ),
                 (&host_keys, bundle),
                 &cleanup,
-                &conversation,
+                (&conversation, team_helper),
             )
         });
         let prepared = self
@@ -597,6 +587,46 @@ impl Jitter for SharedJitter {
 const CHANNEL_TOOLS: [&str; 4] = tqa_tools::builtin::CHANNEL_TOOL_NAMES;
 /// How long a run start waits for its channel memberships.
 const MEMBERSHIP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Whether the run is an agent team's helper: by the role, or, when that didn't come, by the brief in its turn, which only the
+/// gateway sets.
+fn is_helper(role: Option<&builtin::team::RoleAnswer>, input: &Invocation) -> bool {
+    role.map_or_else(
+        || {
+            input
+                .message
+                .as_ref()
+                .is_some_and(|turn| turn.lead_brief.is_some())
+        },
+        |answer| answer.role == builtin::team::TeamRole::Member,
+    )
+}
+/// The run's agent-team tools, by the role the gateway gives it (ADR-0034 slice 3): a member its two, a lead its
+/// own, a task that may lead the lead's with `start_member` alone offered until it succeeds, otherwise none. They
+/// come from the role, not the profile's tool list: a member must always be able to report to its lead. Without a role
+/// (an older gateway, or one that doesn't answer in time), none.
+fn prepare_teams(
+    client: Arc<crate::teams::GatewayTeams>,
+    role: Option<builtin::team::RoleAnswer>,
+    tools: &mut ToolRegistry,
+) -> Result<(), RuntimeError> {
+    // Without an answer (an older gateway), no team tool at all, as before; with one, a run that may not lead
+    // still knows the team tools' names, to say why in words (ADR-0034's rounds amendment, A6).
+    let Some(answer) = role else {
+        return Ok(());
+    };
+    // A lead's `done` runs the administrator's acceptance check through the run's own shell tool (ADR-0034
+    // point 10): the same directory, environment and process cleanup as any shell command.
+    let check = tools
+        .get("shell")
+        .cloned()
+        .map(builtin::team::AcceptanceShell::new);
+    for tool in builtin::team::tools_for_answer(client, &answer, check) {
+        tools
+            .register(tool)
+            .map_err(|_| RuntimeError::Configuration("team tool schemas"))?;
+    }
+    Ok(())
+}
 /// How long a run start waits for its agent-team role: the gateway answers it from a few indexed rows (and at once while
 /// agent teams are off), so a longer wait is a sick gateway, not a slow answer (ADR-0034 slice 3).
 const ROLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
@@ -622,7 +652,7 @@ fn prepare(
     ),
     (host_keys, bundle): (&[tqa_types::HostKeyGrant], Option<std::path::PathBuf>),
     cleanup: &Arc<dyn ProcessCleanup>,
-    conversation: &tqa_types::ConversationId,
+    (conversation, team_helper): (&tqa_types::ConversationId, bool),
 ) -> Result<(WorkspaceRoot, PromptInputs, ToolRegistry), RuntimeError> {
     let workspace =
         WorkspaceRoot::open(&config.workspace).map_err(|_| RuntimeError::io("workspace open"))?;
@@ -640,6 +670,7 @@ fn prepare(
                 date: today.date,
                 zone: &today.zone,
             },
+            team_helper,
         }),
         instructions,
         loaded: Some(loaded),

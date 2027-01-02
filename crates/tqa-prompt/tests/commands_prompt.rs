@@ -16,6 +16,7 @@ fn render(commands: &[&str]) -> String {
             date: time::macros::date!(2026 - 12 - 22),
             zone: "Asia/Singapore",
         },
+        team_helper: false,
     })
 }
 
@@ -35,5 +36,5 @@ fn prompt_u_015_the_prompt_names_the_commands_the_environment_has() {
         "{}",
         render(&[])
     );
-    assert_eq!(PROMPT_VERSION, 19, "the prompt contract changed");
+    assert_eq!(PROMPT_VERSION, 20, "the prompt contract changed");
 }

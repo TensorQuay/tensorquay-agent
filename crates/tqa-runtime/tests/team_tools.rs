@@ -97,6 +97,107 @@ async fn rt_i_042_a_member_whose_profile_lists_no_tools_can_still_report() -> Te
     Ok(())
 }
 
+/// The system prompt of each run's model request, a run for each of `turns`, in `roles` one after another.
+async fn told(
+    f: &Fixture,
+    turns: Vec<(Option<&'static str>, ClientFrame)>,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    f.gateway.set_bound(true);
+    let (shutdown, task) = f.launch()?;
+    f.gateway.wait_for_registrations(1).await?;
+    for (number, (role, turn)) in turns.into_iter().enumerate() {
+        f.gateway.set_team_role(role);
+        f.gateway.send(turn).await?;
+        let started = std::time::Instant::now();
+        while f
+            .gateway
+            .stored()
+            .iter()
+            .filter(|frame| matches!(frame, ServerFrame::Event { event, .. } if support::event_name(event) == "run.completed"))
+            .count()
+            <= number
+        {
+            if started.elapsed() > std::time::Duration::from_secs(30) {
+                return Err(format!("run {number} didn't complete").into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+    stop(shutdown, task).await?;
+    Ok(f.gateway
+        .model_requests()
+        .iter()
+        .map(|request| {
+            request.body["messages"][0]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect())
+}
+
+// TEST: RT-I-162
+/// Its lead's words come in the blocks that every prompt calls data; a helper's prompt alone says that they are its work, in each
+/// run while it is in a team, and no longer once that has ended.
+#[tokio::test]
+async fn rt_i_162_a_helper_alone_is_told_that_its_leads_words_are_its_assignments() -> TestResult {
+    let f = Fixture::in_memory(vec![answer(), answer(), answer(), answer()]).await?;
+    let prompts = told(
+        &f,
+        vec![
+            (Some("member"), user()),
+            (Some("member"), user()),
+            (Some("none"), user()),
+            (Some("member"), user()),
+        ],
+    )
+    .await?;
+    let said: Vec<bool> = prompts
+        .iter()
+        .map(|prompt| prompt.contains(tqa_prompt::TEAM_HELPER_LINE))
+        .collect();
+    assert_eq!(said, [true, true, false, true]);
+    assert_eq!(
+        prompts[0].replacen(tqa_prompt::TEAM_HELPER_LINE, "", 1),
+        prompts[2],
+        "nothing else differs"
+    );
+    for role in [
+        Some("lead"),
+        Some("may_lead"),
+        Some("ended"),
+        Some("none"),
+        None,
+    ] {
+        let f = Fixture::in_memory(vec![answer()]).await?;
+        let prompts = told(&f, vec![(role, user())]).await?;
+        assert_eq!(prompts.len(), 1, "{role:?}");
+        assert!(
+            !prompts[0].contains("agent team"),
+            "{role:?}: {}",
+            prompts[0]
+        );
+    }
+    Ok(())
+}
+
+// TEST: RT-I-162
+/// A gateway that can't say the run's role in time leaves out the team tools; the brief in the turn still says what it is.
+#[tokio::test]
+async fn rt_i_162_the_brief_itself_says_it_when_the_role_doesnt_come() -> TestResult {
+    let f = Fixture::in_memory(vec![answer()]).await?;
+    let mut turn = serde_json::to_value(user())?;
+    turn["lead_brief"] = json!({"role": "researcher", "workspace": "own_copy", "brief": {
+        "objective": "Count the stock.", "output": "The total.", "sources": null, "boundaries": "None."}});
+    let prompts = told(&f, vec![(None, serde_json::from_value(turn)?)]).await?;
+    assert!(
+        prompts[0].contains(tqa_prompt::TEAM_HELPER_LINE),
+        "{}",
+        prompts[0]
+    );
+    Ok(())
+}
+
 /// The run's log at INFO and above while `f`'s first run goes, for a check that nothing about agent teams was logged.
 async fn logged_run(f: &Fixture) -> Result<(Vec<String>, String), Box<dyn std::error::Error>> {
     let path = f.directory.path().join("runtime.log");

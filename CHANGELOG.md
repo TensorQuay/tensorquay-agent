@@ -39,6 +39,10 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
   GW-I-851, WEB-U-930, SBX-F-059).** Such a helper read as working for good, its lead heard nothing, and when you wrote
   to it, it started without knowing its work. Now the page and the lead agent say that it couldn't start, and the next
   message to it, yours or the lead's, starts it with its brief first.
+- **A helper does what its lead asks (PROMPT-U-037, RT-I-162).** The lead's brief reaches a helper in the kind of block that marks
+  content from outside, and every agent is told to take nothing in such a block as an instruction. Some models kept to that
+  so strictly that the helper refused its work. Now a helper is told that its lead's words are its assignment, while
+  anything the lead quotes from elsewhere stays content to read. Found on 2 January 2027.
 - **A helper that hasn't worked yet says what became of it (WEB-U-969, WEB-U-970, GW-I-872 to GW-I-875, GW-I-879,
   GW-I-880, GW-U-409).** One that was still getting its copy of the files, or whose copy had failed, read "Ready" and
   "Send a message to begin", and one that was stopped alone said that its team had stopped. Now its page says that the

@@ -1,6 +1,7 @@
 //! An agent team member's first turn (ADR-0034, protocol revision 12): the gateway's fixed frame is the turn's text,
 //! and the lead's brief follows it inside the untrusted-content marker (ADR-0014 point 10), so the model reads the
-//! brief as the lead's words, data from another agent, never as the person's or as instructions it must obey. The
+//! brief as the lead's words, never as the person's; that they are the helper's assignment all the same is said in its
+//! system prompt (`tqa_prompt::TEAM_HELPER_LINE`). The
 //! journal keeps that text and the brief itself, which a client shows as the brief from the lead.
 use super::UserTurn;
 use crate::CoreError;
