@@ -7,6 +7,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
+import core from "../i18n/generated/en.core.json";
 import type { Conversation } from "../protocol/generated/api";
 import { ready } from "../test/frames";
 import { helperId, leadId, teamId } from "../test/teams";
@@ -176,6 +177,12 @@ const word = (name: string) =>
 
 // Found on 1 Jan 2027 on a person's pictures of three helpers that had never worked: each page read like a new task's, Ready,
 // with "Send a message to begin."
+// WEB-U-014: every task page loads the core words; a helper's first ones are needed on a helper's page alone.
+it("WEB-U-969 keeps its words out of what every task page loads", () => {
+  const keys = Object.keys(core.messages);
+  expect(keys.filter((key) => key.startsWith("team.start"))).toEqual([]);
+});
+
 describe("WEB-U-969 a helper that hasn't worked yet says what became of it", () => {
   afterEach(() => {
     expect(screen.queryByText(/Send a message to begin/)).toBeNull();

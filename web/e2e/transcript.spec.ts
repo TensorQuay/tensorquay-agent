@@ -213,8 +213,12 @@ test("WEB-U-014/WEB-U-015 follows a long Markdown stream and copies code on HTTP
     // right (WEB-U-734, 0.3 KB). 8 KiB since 18.7: going back in a task and the files an answer shows are on every task
     // page, though their dialogs and cards load on their first use. The page opens as fast as 18.6's (100 turns ready in
     // 576 ms with both, at rest, four runs each); a limit that opening it doesn't notice moves only after such a measurement.
-    "Conversation JavaScript must retain at least 8 KiB of headroom",
-  ).toBeLessThanOrEqual(242 * 1024);
+    // 7 KiB since 18.7.1: every page tells a server that is slow or cut off from one that is gone by its signs of life, and a
+    // window out of sight lets go of its connection (1.2 KB, WEB-U-962 to 968); what a helper's page says first loads with its
+    // team (WEB-U-969). Measured on 2 January 2027 in turn with 18.7.0: 100 turns ready in 630 ms with both, 10,000 events in
+    // 811 ms after 804.
+    "Conversation JavaScript must retain at least 7 KiB of headroom",
+  ).toBeLessThanOrEqual(243 * 1024);
   await expect(
     page.getByText("End of streamed answer.", { exact: true }),
   ).toBeInViewport();

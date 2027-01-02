@@ -1,6 +1,9 @@
 import type { Translate } from "../i18n/translate";
 import type { Conversation } from "../protocol/generated/api";
 
+// Its words travel with the team's parts, which a task without a team never loads (WEB-U-014).
+import "./catalogue";
+
 /** What became of a helper that hasn't worked yet (WEB-U-969): the header's word, the empty page's line, the box. */
 export type HelperStart = {
   word: string;
