@@ -1,7 +1,9 @@
 //! Shared pure history validation for message projection and recovery decisions.
 mod compaction;
 mod left_out;
+mod nearly_up;
 mod phases;
+mod shown;
 mod state;
 use crate::{Message, ProjectionError, ReasoningStateRecord, Role};
 pub(crate) use state::{Attempt, Call, Compacted, Entry, Run, Step};
@@ -14,6 +16,8 @@ use tqa_types::{
 pub(crate) const WRITE_NOTES: &str = "write_notes";
 /// A `provider.retry` reason with this prefix records an unreadable text-protocol reply (ADR-0007).
 pub const FALLBACK_RETRY_PREFIX: &str = "fallback_parse: ";
+/// The `provider.retry` reason of an empty answer, which the next try is told of (CTX-U-046).
+pub const EMPTY_RETRY: &str = "empty_response";
 /// Where the sandbox mounts the workspace that upload paths are relative to.
 const WORKSPACE_ROOT: &str = "/workspace";
 const NO_PROGRESS_NUDGE: &str = "Recent steps repeated earlier tool results. Try a different approach, or explain why you cannot make progress.";
@@ -38,6 +42,10 @@ pub(crate) struct History {
     pub(crate) summaries: Vec<Compacted>,
     /// Attachment paths of user entries that have any, keyed by entry index.
     pub(crate) attachments: std::collections::BTreeMap<usize, Vec<String>>,
+    /// The user entries whose pictures and sounds went to the model with them, as far as the journal proves it.
+    pub(crate) shown: shown::Shown,
+    /// That a run's time is nearly up, as the last one was told.
+    nearly_up: Option<nearly_up::NearlyUp>,
     /// A summary that counts has filed the long first message whole, so it is shown cut (CORE-E-047).
     pub(crate) first_message_filed: bool,
     /// What a cut history's head says: that one from before the beginning did, and that the first message's run has ended.
@@ -178,6 +186,8 @@ impl History {
             choices: Vec::new(),
             summaries: Vec::new(),
             attachments: std::collections::BTreeMap::new(),
+            shown: shown::Shown::default(),
+            nearly_up: None,
             first_message_filed: false,
             filed_before: false,
             ended_before: false,
@@ -249,9 +259,10 @@ impl History {
             }
             Event::StepCompleted { step, .. } => self.finish_step(*step, envelope)?,
             Event::BudgetWarning {
-                budget: BudgetKind::NoProgress,
-                ..
-            } => self.progress_warning(envelope)?,
+                budget,
+                used,
+                limit,
+            } => self.warned(*budget, *used, *limit, envelope)?,
             Event::ProviderRetry {
                 reason,
                 fallback_problem,
@@ -260,6 +271,8 @@ impl History {
                 if let Some(code) = reason.strip_prefix(FALLBACK_RETRY_PREFIX) {
                     self.active_step(envelope)?.nudge =
                         Some((code.to_owned(), fallback_problem.clone()));
+                } else if reason == EMPTY_RETRY {
+                    self.active_step(envelope)?.nudge = Some((reason.clone(), None));
                 }
             }
             Event::TextDelta { .. }
@@ -278,7 +291,14 @@ impl History {
                 content,
                 status,
                 ..
-            } => self.result(call_id, content, *status != ToolStatus::Ok, envelope)?,
+            } => {
+                self.shown.has_result();
+                self.result(call_id, content, *status != ToolStatus::Ok, envelope)?;
+            }
+            Event::Usage {
+                estimated_images: Some(1..),
+                ..
+            } => self.carried_media(),
             Event::Compaction {
                 through_seq,
                 summary,
@@ -293,6 +313,21 @@ impl History {
             } => {
                 self.pending_act = envelope.run.cloned().zip(envelope.step);
             }
+            _ => {}
+        }
+        Ok(())
+    }
+    /// The agent reads of two limits only; the other warnings are the page's.
+    fn warned(
+        &mut self,
+        budget: BudgetKind,
+        used: u64,
+        limit: u64,
+        envelope: Envelope<'_>,
+    ) -> Result<(), ProjectionError> {
+        match budget {
+            BudgetKind::NoProgress => self.progress_warning(envelope)?,
+            BudgetKind::WallClock => self.time_nearly_up(used, limit, envelope),
             _ => {}
         }
         Ok(())
@@ -483,6 +518,7 @@ impl History {
             failure: None,
         });
         self.active = Some(run.clone());
+        self.shown.run_starts();
         self.current = None;
         Ok(())
     }

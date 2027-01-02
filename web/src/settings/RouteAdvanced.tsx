@@ -213,6 +213,13 @@ export function Check({
   );
 }
 
+/** What the form says of the caching that a check filled in. */
+const CACHE_NOTES: Readonly<Partial<Record<Draft["cache_hint"], MessageKey>>> =
+  {
+    anthropic_cache_control: "models.presetCacheControl",
+    none: "models.presetCacheNone",
+  };
+
 export function Capabilities({
   preset,
   ...section
@@ -223,11 +230,19 @@ export function Capabilities({
   const usageId = useId();
   // The way here from a message with a sound file (WEB-U-771).
   const hearingId = useId();
+  // A check's word about the cache (WEB-U-965): it stands while the choice is the one it filled in.
+  const cacheId = useId();
+  const cacheNote =
+    preset?.field === "cache_hint" &&
+    preset.value === section.draft.cache_hint &&
+    CACHE_NOTES[preset.value];
   const focused = suggested
     ? usageId
     : preset?.field === "hearing"
       ? hearingId
-      : null;
+      : preset?.field === "cache_hint"
+        ? cacheId
+        : null;
   useEffect(() => {
     if (!focused) return;
     const frame = requestAnimationFrame(() =>
@@ -275,7 +290,13 @@ export function Capabilities({
         hintKey="models.streamUsageHint"
         id={usageId}
       />
+      {cacheNote && (
+        <p className="type-small" role="status">
+          {t(cacheNote)}
+        </p>
+      )}
       <Select
+        id={cacheId}
         label={t("models.caching")}
         value={section.draft.cache_hint}
         onChange={(choice) =>
@@ -489,7 +510,7 @@ const ROLE_COPY: Readonly<
   top_level: "models.roleTopLevel",
 };
 const PRESET_COPY: Readonly<
-  Record<Exclude<Preset["field"], "hearing" | "key">, MessageKey>
+  Record<Exclude<Preset["field"], "hearing" | "key" | "cache_hint">, MessageKey>
 > = {
   strict: "models.presetStrict",
   schema_keywords: "models.presetKeywords",
@@ -517,6 +538,11 @@ export function applyPreset(draft: Draft, preset: Preset | undefined): Draft {
   // A loopback address that is the gateway's own container: the computer's name as a container reaches it.
   if (preset?.field === "base_url" && /^https?:\/\/\S+$/i.test(preset.value))
     return { ...draft, base_url: preset.value };
+  if (
+    preset?.field === "cache_hint" &&
+    (preset.value === "anthropic_cache_control" || preset.value === "none")
+  )
+    return { ...draft, cache_hint: preset.value };
   if (preset?.field === "key" && draft.authKind === "none")
     return { ...draft, authKind: "bearer" };
   // A server that refuses usage reporting: the one change a check can suggest for it is to stop asking.
@@ -606,6 +632,7 @@ export function Advanced({
           section.preset.field !== "stream_usage" &&
           section.preset.field !== "base_url" &&
           section.preset.field !== "hearing" &&
+          section.preset.field !== "cache_hint" &&
           section.preset.field !== "key" && (
             <p className="type-small" role="status">
               {t(PRESET_COPY[section.preset.field])}

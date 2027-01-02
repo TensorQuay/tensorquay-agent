@@ -5,7 +5,9 @@ use crate::{
     runner::session::{Execution, Stop},
 };
 use serde_json::Value;
-use tqa_context::{FALLBACK_RETRY_PREFIX, is_correction, leading_correction, may_be_correction};
+use tqa_context::{
+    EMPTY_REPLY_NOTICE, FALLBACK_RETRY_PREFIX, is_correction, leading_correction, may_be_correction,
+};
 use tqa_llm::{Completion, CompletionRequest, ContentPart, Role, ToolCall};
 use tqa_prompt::{
     FallbackFailure, Rejection, ToolCheck, explicit_streamable_len, parse_reply_detailed,
@@ -189,6 +191,11 @@ impl Execution<'_> {
             }
         };
         let mut reply = parse_text_reply(&response.text, self.route().parallel_tools, &check)?;
+        // The notice after an empty answer, copied back, is an empty one too (CORE-E-083); nothing of it was shown.
+        if reply.calls.is_empty() && reply.narration.trim() == EMPTY_REPLY_NOTICE {
+            response.text.clear();
+            return Ok((response, None));
+        }
         // A correction copied back before the written call is dropped; nothing of it was shown (CORE-U-087).
         if let Some(len) = leading_correction(&reply.narration).filter(|_| !reply.calls.is_empty())
         {

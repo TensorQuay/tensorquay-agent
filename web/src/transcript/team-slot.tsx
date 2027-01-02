@@ -12,6 +12,7 @@ import {
 
 import { api } from "../api/client";
 import type { Conversation } from "../protocol/generated/api";
+import type { HelperStart } from "../teams/helper-start";
 import type { MenuAction } from "../ui/ActionMenu";
 import { PanelBoundary } from "../ui/PanelBoundary";
 import { part } from "../ui/part";
@@ -54,8 +55,10 @@ export type TeamOutputs = {
   stoppedByPerson: { at: string | null } | null;
   /** A task in a running team: the composer's words while it waits for the workspace, a turn on the lead's files (WEB-U-410). */
   workspaceWait: string | null;
-  /** A helper its team's stop stopped before it ever ran: the page's first line (WEB-U-412). */
+  /** A helper stopped before it ever ran: the page's first line (WEB-U-412). */
   stoppedLine: string | null;
+  /** A helper that hasn't worked yet: what became of it, for as long as its page is empty (WEB-U-969). */
+  start: HelperStart | null;
   /**
    * The layer has the team's data, so its words above are its answer. Until then (its code or the team still loading)
    * a running team's lead has no words yet, and the header must not fall back to Done or Failed (WEB-U-404).
@@ -88,6 +91,7 @@ export const NO_TEAM: TeamOutputs = {
   stoppedByPerson: null,
   workspaceWait: null,
   stoppedLine: null,
+  start: null,
   known: false,
 };
 

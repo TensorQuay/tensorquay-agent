@@ -9,8 +9,10 @@ import {
   type FocusEvent,
 } from "react";
 
-import { useOutOfReach } from "../api/use-reach";
+import { fewConnections } from "../api/in-sight";
+import { useOutOfReach, useSlowReach } from "../api/use-reach";
 import { useT } from "../i18n/I18nProvider";
+import { APP_NAME } from "../lib/app";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { useCoarsePointer } from "../ui/use-coarse-pointer";
@@ -36,7 +38,8 @@ const subscribe = (listener: () => void) => {
  * answers. While it shows, the buttons it stands for (`reload-own`) are hidden by the stylesheet, but for a dialog's.
  */
 export function LostBand({ under }: { under: "header" | "page" }) {
-  const out = useOutOfReach();
+  const away = useOutOfReach();
+  const out = useSlowReach() ? "slow" : away;
   const isClosed = useSyncExternalStore(
     subscribe,
     () => closed,
@@ -66,7 +69,7 @@ export function LostBand({ under }: { under: "header" | "page" }) {
   return <Band out={out} />;
 }
 
-function Band({ out }: { out: "lost" | "cutOff" }) {
+function Band({ out }: { out: "lost" | "cutOff" | "slow" }) {
   const t = useT();
   const own = useRef<HTMLDivElement>(null);
   // The control focused before the band, for this visit only, as the notifications keep it (WEB-U-600).
@@ -110,7 +113,17 @@ function Band({ out }: { out: "lost" | "cutOff" }) {
       layout.style.removeProperty("--band-end");
     };
   }, []);
-  const message = t(out === "cutOff" ? "error.pageCutOff" : "error.serverLost");
+  const few = fewConnections();
+  const message =
+    out === "cutOff"
+      ? t("error.pageCutOff")
+      : out === "slow"
+        ? few
+          ? t("error.manyWindows", { product: APP_NAME })
+          : t("error.serverSlow")
+        : few
+          ? t("error.lostOrMany", { product: APP_NAME })
+          : t("error.serverLost");
   return (
     <div
       ref={own}
@@ -125,9 +138,11 @@ function Band({ out }: { out: "lost" | "cutOff" }) {
       <Icon glyph={TriangleAlert} size={16} />
       <span className="lost-band-message type-small">{message}</span>
       <span className="lost-band-actions">
-        <Button variant="ghost" onClick={() => window.location.reload()}>
-          {t("error.reloadPage")}
-        </Button>
+        {out !== "slow" && (
+          <Button variant="ghost" onClick={() => window.location.reload()}>
+            {t("error.reloadPage")}
+          </Button>
+        )}
         <Button
           variant="ghost"
           className="icon-button"

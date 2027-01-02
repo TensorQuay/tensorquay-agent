@@ -358,3 +358,84 @@ async fn core_e_053_a_task_with_two_summaries_that_end_alike_goes_on() -> TestRe
     assert!(matches!(events.last(), Some(Event::RunCompleted { .. })));
     Ok(())
 }
+
+/// CORE-E-087: the silence of a summary's server sends the step away from that server's route alone. An engine that has
+/// chosen another route since keeps its choice, and one that comes back to the first route later does too. The silence isn't
+/// counted against the route it chose either: the last one still gets its own two requests (CORE-E-100).
+// TEST: CORE-E-087
+#[tokio::test]
+async fn core_e_087_a_silent_summary_moves_no_step_off_another_route() -> TestResult {
+    let call = |route: &str| Decision::CallModel {
+        route: route.into(),
+        tool_subset: vec!["read_file".into()],
+    };
+    let silent = || ProviderReply {
+        delay: std::time::Duration::ZERO,
+        result: Err(tqa_llm::LlmError::Timeout(tqa_llm::TimeoutKind::FirstWord)),
+    };
+    let work = || calls(&[("01J00000000000000000000001", "read_file", r#"{"path":"a"}"#)]);
+    let (there, back) = (vec![call("second")], vec![call("second"), call("test")]);
+    let last = vec![call("third")];
+    for (choices, own, [second, third], asked) in [
+        (
+            there,
+            vec![silent()],
+            [vec![answer()], vec![answer()]],
+            [1, 1, 0],
+        ),
+        (
+            back,
+            vec![silent(), answer()],
+            [vec![work(), answer()], vec![answer()]],
+            [2, 1, 0],
+        ),
+        (
+            last,
+            vec![silent()],
+            [vec![answer()], vec![silent(), answer()]],
+            [1, 0, 2],
+        ),
+    ] {
+        let tool = fake("read_file", true, vec![output("one", 0)])?;
+        let mut h = Harness::new(own, registry(&[tool])?)?;
+        let mut providers = vec![h.provider.clone()];
+        for (name, script) in [("second", second), ("third", third)] {
+            let routes = tqa_llm::Registry::from_toml(&format!(
+                "[[routes]]\nname='{name}'\nprotocol='openai_chat'\nbase_url='http://localhost'\nmodel='{name}-model'\nauth={{kind='none'}}\n",
+            ))?;
+            let provider = Arc::new(tqa_testkit::FakeProvider::new(
+                routes.get(name).ok_or("missing route")?.clone(),
+                script,
+                Arc::new(h.sleeper.clone()),
+            ));
+            h.deps.fallback_routes.push(tqa_core::RouteProvider {
+                route: tqa_types::RouteSnapshot {
+                    name: name.into(),
+                    relay_path: format!("/relay/r/{name}"),
+                    model: format!("{name}-model"),
+                    ..route()
+                },
+                provider: provider.clone(),
+            });
+            providers.push(provider);
+        }
+        let earlier = earlier_runs(20)?;
+        h.sink_with(MemorySink::new(&earlier));
+        h.deps.decision = Sequence::new([vec![Decision::Compact], choices].concat());
+        let (sink, clock) = (h.sink.clone(), h.clock.clone());
+        let (cancel, shutdown) = (CancellationToken::new(), CancellationToken::new());
+        let runner = Runner::new(h.deps)?;
+        drive(
+            Box::pin(runner.run(&earlier, Some(turn()), cancel, shutdown)),
+            &clock,
+        )
+        .await??;
+        let events = sink.events();
+        assert!(matches!(events.last(), Some(Event::RunCompleted { .. })));
+        let requests: Vec<_> = providers.iter().map(|one| one.requests().len()).collect();
+        assert_eq!(requests, asked);
+        let moved = |event: &Event| matches!(event, Event::RouteFallback { .. });
+        assert!(!events.iter().any(moved), "nobody moved the step");
+    }
+    Ok(())
+}

@@ -7,7 +7,7 @@ import type { QueuedMessage } from "../protocol/generated/api";
 
 import { actionFailure, failureSentence } from "./action-failure";
 import type { HeldMessages } from "./Composer";
-import { NextTry } from "./NextTry";
+import { NextTry, StartsAgain } from "./NextTry";
 import { notStarted } from "./not-started";
 import "./turns-catalogue";
 import "./waiting-catalogue";
@@ -27,12 +27,14 @@ const NO_ROOM = "workspace_quota";
 
 /**
  * The messages as the turns they go as, by the gateway's rule for turns no person typed (`actions/held.rs`
- * `same_watcher`, GW-U-250): a watcher's wakes that follow each other are one, up to 64 KiB; anything else is its own.
+ * `same_watcher`, GW-U-250): a watcher's wakes that follow each other are one, up to 64 KiB; anything else is its own. One
+ * that goes again stands apart from one that doesn't (WEB-U-950).
  */
 function rowsOf(messages: readonly QueuedMessage[]): QueuedMessage[][] {
   const rows: QueuedMessage[][] = [];
   let open: string | null = null;
   let cause: string | undefined;
+  let again = false;
   let size = 0;
   for (const message of messages) {
     const watcher =
@@ -46,6 +48,7 @@ function rowsOf(messages: readonly QueuedMessage[]): QueuedMessage[][] {
       watcher !== null &&
       watcher === open &&
       message.cause === cause &&
+      Boolean(message.goes_again) === again &&
       size + SEPARATOR_BYTES + length <= MAX_TURN_BYTES
     ) {
       row.push(message);
@@ -56,6 +59,7 @@ function rowsOf(messages: readonly QueuedMessage[]): QueuedMessage[][] {
     }
     open = watcher;
     cause = message.cause;
+    again = Boolean(message.goes_again);
   }
   return rows;
 }
@@ -92,6 +96,7 @@ export function WaitingOthers({
     | "onSendAgain"
     | "lines"
     | "nextTry"
+    | "startsAgain"
   >;
   /** A control that had the focus went with its row: the composer gives the box the focus (WEB-U-586). */
   onGone: () => void;
@@ -118,6 +123,12 @@ export function WaitingOthers({
   return (
     <ul className="composer-others" aria-label={t("composer.heldOthers")}>
       {held.nextTry && <NextTry at={held.nextTry} />}
+      {held.startsAgain && (
+        <StartsAgain
+          since={held.startsAgain.since}
+          at={held.startsAgain.next_at}
+        />
+      )}
       {held.lines && <WaitingLines lines={held.lines} onGone={onGone} />}
       {rowsOf(held.held).map((row) => {
         const [first] = row;
@@ -151,7 +162,14 @@ export function WaitingOthers({
               key={first.id}
               row={row}
               origin={first.origin}
-              say="composer.droppedOrigin"
+              // It goes again by itself once an environment starts (WEB-U-950).
+              say={
+                held.startsAgain &&
+                first.origin.kind === "watcher" &&
+                first.goes_again
+                  ? null
+                  : "composer.droppedOrigin"
+              }
               why={null}
               action={t("composer.dismiss")}
               onDrop={mayDrop(row) ? () => void drop(row) : null}

@@ -701,7 +701,20 @@ async fn deliver(state: &State, due: &Due, hop: i16) -> Result<bool, GatewayErro
     .fetch_one(&state.pool)
     .await?;
     if sent {
-        return Ok(false);
+        // It may have gone with an environment that didn't start: the same one then waits again once its next try is due
+        // (GW-I-847).
+        use crate::actions::started_again::{Again, Turns, again};
+        let id = due
+            .member
+            .to_string()
+            .parse()
+            .map_err(|_| GatewayError::StoreUnavailable)?;
+        let unread = crate::woken_again::Unread::Channel {
+            channel: due.channel,
+            after: due.read_seq,
+        };
+        let went = again(state, &id, Turns::Wake(&key), (None, Some(unread))).await?;
+        return Ok(went == Again::Goes);
     }
     let waiting = waiting(state, due).await?;
     // The unread messages' files, in its workspace before the turn that names their paths (A9).

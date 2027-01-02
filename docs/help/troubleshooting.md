@@ -18,6 +18,8 @@ answer comes from the guide section linked with it, which has the details.
 
 | You see | What it means, and what to do |
 |---|---|
+| "This answer has used … of its … minutes" | The agent may work on one message for a limited time, 30 minutes unless your administrator set another. You don't need to do anything: the agent is told at the same moment, and can save its work and say what is left. |
+| "This answer reached its time limit." | The agent was stopped. What it has done until then stays. Write to it to go on, for example "go on": it has its full time again. A watcher keeps running, and its next report also starts the agent ([Watchers](../user-guide/watchers-and-task-messages.md#a-task-that-waits-watchers)). Administrators: [Time for one answer](../admin-guide/settings-limits.md#time-for-one-answer). |
 | "The agent couldn't reach …" | The agent tried to reach a site that it may not reach. The notice says why: most often the site wasn't on the installation's list of allowed sites. It stays with the task, so you also read it when you open the task later. An administrator finds it under **Settings › Internet access**, **Recently refused**, and can allow it there ([Recently refused](../admin-guide/settings-internet-access.md#recently-refused)) |
 | "This workspace went too far over its storage quota" or "The workspace is full. …" | Send a message: ask the agent what can go, and say what it may delete ([Notices in a task](../user-guide/tasks.md#notices-in-a-task)) |
 | "Switched to … (… unavailable)" | The model was unavailable, and the agent went on with a fallback model your administrator set up ([Notices in a task](../user-guide/tasks.md#notices-in-a-task)) |

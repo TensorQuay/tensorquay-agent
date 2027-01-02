@@ -57,6 +57,10 @@ const clock = (at: number) =>
 
 /** What the gateway names now. */
 let nextTry: string | undefined;
+/** What the gateway says of turns that wait for an environment. */
+let startsAgain: { since: string; next_at: string } | undefined;
+/** What waits in its list. */
+let waits: object[] = [];
 let client: QueryClient;
 let state: Transcript;
 let again: () => void;
@@ -94,6 +98,8 @@ const line = () => screen.queryByText(/tries again by itself/);
 beforeEach(() => {
   vi.useFakeTimers({ now: START, shouldAdvanceTime: true });
   nextTry = undefined;
+  startsAgain = undefined;
+  waits = [];
   vi.stubGlobal(
     "fetch",
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
@@ -105,8 +111,9 @@ beforeEach(() => {
       );
       if (new URL(request.url).pathname.endsWith("/messages/queued"))
         return Response.json({
-          items: [],
+          items: waits,
           ...(nextTry ? { next_try_at: nextTry } : {}),
+          ...(startsAgain ? { starts_again: startsAgain } : {}),
         });
       return Response.json({ items: [], next: null, next_after: null });
     }),
@@ -247,5 +254,80 @@ describe("WEB-U-812 a report whose run failed", () => {
   it("never says it of a person's own message", async () => {
     await shown([{ text: "hello", failed: away }]);
     expect(outcomes()[0]).not.toContain("no answer yet");
+  });
+});
+
+// WEB-U-950 (found on 1 Jan 2027): a wake or a watcher's report whose environment didn't start was lost, and the page said
+// nothing. It waits now, and goes by itself.
+describe("WEB-U-950 what waits for an environment that didn't start", () => {
+  const since = START - 8 * 60_000;
+  it("says since when, and when it is tried again, also after a run that ended well", async () => {
+    startsAgain = {
+      since: new Date(since).toISOString(),
+      next_at: new Date(NEXT).toISOString(),
+    };
+    await open([{ text: "Watch the chat.", answer: "I do." }]);
+    expect(
+      await screen.findByText(
+        `The environment hasn't been able to start since ${clock(since)}. It's tried again by itself at ${clock(NEXT)}.`,
+      ),
+    ).toBeVisible();
+    act(() => {
+      vi.advanceTimersByTime(NEXT - START + 1_000);
+    });
+    expect(
+      screen.getByText(
+        `The environment hasn't been able to start since ${clock(since)}. It's tried again by itself in a moment.`,
+      ),
+    ).toBeVisible();
+  });
+
+  it("names the day when it isn't today's", async () => {
+    startsAgain = {
+      since: new Date(START - 30 * 3_600_000).toISOString(),
+      next_at: new Date(NEXT).toISOString(),
+    };
+    await open([{ text: "Watch the chat.", answer: "I do." }]);
+    expect(await screen.findByText(/since Dec 2\d, 2026/)).toBeVisible();
+  });
+
+  it("calls a watcher's report not delivered while nothing tries again", async () => {
+    waits = [
+      {
+        id: "7",
+        text: 'Your watcher w1 printed this:\n"a question"',
+        attachments: [],
+        author: { id: me, email: "ana@example.invalid" },
+        created_at: new Date(since).toISOString(),
+        state: "dropped",
+        reason: "sandbox_failed",
+        origin: { kind: "watcher", watcher: "w1" },
+      },
+    ];
+    await open([{ text: "Watch the chat.", answer: "I do." }]);
+    expect(await screen.findByText(/Not delivered to the agent/)).toBeVisible();
+  });
+
+  it("doesn't call one lost that goes again", async () => {
+    waits = [
+      {
+        id: "7",
+        text: 'Your watcher w1 printed this:\n"a question"',
+        attachments: [],
+        author: { id: me, email: "ana@example.invalid" },
+        created_at: new Date(since).toISOString(),
+        state: "dropped",
+        reason: "sandbox_failed",
+        goes_again: true,
+        origin: { kind: "watcher", watcher: "w1" },
+      },
+    ];
+    startsAgain = {
+      since: new Date(since).toISOString(),
+      next_at: new Date(NEXT).toISOString(),
+    };
+    await open([{ text: "Watch the chat.", answer: "I do." }]);
+    expect(await screen.findByText(/It's tried again by itself/)).toBeVisible();
+    expect(screen.queryByText(/Not delivered to the agent/)).toBeNull();
   });
 });

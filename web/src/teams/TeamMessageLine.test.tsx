@@ -275,3 +275,26 @@ describe("WEB-U-834 a helper whose copy wasn't made says why", () => {
     expect(teamMessageWords(line, english)).toBe(words);
   });
 });
+
+// WEB-U-930 (found on 1 Jan 2027): a helper whose environment never started read as working for good. Its lead is told,
+// and its person reads the same on the lead's page.
+describe("WEB-U-930 a helper whose environment never started says so", () => {
+  it.each([
+    "its environment didn't start. It hasn't read its brief yet. A message to it starts it again, with its brief first.",
+    "its environment didn't start, 2 times now. It hasn't read its brief. Don't wait for it: do its part another way, or tell your person. A message to it tries once more.",
+    "its environment ran out of memory while it started. It hasn't read its brief yet. A message to it starts it again, with its brief first.",
+    "its environment is too old for it. It hasn't read its brief yet. A message to it starts it again, with its brief first.",
+    "its decision engine isn't available. It hasn't read its brief yet. A message to it starts it again, with its brief first.",
+  ])("because %s", (why) => {
+    const line = message(
+      "notice",
+      { kind: "gateway" },
+      lead,
+      `Helper archivist couldn't start: ${why}`,
+      { notice: { kind: "member_failed", member: "archivist" } },
+    );
+    expect(teamMessageWords(line, english)).toBe(
+      "archivist couldn't start: its environment didn't start.",
+    );
+  });
+});

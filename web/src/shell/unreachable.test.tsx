@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { live } from "../api/reach";
 import { LIMITS } from "../test/user";
+import { ErrorMessage } from "../ui/ErrorMessage";
 import { Toast } from "../ui/Toast";
 import { toastStore } from "../ui/toast-store";
 
@@ -208,12 +209,18 @@ describe("WEB-U-728 a page the browser cut off while its stream goes on", () => 
   const CUT_OFF =
     "The server is running, but this page can’t reach it any more. Its certificate may have been renewed: reload the page.";
   /** A live stream as the page holds one; `readyState` 1 is open, 0 connecting again, 2 closed. */
-  let stream: { readyState: number };
+  let stream: EventTarget & { readyState: number };
+  let signs: ReturnType<typeof setInterval>;
   beforeEach(() => {
-    stream = { readyState: 1 };
+    stream = Object.assign(new EventTarget(), { readyState: 1 });
     live(stream);
+    // The server's sign of life, which comes on an open stream however quiet its task is.
+    signs = setInterval(() => {
+      if (stream.readyState === 1) stream.dispatchEvent(new Event("alive"));
+    }, 1_000);
   });
   afterEach(() => {
+    clearInterval(signs);
     stream.readyState = 2;
   });
 
@@ -256,6 +263,19 @@ describe("WEB-U-728 a page the browser cut off while its stream goes on", () => 
     expect(notices()[0]).toHaveTextContent(SAID);
   });
 
+  // Found by a review on 1 Jan 2027: a server that lost its power closes no stream, and the page said that it was running.
+  it("never says so of a stream that is only open", async () => {
+    clearInterval(signs);
+    open();
+    answer = "nothing";
+    await asks();
+    await seconds(5);
+    expect(notices()).toHaveLength(0);
+    await seconds(5);
+    expect(notices()[0]).toHaveTextContent(SAID);
+    expect(notices()[0]).not.toHaveTextContent(/is running/);
+  });
+
   it("turns to the plain notice when the stream ends too", async () => {
     open();
     answer = "nothing";
@@ -267,13 +287,128 @@ describe("WEB-U-728 a page the browser cut off while its stream goes on", () => 
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toHaveTextContent(SAID);
   });
+});
 
-  it("takes silence for a lost server, not for a browser that refuses", async () => {
+// The Product Owner's screen of 1 Jan 2027: a run went on in the page, while the band and the sidebar said that the server
+// couldn't be reached. Requests that get no answer in time beside an open stream aren't a server that is away.
+describe("WEB-U-962 requests that find no answer in time while the stream goes on", () => {
+  const WINDOWS =
+    "No answer for a while, but your agents go on working. If many windows of TensorQuay Agent are open in this browser, close some: it allows only a few connections at once.";
+  const SLOW =
+    "The server is slow to answer. Your agents go on working, and this page goes on by itself.";
+  const AWAY =
+    "The server hasn’t answered for a while. If many windows of TensorQuay Agent are open in this browser, close some. Otherwise reload the page: your browser then shows what is wrong.";
+  let stream: EventTarget & { readyState: number };
+  beforeEach(() => {
+    stream = Object.assign(new EventTarget(), { readyState: 1 });
+    live(stream);
+  });
+  /** The run goes on: its stream brings something every few seconds. */
+  const hears = async (count: number) => {
+    for (let passed = 0; passed < count; passed += 5) {
+      stream.dispatchEvent(new MessageEvent("message", { data: "{}" }));
+      await seconds(5);
+    }
+  };
+  afterEach(() => {
+    stream.readyState = 2;
+  });
+  // Not in act(): it would stay open as long as the request does, and hold the next test's.
+  const wait = () => void api.conversation(TASK).catch(() => undefined);
+  const over = (protocol: string) => {
+    const { href, origin, pathname, search } = window.location;
+    vi.stubGlobal("location", {
+      href,
+      origin,
+      pathname,
+      search,
+      reload,
+      protocol,
+    });
+  };
+
+  it.each([
+    ["http:", WINDOWS],
+    ["https:", SLOW],
+  ])(
+    "says what helps over %s, and offers no reload",
+    async (protocol, said) => {
+      over(protocol);
+      open();
+      answer = "silence";
+      wait();
+      await hears(70);
+      expect(notices()).toHaveLength(1);
+      expect(notices()[0]).toHaveTextContent(said);
+      expect(screen.queryByRole("button", { name: /Reload/ })).toBeNull();
+      answer = 200;
+      await seconds(15);
+      expect(notices()).toHaveLength(0);
+    },
+  );
+
+  it("keeps to the plain notice once no stream is open", async () => {
+    over("http:");
+    stream.readyState = 0;
     open();
     answer = "silence";
-    void asks();
+    wait();
     await seconds(70);
-    expect(notices()).toHaveLength(1);
-    expect(notices()[0]).toHaveTextContent(SAID);
+    expect(notices()[0]).toHaveTextContent(AWAY);
+  });
+
+  // Found by a review on 1 Jan 2027: a network path that goes away leaves the stream open, and it only stays silent.
+  it.each([
+    ["http:", AWAY],
+    ["https:", SAID],
+  ])(
+    "says nothing of agents at work over %s while the stream is silent, and offers the reload",
+    async (protocol, said) => {
+      over(protocol);
+      open();
+      answer = "silence";
+      wait();
+      await seconds(70);
+      expect(notices()[0]).toHaveTextContent(said);
+      expect(notices()[0]).not.toHaveTextContent(/go on working/);
+      expect(screen.getByRole("button", { name: /Reload/ })).toBeVisible();
+    },
+  );
+
+  // Found by a review on 1 Jan 2027: a command without output, or a model that thinks unseen, sends the page nothing.
+  it("goes on saying so while the task is quiet and only the server's sign of life comes", async () => {
+    over("http:");
+    open();
+    answer = "silence";
+    wait();
+    await hears(70);
+    for (let passed = 0; passed < 180; passed += 15) {
+      stream.dispatchEvent(new MessageEvent("alive", { data: "1" }));
+      await seconds(15);
+      expect(notices()).toHaveLength(1);
+      expect(notices()[0]).toHaveTextContent(WINDOWS);
+    }
+  });
+
+  it("stops saying so once the stream has been silent for a minute, too", async () => {
+    over("http:");
+    open();
+    answer = "silence";
+    wait();
+    await hears(70);
+    expect(notices()[0]).toHaveTextContent(WINDOWS);
+    await seconds(90);
+    expect(notices()[0]).toHaveTextContent(AWAY);
+  });
+
+  it("calls what couldn't be loaded not loaded yet, not a server that can't be reached", async () => {
+    over("http:");
+    render(<ErrorMessage error={new ApiError(0, "timeout", "no answer")} />);
+    open();
+    answer = "silence";
+    wait();
+    await hears(70);
+    expect(screen.getByText("Not loaded yet.")).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/could not be reached/);
   });
 });

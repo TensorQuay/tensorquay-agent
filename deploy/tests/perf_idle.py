@@ -249,9 +249,14 @@ class IdleStack(StartStack):
         compose.write(config, idle_settings(config.read_text(), self.times))
 
 
+def sign_of_life(line):
+    """Whether `line` is a quiet stream's: the event `alive` since 18.7.1, a comment before."""
+    return line.startswith(b":") or line.strip() == b"event: alive"
+
+
 class IdleClient(threading.Thread):
-    """One idle SSE client from the conversation's last event: counts keep-alive comments, bytes, data records (the
-    stream's session.ready among them) and the longest silence, raw, since the stack's SSE decoder drops comments.
+    """One idle SSE client from the conversation's last event: counts the signs of life, bytes, data records (the
+    stream's session.ready among them) and the longest silence, raw, since the stack's SSE decoder drops them.
     `stopping` ends the measurement; with `follow` it then reads on, to say when the gateway ended the stream."""
     def __init__(self, stack, conversation, after, follow=False, times=HOUR):
         super().__init__(daemon=True)
@@ -279,8 +284,10 @@ class IdleClient(threading.Thread):
                 require(bool(line), "the stream ended")
                 self.longest_silence = max(self.longest_silence, now - last)
                 last, self.bytes = now, self.bytes + len(line)
-                if line.startswith(b":"):
+                if sign_of_life(line):
                     self.keepalives += 1
+                elif line.strip() == b'data: {"type":"alive"}':
+                    pass
                 elif line.startswith(b"data:"):
                     self.events += 1
             self.open_at_end, self.seconds = True, time.monotonic() - started
@@ -299,7 +306,7 @@ class IdleClient(threading.Thread):
         """After the measurement: counts the keep-alives that still come (`later`) until the stream ends."""
         try:
             while line := response.readline(65_537):
-                self.later += line.startswith(b":")
+                self.later += sign_of_life(line)
         except TimeoutError:
             return  # silent, not ended
         except (OSError, http.client.HTTPException):

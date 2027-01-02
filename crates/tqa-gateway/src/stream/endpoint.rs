@@ -1,4 +1,4 @@
-use super::{EventQuery, encode, session::Session};
+use super::{EventQuery, alive, encode, session::Session};
 use crate::{
     GatewayError, app,
     auth::{Viewing, check_origin},
@@ -8,7 +8,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue},
-    response::{IntoResponse, Response, Sse, sse::KeepAlive},
+    response::{IntoResponse, Response, Sse},
 };
 use std::sync::Arc;
 use tqa_types::{ConversationId, ServerFrame};
@@ -58,9 +58,7 @@ pub(crate) async fn events(
         let frame = crate::host_keys::for_viewer(frame.for_clients(), viewer);
         Some((encode(&frame), (session, line)))
     });
-    let mut response = Sse::new(stream)
-        .keep_alive(KeepAlive::new().interval(interval).text("keep-alive"))
-        .into_response();
+    let mut response = Sse::new(stream).keep_alive(alive(interval)).into_response();
     response
         .headers_mut()
         .insert("cache-control", HeaderValue::from_static("no-store"));

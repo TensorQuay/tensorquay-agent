@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency SET execution_status = $3, execution_error = NULL, execution_cause = NULL, held = false, updated_at = CURRENT_TIMESTAMP WHERE conversation_id = $1 AND execution_status = 'failed' AND execution_error = ANY($4) AND (key = $2 OR ($2 IS NULL AND execution_cause IS DISTINCT FROM $5 AND (starts_with(key, 'watcher-wake:') OR starts_with(key, 'watchers-ended:'))))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b579425df573110ab79d6640e8592d3b5256cc9b36526f29a06597821f673563"
+}

@@ -455,7 +455,13 @@ pub trait DecisionEngine: Send + Sync {
   injected monotonic clock, so a resumed run continues its budget from history and never counts parked or stopped time.
 - Transient errors (408, 429, 5xx, timeouts, stream cut, and a connection refused, reset or closed before any response
   headers - for example while the gateway's model relay restarts) retry with exponential back-off and jitter, at most
-  3 attempts per step; the back-off window must outlast a gateway restart. DNS, TLS verification, other 4xx and
+  3 attempts per step; the back-off window must outlast a gateway restart. A server that says it is busy (429, 503, 529,
+  or an overload inside the stream; not an empty account) is waited for without spending an attempt, once no fallback
+  route is left: its own `Retry-After`, else about 5, 15, 30 and 60 s, each moved by up to a quarter, at most 120 s for a
+  step and its summary together. A time past what is left ends the run at once, and its reason names it.
+  A server that sent its headers and then no word of the model's (comments, pings and empty pieces are none) is cut ten
+  minutes after the route's first-response time. Each request may take that long, so a step asks a route once while a
+  fallback is left, else twice at most, as a summary does. DNS, TLS verification, other 4xx and
   request-size errors are permanent, with one exception: the runtime's calls go only to the gateway's relay, whose name
   can briefly fail to resolve and whose address can be unreachable while it restarts, so for those calls a failed
   lookup or an unreachable host before any byte is sent is retried like a refused connection (LLM-E-029). Each attempt is a new `step.started` attempt, preceded by a `provider.retry` event; other errors fail at once.
@@ -752,7 +758,7 @@ Rules:
   from PostgreSQL then continues live, so every event is delivered exactly once. A client that opens a stream itself,
   for example after it detects a gap, passes the same cursor as `after=<seq>`, because a browser cannot set the header
   on a new connection; the header wins when both are present.
-- Frames have a size cap; `tool.output` is chunked. The stream carries comment keep-alives every 15 s.
+- Frames have a size cap; `tool.output` is chunked. A quiet stream carries the event `alive` at least every 15 s, without an id.
 - The protocol version is negotiated on both bindings; unsupported versions get `error.code = "unsupported_protocol"`.
 - Actions carry an idempotency key; a repeated POST returns the first result.
 - On resume after a sandbox died, every journaled `tool.result` has its workspace changes on disk (§4.5,

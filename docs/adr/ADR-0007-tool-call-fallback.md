@@ -52,6 +52,14 @@ enough that ordinary answers are never mistaken for calls, and must not weaken a
   got 13 of 21 empty replies back). It then fails with a reason that says the server returned no text on a
   text-protocol route and that, with thinking on, a server can drop the answer after its reasoning, instead of a bare
   `empty_response` (CORE-U-055).
+- **An empty answer on either route** (amended 1 Jan 2027) is asked about in words: the next try ends with the fixed notice
+  "[The last reply was empty. If you are done, say so in one short sentence; otherwise go on with the next step.]", made from
+  the journaled `provider.retry`, as the corrections above are (CTX-U-046). On a native-tools route a second finished but empty
+  answer in the same step completes the run when it did what it was opened for: a watcher opened it, or the person who asked
+  can see its work. Where somebody waits for words, they hear of a failed run only, so a helper must have reached its lead and
+  a channel's member must have posted, and a run another task asked for never ends silently. Everything else gets three tries
+  and fails, and so does a text-protocol route after work too, since its server may have dropped the answer (CORE-E-081 to
+  CORE-E-084).
 
 - **A call written as text on a native-tools route** (amended 30 Sep 2026). A native route declares its tools and
   expects native `tool_calls`, but a model sometimes writes its call into the answer instead: qwen3:4b on Ollama, with

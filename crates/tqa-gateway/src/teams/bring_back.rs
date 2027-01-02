@@ -151,8 +151,9 @@ pub(crate) async fn start(
         (None, None)
     };
     narrow(connection, back.conversation, leader).await?;
+    // What failed in an earlier round is over: a failure from here on is this round's start (GW-I-879).
     let round = sqlx::query_scalar!(
-        "UPDATE agent_team_members m SET state = 'starting', round = t.round FROM agent_teams t \
+        "UPDATE agent_team_members m SET state = 'starting', failed_run = false, round = t.round FROM agent_teams t \
          WHERE m.conversation_id = $1 AND t.id = m.team_id RETURNING t.round",
         back.conversation
     )

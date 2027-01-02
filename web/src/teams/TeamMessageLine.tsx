@@ -51,6 +51,10 @@ const WITHOUT_CODE: readonly (readonly [RegExp, MessageKey])[] = [
     "team.noticeCopyTooLarge",
   ],
   [/couldn't start: its brief couldn't reach it/, "team.noticeNoBrief"],
+  [
+    /couldn't start: its (?:environment|decision engine) /,
+    "team.noticeNoStart",
+  ],
   [/failed: its sandbox stopped \d+ times/, "team.noticeSandboxStops"],
 ];
 

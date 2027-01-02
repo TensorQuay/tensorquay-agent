@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { REST_AFTER_MS } from "../api/in-sight";
 import {
   channel,
   fakeChannels,
@@ -143,5 +144,42 @@ describe("WEB-U-541 a channel opens at its newest message", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByText("Thanks, posted the bank fee.");
     await vi.waitFor(() => expect(area.scrollTop).toBe(6300 - VIEW));
+  });
+});
+
+// WEB-U-963: over plain HTTP a channel nobody looks at holds none of the browser's few connections (WEB-U-960).
+describe("WEB-U-963 a channel out of sight lets go of its stream", () => {
+  it("closes it after a while, and goes on behind the last message when it is looked at", async () => {
+    const fake = fakeChannels({
+      channels: [CLOSE],
+      members: { [CLOSE.id]: [KEEPER, ME] },
+      messages: { [CLOSE.id]: posts(2) },
+    });
+    const opened = vi.spyOn(fake.api, "stream");
+    let seen: DocumentVisibilityState = "visible";
+    const state = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => seen);
+    const look = (next: DocumentVisibilityState) => {
+      seen = next;
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    };
+    show(fake.api, () => 6000);
+    await screen.findByText("Item 2");
+    await vi.waitFor(() => expect(fake.streams).toHaveLength(1));
+    vi.useFakeTimers();
+    try {
+      look("hidden");
+      vi.advanceTimersByTime(REST_AFTER_MS);
+      expect((fake.streams[0] as FakeStream).readyState).toBe(2);
+      vi.advanceTimersByTime(10 * REST_AFTER_MS);
+      expect(opened).toHaveBeenCalledTimes(1);
+      look("visible");
+      expect(opened).toHaveBeenCalledTimes(2);
+      expect(opened).toHaveBeenLastCalledWith(CLOSE.id, 2);
+    } finally {
+      vi.useRealTimers();
+      state.mockRestore();
+    }
   });
 });

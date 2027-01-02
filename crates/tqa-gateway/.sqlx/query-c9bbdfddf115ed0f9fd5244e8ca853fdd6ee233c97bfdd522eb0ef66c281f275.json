@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.conversation_id, m.name, t.channel_id, w.id AS copy, w.state = 'forking' AS \"forking!\", GREATEST(COALESCE((SELECT r.started_at FROM agent_team_rounds r WHERE r.team_id = m.team_id AND r.round = m.round AND m.round > 1), m.created_at), CASE WHEN m.workspace = 'own_copy' AND w.state <> 'forking' THEN w.updated_at END) < CURRENT_TIMESTAMP - make_interval(mins => $1) AS \"overdue!\" FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id JOIN conversations c ON c.id = m.conversation_id JOIN workspaces w ON w.id = c.workspace_id WHERE m.state = 'starting' AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.conversation_id = m.conversation_id AND i.key = CASE WHEN m.round > 1 THEN 'team-round:' || m.conversation_id::text || ':' || m.round ELSE 'team-start:' || m.conversation_id::text END)",
+  "query": "SELECT m.conversation_id, m.name, t.channel_id, w.id AS copy, w.state = 'forking' AS \"forking!\", GREATEST(COALESCE((SELECT r.started_at FROM agent_team_rounds r WHERE r.team_id = m.team_id AND r.round = m.round AND m.round > 1), m.created_at), CASE WHEN m.workspace = 'own_copy' AND w.state <> 'forking' THEN w.updated_at END, CASE WHEN l.execution_status = 'failed' THEN (SELECT MAX(a.created_at) FROM channel_messages a WHERE a.channel_id = t.channel_id AND a.to_conversation = m.conversation_id AND a.type = 'assign') END) < CURRENT_TIMESTAMP - make_interval(mins => $1) AS \"overdue!\" FROM agent_team_members m JOIN agent_teams t ON t.id = m.team_id JOIN conversations c ON c.id = m.conversation_id JOIN workspaces w ON w.id = c.workspace_id LEFT JOIN LATERAL (SELECT i.execution_status FROM idempotency i, (SELECT CASE WHEN m.round > 1 THEN 'team-round:' || m.conversation_id::text || ':' || m.round ELSE 'team-start:' || m.conversation_id::text END AS key) f WHERE i.conversation_id = m.conversation_id AND (i.key = f.key OR starts_with(i.key, f.key || ':again-')) ORDER BY i.ordinal DESC LIMIT 1) l ON true WHERE m.state = 'starting' AND (l.execution_status IS NULL OR l.execution_status = 'failed')",
   "describe": {
     "columns": [
       {
@@ -74,5 +74,5 @@
       null
     ]
   },
-  "hash": "b324c9866c50e1cb02750cf1a640d72d07ecba552c5d2287bbecdc72be6ec69a"
+  "hash": "c9bbdfddf115ed0f9fd5244e8ca853fdd6ee233c97bfdd522eb0ef66c281f275"
 }

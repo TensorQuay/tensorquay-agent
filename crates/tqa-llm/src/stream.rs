@@ -96,6 +96,24 @@ pub enum StreamChunk {
     /// A chunk that carried nothing: the server held that part of the reply back (a server-side tool-call parser
     /// buffering what the model wrote, for example). Counted, never shown.
     Withheld,
+    /// The model has begun something that no chunk shows yet: a call that comes whole, or one the server holds back. At most
+    /// once, and nothing of the answer.
+    Begun,
+}
+
+impl StreamChunk {
+    /// Whether the chunk shows that the model has begun; an empty piece of text shows nothing.
+    #[must_use]
+    pub const fn is_word(&self) -> bool {
+        match self {
+            Self::TextDelta(text) | Self::ReasoningDelta(text) => !text.is_empty(),
+            Self::ToolCallDelta { .. }
+            | Self::ReasoningState(_)
+            | Self::Finish(_)
+            | Self::Begun => true,
+            Self::Usage(_) | Self::Withheld => false,
+        }
+    }
 }
 
 /// A cancellable stream whose owner releases network resources by dropping it.

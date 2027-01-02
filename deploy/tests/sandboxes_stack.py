@@ -411,9 +411,12 @@ def browse(person, out, step, **fields):
     """One step of sandboxes_page.mjs as `person`; its JSON answer. A console error or a failed request fails it."""
     argument = json.dumps(dict(fields, origin=person.stack.origin, cookies=cookies(person), out=str(out), step=step))
     answer = json.loads(person.stack.command(["node", "deploy/tests/sandboxes_page.mjs", argument]).splitlines()[-1])
-    assert not answer["problems"], "{}: {}".format(step, answer["problems"])
+    assert not answer["problems"], "{}: {} (cut by a host network change: {}; loaded again: {})".format(
+        step, answer["problems"], len(answer["cut"]), answer["reloaded"])
     if answer["cut"]:
         print("Browser: {} request(s) cut by a host network change (net::ERR_NETWORK_CHANGED)".format(len(answer["cut"])), flush=True)
+    for page in answer["reloaded"]:
+        print("Browser: {} didn't load after that and was loaded again, once, by its own link".format(page), flush=True)
     return answer
 
 

@@ -145,6 +145,11 @@ impl Execution<'_> {
         Ok(())
     }
 
+    /// Whether another route is left to take over from the active one.
+    pub(super) fn route_left(&self) -> bool {
+        self.runner.fallbacks.len() > self.active_route
+    }
+
     /// Moves to the next route, recording why; false when no route is left.
     pub(super) async fn switch_route(&mut self, reason: String) -> Result<bool, Stop> {
         let Some(next) = self.runner.fallbacks.get(self.active_route) else {

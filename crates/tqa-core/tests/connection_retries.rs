@@ -79,7 +79,7 @@ async fn core_e_010_transient_connection_attempts_succeed_or_exhaust_exactly_thr
 #[tokio::test]
 async fn core_e_009_retry_window_covers_restart_even_with_minimum_jitter() -> TestResult {
     for fraction in [0.0, 0.5, 1.0 - f64::EPSILON] {
-        let mut h = Harness::new(vec![http(503), http(503), answer()], ToolRegistry::new())?;
+        let mut h = Harness::new(vec![http(502), http(502), answer()], ToolRegistry::new())?;
         h.deps.jitter = Box::new(FixedJitter::new(fraction)?);
         let runner = Runner::new(h.deps)?;
         let outcome = drive(

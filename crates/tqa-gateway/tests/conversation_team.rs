@@ -108,7 +108,7 @@ async fn gw_i_205_a_tasks_team_for_its_person_and_the_top_level_list(pool: PgPoo
         let member_team = json!({"role": "member", "id": id, "state": "running", "round": 1,
                                  "lead": {"id": lead, "title": "Report on Q3"},
                                  "name": "researcher", "workspace": "own_copy",
-                                 "helper_state": "working", "can_stop": true});
+                                 "helper_state": "working", "can_stop": true, "start": "starting"});
         assert_eq!(json(f, &format!("/api/v1/conversations/{}", t.lead), &t.cookie).await?["team"], lead_team);
         assert_eq!(json(f, &format!("/api/v1/conversations/{}", t.member), &t.cookie).await?["team"], member_team);
         assert_eq!(json(f, &format!("/api/v1/conversations/{}", t.other), &t.cookie).await?["team"], Value::Null);

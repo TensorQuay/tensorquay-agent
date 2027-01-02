@@ -482,6 +482,10 @@ textarea.composer-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Words that wrap keep their time whole: "2 min 10 s" is read as one (WEB-E2E-406). */
+.run-elapsed {
+  white-space: nowrap;
+}
 .activity-toggle:hover {
   color: var(--ink);
   background: var(--hover-tint);

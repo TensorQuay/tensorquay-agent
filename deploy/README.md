@@ -79,7 +79,7 @@ hand and remain the reference.
 
 Start from a release: clone the newest tag from the
 [Releases page](https://github.com/TensorQuay/tensorquay-agent/releases/latest) (for example
-`git clone --branch v18.7.0 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
+`git clone --branch v18.7.1 https://github.com/TensorQuay/tensorquay-agent.git`), not `main`. Then either pull the
 release's prebuilt images or build them yourself; both end with the same three `export` lines for step 1.
 
 **Pull them (from 18.0).** Each release from 18.0 has prebuilt images on the GitHub Container Registry, for amd64 and
@@ -259,8 +259,10 @@ loopback address, `localhost`, the container host, a single-label name such as a
 Once a model has begun its answer, the relay lets it pause up to `[relay] idle_timeout` between its parts: 300 seconds
 by default (1-900). Some model servers send a tool call whole once its arguments are complete, after minutes of silence;
 a shorter limit cuts such an answer, and the gateway's log says "relayed response ended early" with the reason
-`relay response idle deadline`. The runtime waits a little longer than 900 seconds itself, so the relay is always the
-limit that ends an answer. A route check and a task's title request keep at most a minute of silence.
+`relay response idle deadline`. The runtime waits a little longer than 900 seconds itself, so once a model has begun, the
+relay is the limit that ends a silent answer. For the model's first word the runtime waits 10 minutes longer than the
+route's **First response within**, and a longer `idle_timeout` doesn't change that. A route check and a task's title
+request keep at most a minute of silence.
 
 Two more settings are file-only and apply to custom environment templates; the admin guide describes both
 ([Credential files in an image](../docs/admin-guide/settings-environments.md#credential-files-in-an-image)).
@@ -1121,6 +1123,37 @@ Not removed: environments you built yourself (`tqa-env:…`), and two general im
 database's (`postgres`) and a small helper (`tianon/toybox`), which other software on this host may use.
 
 ## Upgrade notes
+
+### 18.7.1: an agent that has nothing to say, and nothing lost when an environment can't start
+No migration and no new setting.
+
+- **What is new in the agent comes with a task's next environment:** the empty answer, the waits for a model server, the word
+  before its time is up, and the note on pictures. A task that is awake during the upgrade goes on as before until then: an
+  agent that says nothing still ends its run as failed there.
+- **An environment you built yourself has none of that until you build it again** from this version's images: set
+  `runtime.image` to this version's runtime image and rebuild each custom template from it, on microVM installs with its root
+  filesystem.
+- **On microVMs, the first message to a task after the upgrade can wait a few minutes,** while its environment's root
+  filesystem is built again from the new image. It goes by itself.
+- **A program of yours that reads an event stream** gets an event named `alive` at least every 15 seconds, where a comment was:
+  pass over it. A `stream_keepalive` above 15 in `gateway.toml` counts as 15 now.
+- **What is new about failed starts works at once** for watchers, agent teams and channels, also in tasks that are open.
+  Load the pages again that were open during the upgrade: until then they don't say that something waits.
+- **Right after the upgrade an agent may tell you something from before it.** A watcher's reports that were lost in the
+  last 24 hours because an environment didn't start are taken up now, each once, unless the watcher was stopped since.
+  The time is `idempotency_hours` under `[limits]` in `gateway.toml`, if you changed it.
+- **If you set `[relay] idle_timeout` above 660 seconds (900 for a local model)** because a model is silent for long before
+  it begins: that no longer covers the wait for its first word, which now ends 10 minutes after the route's **First response
+  within** (11 minutes in all, or 15 for a local model, unless you changed it). Raise that setting instead.
+- **After a restore from a backup** a task whose watcher ran in a microVM is told by itself once the environments are
+  built; nobody has to write to it any more. A message that waited at the backup can still say **Not sent**: press
+  **Send again**.
+- **To go back to 18.7.0** you need no restore. A run that ended without words in 18.7.1 then stands in the task as an empty
+  answer, and on a route with the Chat Completions protocol some model servers refuse a message that carries one. If a task
+  is refused after the way back, choose **Go back to before this message** on the message before that run.
+- **In 18.7.0 a report that still waits for an environment is not tried again.** After going back, write to such a task,
+  for example: "Your environment was renewed. Start your watchers again." A helper that couldn't start would start there
+  without its brief: have its lead start it again.
 
 ### Going back to an earlier point of a task (18.7.0)
 Back up the database first, as the general steps do: migrations 0120 to 0124 change it, so **to go back to 18.6 you need

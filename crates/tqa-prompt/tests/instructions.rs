@@ -102,6 +102,17 @@ fn prompt_u_001_outside_instruction_symlink_is_refused() -> Result<(), Box<dyn E
     Ok(())
 }
 
+/// Any website, as the open-web preset allows it.
+fn any_website() -> tqa_types::NetworkSnapshot {
+    tqa_types::NetworkSnapshot {
+        allowed: vec![tqa_types::NetworkEntry {
+            host: "*".into(),
+            ports: vec![80, 443],
+        }],
+        more: 0,
+    }
+}
+
 #[test]
 fn prompt_u_003_system_is_versioned_short_and_deterministic()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -113,6 +124,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
         commands: &[],
         host_keys: &[],
         today: TODAY,
+        team_helper: false,
     };
     let prompt = system_prompt(&facts);
     // Version 10 reads the open-web rule '*' as any website (PROMPT-U-009); what version 9 rendered without it is
@@ -122,23 +134,17 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
     // together, so they hold too; its own golden is in PROMPT-U-021. Version 17 changed two sentences of the base for
     // every environment (PROMPT-U-031), so each golden was carried over with those two sentences alone changed. Version 18
     // shortened three sentences of the base by five words and ends every prompt with the day (PROMPT-U-033). Version 19
-    // says how an answer shows a file (PROMPT-U-036); eight shorter sentences make room for it.
-    assert_eq!(PROMPT_VERSION, 19);
+    // says how an answer shows a file (PROMPT-U-036); eight shorter sentences make room for it. Version 20
+    // changed none of these: it speaks to an agent team's helper alone (PROMPT-U-037).
+    assert_eq!(PROMPT_VERSION, 20);
     assert!(prompt.split_whitespace().count() < 400);
-    assert_eq!(prompt, include_str!("fixtures/system-v19.txt"));
-    let open_web = tqa_types::NetworkSnapshot {
-        allowed: vec![tqa_types::NetworkEntry {
-            host: "*".into(),
-            ports: vec![80, 443],
-        }],
-        more: 0,
-    };
+    assert_eq!(prompt, include_str!("fixtures/system-v20.txt"));
     assert_eq!(
         system_prompt(&WorkspaceFacts {
-            network: &open_web,
+            network: &any_website(),
             ..facts
         }),
-        include_str!("fixtures/system-v19-open-web.txt")
+        include_str!("fixtures/system-v20-open-web.txt")
     );
     let data = tqa_types::Environment::new(
         "workstation".into(),
@@ -160,7 +166,7 @@ fn prompt_u_003_system_is_versioned_short_and_deterministic()
     assert!(workstation.split_whitespace().count() < 400);
     assert_eq!(
         workstation,
-        include_str!("fixtures/system-v19-workstation.txt")
+        include_str!("fixtures/system-v20-workstation.txt")
     );
     for required in [
         "/workspace",
@@ -219,6 +225,7 @@ fn rt_i_013_prompt_environment_block_changes_only_with_template_or_capabilities(
             commands: &[],
             host_keys: &[],
             today: TODAY,
+            team_helper: false,
         })
     };
     let initial = render(&environment);
@@ -264,6 +271,7 @@ fn prompt_u_017_the_data_capability_says_the_python_data_libraries_are_installed
             commands: &["python3", "python"],
             host_keys: &[],
             today: TODAY,
+            team_helper: false,
         }))
     };
     let data = render(vec![
@@ -304,6 +312,7 @@ fn prompt_u_020_the_browser_capability_says_how_to_make_a_pdf()
             commands: &["python3"],
             host_keys: &[],
             today: TODAY,
+            team_helper: false,
         }))
     };
     let line = "Documents: PDF from HTML with chromium --headless --no-sandbox --print-to-pdf=out.pdf in.html.\n";
@@ -359,6 +368,7 @@ fn render_with_sites(
         commands: &["python3"],
         host_keys: &[],
         today: TODAY,
+        team_helper: false,
     }))
 }
 
@@ -484,11 +494,12 @@ fn prompt_u_021_the_workstation_on_the_open_web() -> Result<(), Box<dyn std::err
         commands: &["python3", "python", "node", "npm", "go", "git"],
         host_keys: &[],
         today: TODAY,
+        team_helper: false,
     });
     assert!(workstation.split_whitespace().count() < 485);
     assert_eq!(
         workstation,
-        include_str!("fixtures/system-v19-workstation-open-web.txt")
+        include_str!("fixtures/system-v20-workstation-open-web.txt")
     );
     Ok(())
 }
@@ -514,6 +525,7 @@ fn prompt_u_007_the_system_prompt_explains_untrusted_content() {
         commands: &[],
         host_keys: &[],
         today: TODAY,
+        team_helper: false,
     };
     let prompt = system_prompt(&facts);
     for required in [

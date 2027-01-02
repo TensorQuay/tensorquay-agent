@@ -11,7 +11,7 @@ const WATCH: &str = "Background processes stop when a command returns; to wait f
 #[test]
 fn prompt_u_031_every_prompt_says_how_to_wait_with_a_watcher()
 -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(PROMPT_VERSION, 19, "the prompt contract changed");
+    assert_eq!(PROMPT_VERSION, 20, "the prompt contract changed");
     let workstation = Environment::new(
         "workstation".into(),
         format!("sha256:{}", "a".repeat(64)),
@@ -52,6 +52,7 @@ fn prompt_u_031_every_prompt_says_how_to_wait_with_a_watcher()
                 date: time::macros::date!(2026 - 12 - 22),
                 zone: "Asia/Singapore",
             },
+            team_helper: false,
         });
         assert!(prompt.contains(WATCH), "{prompt}");
         assert!(

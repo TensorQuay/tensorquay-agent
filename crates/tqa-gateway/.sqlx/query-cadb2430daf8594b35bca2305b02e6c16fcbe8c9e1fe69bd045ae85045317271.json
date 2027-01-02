@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.key,i.user_id,(i.execution_status='failed' AND i.execution_error IS NOT NULL) AS \"dropped!\" FROM idempotency i LEFT JOIN LATERAL (SELECT e.created_at FROM events e WHERE e.conversation_id=i.conversation_id AND e.lifecycle IS NOT NULL ORDER BY e.seq DESC LIMIT 1) latest ON true WHERE i.conversation_id=ANY($1) AND (i.execution_status IN ('queued','waiting','sending') OR (i.execution_status='failed' AND (i.execution_error IS NULL AND i.held OR i.execution_error=ANY($2))) OR (i.execution_status='delivered' AND i.route='/api/v1/conversations/'||i.conversation_id||'/messages' AND i.team_copy_seq IS NULL AND i.updated_at>COALESCE(latest.created_at,'-infinity'::timestamptz))) ORDER BY i.conversation_id,i.ordinal FOR UPDATE OF i",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "idempotency",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "dropped!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "cadb2430daf8594b35bca2305b02e6c16fcbe8c9e1fe69bd045ae85045317271"
+}

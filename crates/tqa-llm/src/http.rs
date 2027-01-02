@@ -15,6 +15,9 @@ pub struct HttpConfig {
     pub first_byte_timeout: Duration,
     /// Maximum wait between received body chunks.
     pub idle_timeout: Duration,
+    /// Maximum wait from a streamed answer's headers to the model's first word, whatever else the server sends: a comment,
+    /// a blank line, a ping or "in progress" is a sign of life, not a word. `None` bounds nothing.
+    pub first_word_timeout: Option<Duration>,
     /// Maximum bytes retained from a non-streaming HTTP body.
     pub body_cap: usize,
     /// Explicit stream parsing and collection limits.
@@ -56,6 +59,7 @@ impl HttpConfig {
             connect_timeout: Duration::from_secs(10),
             first_byte_timeout: Duration::from_secs(30),
             idle_timeout: Duration::from_mins(1),
+            first_word_timeout: None,
             body_cap: 1024 * 1024,
             stream,
             peer: Peer::Provider,

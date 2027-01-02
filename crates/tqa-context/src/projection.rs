@@ -2,7 +2,7 @@
 use crate::{
     Message, Role,
     compaction::summary_message,
-    history::{Compacted, Entry, History, WRITE_NOTES, invalid},
+    history::{Compacted, EMPTY_RETRY, Entry, History, WRITE_NOTES, invalid},
 };
 use tqa_types::{FallbackProblem, JsonType, Opening, ProblemName, ProblemPath, Seq, ServerFrame};
 
@@ -80,6 +80,10 @@ pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionErro
             .unwrap_or_default(),
         ..Projection::default()
     };
+    let told = history.nearly_up(|index| {
+        let replaced = |compacted| is_replaced(&history, compacted, index);
+        history.compacted.as_ref().is_some_and(replaced)
+    });
     let messages = &mut projection.messages;
     let mut summarised = opening(&history, messages)?;
     let opened = history
@@ -116,7 +120,20 @@ pub fn project_turn(frames: &[ServerFrame]) -> Result<Projection, ProjectionErro
             Some((first, message)) if first == index && history.first_message_filed => {
                 messages.push(crate::first_message::shown(&history, message));
             }
-            _ => messages.extend(entry_messages(&history, index)?),
+            _ => {
+                let from = messages.len();
+                messages.extend(entry_messages(&history, index)?);
+                // The active run's own message has its files with it.
+                if Some(index) != current
+                    && let Some(line) = history.shown_line(index)
+                    && let Some(message) = messages.get_mut(from)
+                {
+                    message.text.push_str(line);
+                }
+            }
+        }
+        if let Some((_, words)) = told.as_ref().filter(|(place, _)| *place == index) {
+            messages.push(words.clone());
         }
     }
     messages.extend(parts.map(|part| Message::new(Role::System, history.seam(part))));
@@ -230,6 +247,9 @@ pub(crate) fn entry_messages(
         Entry::User(message) | Entry::Notice(message) => return Ok(vec![message.clone()]),
         Entry::Step(step) => &history.steps[*step],
     };
+    if settled_silence(history, step) {
+        return Ok(Vec::new());
+    }
     let mut messages: Vec<Message> = step
         .nudge
         .as_ref()
@@ -268,6 +288,20 @@ pub(crate) fn entry_messages(
     Ok(messages)
 }
 
+/// Whether `step` ended without a word or a call (CORE-E-081), or its run ended on empty answers: nothing of it goes to the
+/// model, neither an empty message, which some providers refuse, nor the notice that asked for words.
+fn settled_silence(history: &History, step: &crate::history::Step) -> bool {
+    match step.attempts.last() {
+        Some(attempt) if attempt.complete => {
+            !step.act && attempt.calls.is_empty() && attempt.text.trim().is_empty()
+        }
+        _ => {
+            matches!(&step.nudge, Some((code, _)) if code == EMPTY_RETRY)
+                && history.active.as_ref() != Some(&step.run_id)
+        }
+    }
+}
+
 /// What the decision engine ran, as the model sees it: a user-role note, never a call the model didn't make
 /// (ADR-0013 point 2). The arguments and the result are quoted as data.
 fn action_note(call: &crate::history::Call) -> Message {
@@ -300,6 +334,9 @@ fn fallback_nudge(code: &str, problem: Option<&FallbackProblem>) -> String {
     if code == "text_call" {
         return TEXT_CALL_CORRECTION.into();
     }
+    if code == EMPTY_RETRY {
+        return EMPTY_REPLY_NOTICE.into();
+    }
     if let Some(sentence) = problem.and_then(detailed) {
         return sentence;
     }
@@ -318,6 +355,11 @@ const CORRECTION_OPENING: &str = "[The last reply could not be read as a tool ca
 const CORRECTION_CLOSING: &str = "Reply again with each call in its own tqa_call block.]";
 const TEXT_CALL_CORRECTION: &str = "[The last reply wrote a tool call as text, so nothing ran. Call the tool through \
                                     the tool interface instead of writing it in the reply.]";
+/// What the next try is told after an empty answer: an agent with nothing to say has words to say so (CTX-U-046).
+pub const EMPTY_REPLY_NOTICE: &str = "[The last reply was empty. If you are done, say so in one short sentence; otherwise go on \
+                                  with the next step.]";
+/// The sentences that are always the same, word for word.
+const FIXED: [&str; 2] = [TEXT_CALL_CORRECTION, EMPTY_REPLY_NOTICE];
 /// The longest correction sentence, in characters; a longer list is cut with "…".
 const MAX_CORRECTION_CHARS: usize = 400;
 const ONE_OBJECT: &str =
@@ -562,11 +604,11 @@ pub const CORRECTION_PREFIX: &str = "[The last reply ";
 /// Whether `text` is nothing but one of the correction sentences the runtime writes after an unreadable reply: a model
 /// that copies one back has answered nothing (CTX-U-018, the text route's survey of 7 Oct 2026). Since a sentence names
 /// the problem (CTX-U-022), it is matched by its shape: the fixed opening, one fixed closing at its end, on one line,
-/// within the bound; the native route's sentence exactly.
+/// within the bound; the native route's sentence and the one after an empty answer exactly.
 #[must_use]
 pub fn is_correction(text: &str) -> bool {
     let text = text.trim();
-    text == TEXT_CALL_CORRECTION
+    FIXED.contains(&text)
         || (text.starts_with(CORRECTION_OPENING)
             && text.ends_with(CORRECTION_CLOSING)
             && text.matches(CORRECTION_CLOSING).count() == 1
@@ -575,13 +617,13 @@ pub fn is_correction(text: &str) -> bool {
 }
 
 /// Whether `text`, still arriving, could yet be one of the correction sentences: nothing of it is shown until it can't
-/// (CTX-U-018): a start of either opening, or the opening followed by no line break, no `]` but one closing an index
+/// (CTX-U-018): a start of any opening, or the opening followed by no line break, no `]` but one closing an index
 /// (a place such as `edits[0]`), and fewer characters than the bound (CTX-U-022).
 #[must_use]
 pub fn may_be_correction(text: &str) -> bool {
     let text = text.trim();
     CORRECTION_OPENING.starts_with(text)
-        || TEXT_CALL_CORRECTION.starts_with(text)
+        || FIXED.iter().any(|fixed| fixed.starts_with(text))
         || (text.starts_with(CORRECTION_OPENING)
             && !text.contains('\n')
             && !stray_bracket(text)
@@ -603,7 +645,7 @@ fn stray_bracket(text: &str) -> bool {
 #[must_use]
 pub fn leading_correction(text: &str) -> Option<usize> {
     let rest = text.trim_start();
-    let after = if let Some(after) = rest.strip_prefix(TEXT_CALL_CORRECTION) {
+    let after = if let Some(after) = FIXED.iter().find_map(|fixed| rest.strip_prefix(fixed)) {
         after
     } else {
         if !rest.starts_with(CORRECTION_OPENING) {

@@ -11,7 +11,7 @@ use crate::{
 use axum::{
     extract::{Path, RawQuery, State as AppState},
     http::{HeaderMap, HeaderValue},
-    response::{IntoResponse, Response, Sse, sse::Event, sse::KeepAlive},
+    response::{IntoResponse, Response, Sse, sse::Event},
 };
 use std::{collections::VecDeque, sync::Arc};
 use tokio::sync::watch;
@@ -177,7 +177,7 @@ pub(crate) async fn events(
         Some((Ok::<_, std::convert::Infallible>(event), (cursor, line)))
     });
     let mut response = Sse::new(stream)
-        .keep_alive(KeepAlive::new().interval(interval).text("keep-alive"))
+        .keep_alive(crate::stream::alive(interval))
         .into_response();
     response
         .headers_mut()

@@ -50,6 +50,30 @@ page.
 For a value set here, **Edit** also offers **Reset to the configuration file's value**, which asks once and returns the
 limit to the file's value from the next task start or new environment. Each row has only **Edit**.
 
+### Time for one answer
+
+A run is the agent's work on one answer: to a message, or to a watcher's report. It may take 30 minutes. Then it is stopped,
+and the task says so. What the agent has done until then stays, and the next message starts a run with its full time. Waiting
+for a free place and starting the environment don't count; waiting for the model and for commands does. When 80 % of the time
+is used, the agent is told once, between two steps, so that it can save its work and say what is left.
+
+| Setting | What it bounds | Default |
+|---|---|---|
+| `wall_clock_secs` under `[run_limits]` in `gateway.toml` | The longest one run may work, in seconds, from 1 to 86,400. It is set in `gateway.toml` only (no page row) and needs a restart. An agent profile can lower it for its tasks (**Seconds per run**), never raise it | 1,800 |
+
+The section `[run_limits]` needs its three settings together. These are the defaults:
+
+```toml
+[run_limits]
+max_steps = 100
+wall_clock_secs = 1800
+tool_result_bytes = 8192
+```
+
+Careful: a change to `[run_limits]` ends every environment that is running once the gateway has restarted, and every watcher
+in it. Files in the workspaces stay. So don't change it while a watcher runs that you need: look on the
+[Sandboxes](settings-operations.md#sandboxes) page first, and change it when nothing is running.
+
 ### Helpers (v1.1)
 <!-- Tests: GW-I-106, GW-I-107, GW-I-111, GW-I-196 (v1.1). -->
 From v1.1 a task can lead helpers: it starts other tasks, gives each a brief, and collects their reports

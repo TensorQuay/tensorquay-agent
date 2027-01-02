@@ -46,6 +46,8 @@ type Dependencies = {
   onClosed?: () => void;
   /** The gateway answers again after it refused the stream. */
   onBack?: () => void;
+  /** The stream is open again after a rest: what no stream replays may have come meanwhile (WEB-U-961). */
+  onAwake?: () => void;
   /** Wall-clock milliseconds for live-only limits; defaults to Date.now. */
   now?: () => number;
   /** The reader's clock minus the server's, null while no answer gave it (WEB-U-732). */
@@ -97,6 +99,9 @@ export class TranscriptStore {
   private conversation = "";
   private restarts = 0;
   private disposed = false;
+  /** Out of sight, without a stream (WEB-U-961), and back from there, until the stream is open. */
+  private resting = false;
+  private waking = false;
   /** The task's record as the page last read it, and the catch-up it may have started (WEB-U-468). */
   private stored: Record | null = null;
   private catchingUp: number | null = null;
@@ -141,6 +146,7 @@ export class TranscriptStore {
 
   connect(conversation: string): void {
     this.disposed = false;
+    this.resting = false;
     if (this.conversation !== conversation) {
       this.snapshot = {
         transcript: emptyTranscript(),
@@ -156,6 +162,24 @@ export class TranscriptStore {
     if (this.held !== null || this.snapshot.transcript.lastSeq === 0)
       this.hold();
     this.open(false);
+  }
+
+  /** Lets go of the stream while nobody looks (WEB-U-961); a read of the events that is under way may still end. */
+  rest(): void {
+    if (this.disposed) return;
+    this.release();
+    this.resting = true;
+    this.close();
+  }
+
+  /** Goes on from the last event that came. */
+  wake(): void {
+    if (!this.resting || this.disposed) return;
+    this.resting = false;
+    this.waking = true;
+    const begun = this.snapshot.transcript.lastSeq > 0;
+    if (!begun) this.hold();
+    this.open(begun);
   }
 
   /** Holds what the page reads until the replay ends, within the bound (WEB-U-580). */
@@ -412,6 +436,7 @@ export class TranscriptStore {
 
   private open(resume: boolean): void {
     this.close();
+    if (this.resting) return;
     const query = new URLSearchParams({ stream: "1", protocol: "1" });
     if (resume) query.set("after", String(this.snapshot.transcript.lastSeq));
     const url = pathFor("events", { id: this.conversation }, query);
@@ -445,6 +470,10 @@ export class TranscriptStore {
           : transcript,
         connection: "live",
       });
+      if (this.waking) {
+        this.waking = false;
+        this.dependencies.onAwake?.();
+      }
       this.silences = 0;
       this.watchQuiet();
     };

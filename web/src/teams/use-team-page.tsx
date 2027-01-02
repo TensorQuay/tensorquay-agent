@@ -13,6 +13,7 @@ import type { Conversation, Team } from "../protocol/generated/api";
 import type { MenuAction } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 
+import { helperStart } from "./helper-start";
 import {
   leadCarriesOn,
   leadGaveUp,
@@ -34,6 +35,8 @@ import { teamKey, teamMessagesKey, useTeam } from "./use-team";
 import "./catalogue";
 
 const NO_LINES: readonly TimedLine[] = [];
+/** How often a page reads its helper again while that is about to start (WEB-U-969). */
+const START_EVERY_MS = 5_000;
 /** Sorts after any time a turn can start, so a line placed by it follows every turn. */
 const LAST = "\uffff";
 /**
@@ -116,6 +119,21 @@ export function useTeamPage({
   // The task's own place moves with its team (a helper's state, the team's end): read the task and the list again
   // whenever the team changed, on a lead's page and a helper's alike.
   const moved = live?.version ?? 0;
+  // A helper that hasn't worked yet has no stream that tells its page that its copy is made, or failed (WEB-U-969).
+  const start = useMemo(() => helperStart(place, t), [place, t]);
+  const moves = start?.moves ?? false;
+  useEffect(() => {
+    if (!moves) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible")
+        // Not over a look that still waits: on a computer busy with that copy an answer may take longer than the next one.
+        void cache.invalidateQueries(
+          { queryKey: ["conversation", conversation.id] },
+          { cancelRefetch: false },
+        );
+    }, START_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [moves, cache, conversation.id]);
   useEffect(() => {
     if (!place || moved === 0) return;
     void cache.invalidateQueries({
@@ -337,12 +355,13 @@ export function useTeamPage({
     leadCarriesOn: carriesOn,
     stoppedByPerson,
     workspaceWait: teamWaitWords(place, t, holder),
-    // A helper stopped before it ever ran: its workspace may be the lead's files, and it was stopped (WEB-U-412, 17.0's
+    // A helper stopped before it ever ran, alone or with its team: its workspace may be the lead's files (WEB-U-412, 17.0's
     // release candidate; it read "Send a message to begin. Your workspace starts empty.").
     stoppedLine:
       place?.role === "member" && place.helper_state === "stopped"
         ? t("team.stoppedUnstarted")
         : null,
+    start,
     // The words above are the layer's answer (WEB-U-404): a lead's once its team and messages are in; a helper's at
     // once, as they come from its own record and its page doesn't read the team (WEB-U-859).
     known: lead

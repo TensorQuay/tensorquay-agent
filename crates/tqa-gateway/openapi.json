@@ -2148,7 +2148,7 @@
             }
           },
           "409": {
-            "description": "Bootstrap closed, idempotency route conflict, deleted conversation, workspace_not_ready (the workspace is still being copied), workspace_copy_failed (that copy failed), workspace_quota (the workspace is over its quota), workspace_busy (busy_policy = refuse and another task is running on the same workspace; nothing is queued), decision_engine_unavailable (the conversation's profile names a decision engine the install no longer has or has disabled), model_settings_invalid (no task can start on the conversation's model until its settings are changed; details names the model and its setting, as model.setting), or model_gone (the conversation's model was deleted; choose another, then send again)",
+            "description": "Bootstrap closed, idempotency route conflict, deleted conversation, workspace_not_ready (the workspace is still being copied), helper_not_started (an agent team's helper that couldn't start and never read its brief: its lead starts it again), workspace_copy_failed (that copy failed), workspace_quota (the workspace is over its quota), workspace_busy (busy_policy = refuse and another task is running on the same workspace; nothing is queued), decision_engine_unavailable (the conversation's profile names a decision engine the install no longer has or has disabled), model_settings_invalid (no task can start on the conversation's model until its settings are changed; details names the model and its setting, as model.setting), or model_gone (the conversation's model was deleted; choose another, then send again)",
             "content": {
               "application/json": {
                 "schema": {
@@ -28205,6 +28205,10 @@
                     "type": "boolean",
                     "description": "unreachable at a loopback address (localhost, 127/8, ::1) only: whether host.docker.internal resolves from the gateway's container, so a model server on this computer is reachable by that name. Absent otherwise"
                   },
+                  "at_v1": {
+                    "type": "boolean",
+                    "description": "endpoint_missing at an address without a path only: true when the protocol's endpoint is at the same address with /v1, seen with one empty request more. Absent otherwise"
+                  },
                   "suggestion": {
                     "type": "object",
                     "additionalProperties": false,
@@ -31053,6 +31057,10 @@
             "const": true,
             "description": "Set on an agent team member's first turn, with its lead's brief (protocol revision 12): a client shows the gateway's notice, never the text as the person's message, and offers no Cancel."
           },
+          "goes_again": {
+            "const": true,
+            "description": "Set on a dropped turn of a watcher's that the gateway sends again by itself once an environment starts; starts_again says when the next one is tried. Absent on one that was given up, and on every message that only a person can send again."
+          },
           "origin": {
             "description": "Set on a turn no person typed (protocol revision 17, ADR-0042): a watcher's wake or another task's message. A client shows whose it is, never the text as the person's message, and never offers to send it again as theirs; the task's owner may cancel it.",
             "oneOf": [
@@ -31139,11 +31147,35 @@
             "type": "string",
             "format": "date-time",
             "description": "When the gateway wakes this agent again by itself, after runs that failed in a row while a message of its team or channel waits for it. Absent when nothing wakes it by itself, when a turn is on its way, and when it is woken within seconds. A bound on its channel's wakes may make it later."
+          },
+          "starts_again": {
+            "$ref": "#/components/schemas/StartsAgain"
           }
         },
         "required": [
           "items"
         ]
+      },
+      "StartsAgain": {
+        "type": "object",
+        "description": "The gateway's own turns that wait for this task's environment, which didn't start: an agent team's or a channel's wake, a watcher's reports. It is tried again by itself. Absent when none waits so.",
+        "additionalProperties": false,
+        "required": [
+          "since",
+          "next_at"
+        ],
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when the first of them waits."
+          },
+          "next_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the environment is tried again, at the earliest."
+          }
+        }
       },
       "WaitingLines": {
         "type": "object",
@@ -32326,6 +32358,18 @@
               "failed",
               "unknown"
             ]
+          },
+          "start": {
+            "type": "string",
+            "enum": [
+              "copying",
+              "starting",
+              "copy_failed",
+              "copy_too_large",
+              "copy_restart",
+              "no_brief"
+            ],
+            "description": "What became of a helper that has done nothing yet (its own person only): its copy of the lead's files is being made or waits in line, or its brief is on its way; or it couldn't start, since the copy failed, the files are too large for one, the server restarted while they were copied, or its brief couldn't reach it. Absent once its task has any history, and for a helper whose environment didn't start: a message to that one starts it, with its brief first."
           },
           "can_stop": {
             "type": "boolean",

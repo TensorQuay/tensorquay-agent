@@ -468,7 +468,7 @@ test("E2E-AGENTS-037 Stop team with a question open and a helper not started: ea
   await expect
     .soft(
       page.getByText(
-        "This helper was stopped before it started, when its team stopped. It made no changes.",
+        "This helper was stopped before it started. It made no changes.",
       ),
     )
     .toBeVisible({ timeout: afterStart(30_000) });

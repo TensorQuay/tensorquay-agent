@@ -45,9 +45,75 @@ pub enum TeamPlace {
         /// Whether its person's Stop helper would stop it now (its own person only; [`can_stop`]).
         #[serde(skip_serializing_if = "Option::is_none")]
         can_stop: Option<bool>,
+        /// What became of a helper that has done nothing yet (its own person only; [`start`]).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        start: Option<Start>,
         /// The team's current round (A5).
         round: u32,
     },
+}
+
+/// What became of a helper that has done nothing yet: a page without a transcript has nothing else to say it by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    /// Its copy of the lead's files is being made, or waits in line.
+    Copying,
+    /// Its brief is on its way: it waits for a place, the files or its environment.
+    Starting,
+    /// It couldn't start: the copy failed.
+    CopyFailed,
+    /// It couldn't start: the files are too large for a copy.
+    CopyTooLarge,
+    /// It couldn't start: the server restarted while the files were copied.
+    CopyRestart,
+    /// It couldn't start: its brief couldn't reach it.
+    NoBrief,
+}
+
+/// The [`Start`] of a helper whose task has no history: by its `stored` state, whether that is a run's or a start's failure
+/// (`failed_run`), its workspace's state and the last notice of its failure to the lead. None for one that was stopped, and for
+/// one whose environment didn't start: a message to that one starts it, with its brief first (GW-I-842).
+pub(crate) fn start(
+    (stored, failed_run): (&str, bool),
+    workspace: &str,
+    notice: Option<&str>,
+) -> Option<Start> {
+    match stored {
+        // A copy that just failed fails its helper within seconds, with the reason.
+        "starting" if workspace != "ready" => Some(Start::Copying),
+        "starting" | "queued" | "working" => Some(Start::Starting),
+        "failed" if !failed_run => Some(notice.and_then(told).unwrap_or(if workspace == "ready" {
+            Start::NoBrief
+        } else {
+            Start::CopyFailed
+        })),
+        _ => None,
+    }
+}
+
+/// The reason in the gateway's own words to the lead (`first_turn`), as the page reads them too (WEB-U-735, WEB-U-834).
+fn told(notice: &str) -> Option<Start> {
+    [
+        (
+            "couldn't start: the copy of the lead task's files",
+            Start::CopyFailed,
+        ),
+        (
+            "couldn't start: the server restarted while",
+            Start::CopyRestart,
+        ),
+        (
+            "couldn't start: the lead task's files are too large",
+            Start::CopyTooLarge,
+        ),
+        (
+            "couldn't start: its brief couldn't reach it",
+            Start::NoBrief,
+        ),
+    ]
+    .into_iter()
+    .find_map(|(words, start)| notice.contains(words).then_some(start))
 }
 
 /// A lead's helpers that need attention.
@@ -115,6 +181,7 @@ impl TeamPlace {
                 workspace: None,
                 helper_state: None,
                 can_stop: None,
+                start: None,
                 round,
             },
         }

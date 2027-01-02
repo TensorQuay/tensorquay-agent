@@ -68,7 +68,7 @@ class FaultyModelTests(unittest.TestCase):
     def test_a_refusal_carries_its_wait_only_where_the_server_says_one(self):
         self.assertEqual(self.ask("Be away for a moment.")[:2], (503, "2"))
         self.assertEqual(self.ask("Be overloaded for a moment.")[:2], (529, None))
-        self.assertEqual([self.ask("Stay overloaded.")[0] for _ in range(4)], [529, 529, 529, 200])
+        self.assertEqual([self.ask("Stay overloaded.")[0] for _ in range(6)], [529] * 5 + [200])
 
     def test_only_a_step_of_the_agent_is_hit_and_its_text_is_never_printed(self):
         status, _, text, printed = self.ask("Stay overloaded.", tools=False)

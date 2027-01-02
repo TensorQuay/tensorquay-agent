@@ -33,13 +33,14 @@ pub use from_summary::{
     Standing, from_summary, from_summary_with, last_choice, newest_first, standing, summary_mut,
     summary_that_counts,
 };
-pub use history::{FALLBACK_RETRY_PREFIX, first_sequence};
+pub use history::{EMPTY_RETRY, FALLBACK_RETRY_PREFIX, first_sequence};
 pub use history_pages::{HeldBound, HistoryPages, HistoryPagesError};
 pub use kept::{forget_states, held_bytes, kept};
 pub use message::{CallRecord, Message, ReasoningStateRecord, Role};
 pub use projection::{
-    CORRECTION_PREFIX, Projection, ProjectionError, RUN_NOTES_PREFIX, choice_is_readable,
-    is_correction, leading_correction, may_be_correction, needs_the_whole, project, project_turn,
+    CORRECTION_PREFIX, EMPTY_REPLY_NOTICE, Projection, ProjectionError, RUN_NOTES_PREFIX,
+    choice_is_readable, is_correction, leading_correction, may_be_correction, needs_the_whole,
+    project, project_turn,
 };
 pub use resume::{ResumePoint, recent_turns, resume_point};
 pub use tokens::{TokenEstimate, estimate, estimate_bytes, message_tokens};

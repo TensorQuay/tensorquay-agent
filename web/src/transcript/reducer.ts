@@ -12,6 +12,7 @@ import { blockedAccess, destination, EGRESS_REPEAT_MS } from "./egress";
 import { failureCopy, gatewayCode } from "./failure-copy";
 import { startFailure } from "./not-started";
 import { message, type Copy } from "./notice-copy";
+import { waitsForBusy } from "./retry-copy";
 import { recordRun, recordUsage } from "./runs";
 import {
   blankStep,
@@ -627,6 +628,9 @@ function applyEvent(state: Transcript, frame: EventFrame): Transcript {
           {
             reason: event.reason,
             delayMs: event.delay_ms,
+            ...(waitsForBusy(event.reason, event.delay_ms)
+              ? { waitsFrom: frame.ts }
+              : {}),
             // The gateway's own refusal (GW-I-147) isn't the provider's words, so none are quoted.
             ...(event.provider_message && !gatewayCode(event.reason)
               ? { provider: event.provider_message }
@@ -708,7 +712,13 @@ function budgetNotice(budget: BudgetKind, used: number, limit: number): Copy {
     case "steps":
       return message("budget.steps", { used, limit });
     case "wall_clock":
-      return message("budget.wallClock", { used, limit });
+      // Whole minutes, rounded down, unless they would say nothing of a short or uneven limit (WEB-U-966).
+      return limit >= 300 && limit % 60 === 0
+        ? message("budget.wallClock", {
+            used: Math.floor(used / 60),
+            limit: limit / 60,
+          })
+        : message("budget.wallClockSeconds", { used, limit });
     // A reply's length as a share of the task's limit, not tokens; no progress in plain words.
     case "output_tokens":
       return message("budget.outputTokens", {

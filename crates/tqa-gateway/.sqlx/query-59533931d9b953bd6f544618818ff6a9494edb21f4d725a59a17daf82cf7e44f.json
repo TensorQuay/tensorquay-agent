@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM channel_messages WHERE channel_id = $1 AND seq > $3 AND created_at > $4 AND (to_conversation = $2 OR to_kind IN ('members', 'team'))) AS \"written!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "written!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "59533931d9b953bd6f544618818ff6a9494edb21f4d725a59a17daf82cf7e44f"
+}

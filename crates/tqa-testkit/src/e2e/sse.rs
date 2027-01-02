@@ -1,5 +1,5 @@
 //! Server-sent event decoding for the conversation stream: `data:` lines carry one JSON frame,
-//! `id:` repeats its sequence, and comment lines are keep-alives.
+//! `id:` repeats its sequence; comment lines and the event `alive` are signs of life.
 use tqa_types::ServerFrame;
 
 /// Largest buffered event; a real frame is at most a tool result plus its envelope.
@@ -41,6 +41,9 @@ impl SseDecoder {
             let event: Vec<u8> = self.pending.drain(..end.0).collect();
             self.pending.drain(..end.1);
             let text = std::str::from_utf8(&event).map_err(|_| SseError::Malformed)?;
+            if text.lines().any(|line| line == "event: alive") {
+                continue;
+            }
             let data: Vec<&str> = text
                 .lines()
                 .filter_map(|line| line.strip_prefix("data:"))

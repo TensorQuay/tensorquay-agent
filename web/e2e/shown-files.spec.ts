@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { crc32, deflateSync } from "node:zlib";
 
 import type { Page } from "@playwright/test";
 
@@ -699,3 +700,81 @@ test("WEB-E2E-274 every card says its state in each of the ten languages, on a p
   // Ten languages, ten different texts: none shows the English one.
   expect(new Set(said.values()).size).toBe(10);
 });
+
+// The answer a model wrote on 2 January 2027, asked for a drawing and "show me": its picture, then a list of its files with
+// the picture's own in it. The whole conversation gave way to "This panel could not be displayed.", at every visit.
+const DRAGON = [
+  "## 🐉 Jade Dragon",
+  "An original vector illustration featuring emerald scales, golden horns, fiery accents, and a glowing harvest moon.",
+  "![Jade Dragon illustration](dragon.png)",
+  "### Download",
+  "- [SVG — Editable, infinitely scalable vector](dragon.svg)\n- [PNG — High-resolution image (1200 × 1200)](dragon.png)\n- [PDF — Print-ready vector artwork](dragon.pdf)",
+].join("\n\n");
+
+/** A real PNG of so many pixels each way, every one of its own colour: 1200 come to more than 4 MB, as the dragon's did. */
+function png(side: number): Buffer {
+  const part = (name: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(side, 0);
+  head.writeUInt32BE(side, 4);
+  head.set([8, 2], 8);
+  const line = () => Buffer.concat([Buffer.alloc(1), randomBytes(side * 3)]);
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    part("IHDR", head),
+    part(
+      "IDAT",
+      deflateSync(Buffer.concat(Array.from({ length: side }, line))),
+    ),
+    part("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+for (const [width, height] of WIDTHS)
+  test(`WEB-E2E-410 an answer that names its picture twice stays: live, after a reload, beside the panel (${width})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await signIn(page);
+    await keep(page, {
+      "dragon.svg": {},
+      "dragon.png": { body: png(1200) },
+      "dragon.pdf": {},
+    });
+    await page.goto(await createConversation(page));
+    const box = page.getByRole("textbox", { name: "Message", exact: true });
+    await box.fill(`Show files\n${DRAGON}`);
+    await box.press("Enter");
+    const answer = page.locator(".assistant-text");
+    const stands = async () => {
+      await expect(page.getByLabel("Run status")).toHaveText(/^Done/, {
+        timeout: 20_000,
+      });
+      await expect(
+        answer.getByRole("heading", { name: "Download" }),
+      ).toBeVisible();
+      // Each picture once, a card for the document, and the picture's second mention as a link.
+      await expect(drawn(page)).toHaveCount(2);
+      await expect(answer.locator("li[data-picture]")).toHaveCount(2);
+      await expect(answer.locator("li[data-card]")).toHaveCount(1);
+      await expect(
+        answer.getByRole("button", { name: /^PNG — High-resolution/ }),
+      ).toHaveClass("file-link");
+      await expect(page.getByText("could not be displayed")).toHaveCount(0);
+    };
+    await stands();
+    await capture(page, `shown-files-twice-${width}`);
+    await page.reload();
+    await stands();
+    await answer.getByRole("button", { name: /^PNG — High/ }).click();
+    await expect(
+      page.getByRole("complementary", { name: "Files" }),
+    ).toBeVisible();
+    await expect(page.getByText("could not be displayed")).toHaveCount(0);
+  });

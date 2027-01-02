@@ -472,6 +472,8 @@ pub struct SandboxManager {
     overdue: Mutex<overdue::Overdue>,
     /// The messages put back once already, so none costs a third sandbox (GW-I-559).
     put_back: settle::PutBack,
+    /// Those that a task's sandbox last ended without taking, whatever became of them (GW-I-870).
+    lost: settle::PutBack,
     // Why each task's last start ended, until its next one.
     start_failures: start_failures::StartFailures,
     admission: admission::Queue,
@@ -518,6 +520,7 @@ impl SandboxManager {
             slots: Mutex::new(HashMap::new()),
             overdue: Mutex::new(overdue::Overdue::default()),
             put_back: settle::PutBack::default(),
+            lost: settle::PutBack::default(),
             start_failures: start_failures::StartFailures::default(),
             admission: admission::Queue::default(),
             networks: networks::Sweeper::default(),

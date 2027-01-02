@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM idempotency WHERE (key,user_id) IN (SELECT key,user_id FROM idempotency WHERE execution_status NOT IN ('queued','waiting') AND NOT (execution_status='failed' AND (execution_error IS NULL OR (execution_error = ANY($3) AND execution_cause IS DISTINCT FROM $4 AND (starts_with(key,'watcher-wake:') OR starts_with(key,'watchers-ended:')) AND EXISTS (SELECT 1 FROM conversations c WHERE c.id=conversation_id AND c.state='active')))) AND NOT ((starts_with(key,'team-start:') OR starts_with(key,'team-round:')) AND EXISTS (SELECT 1 FROM agent_team_members m JOIN agent_teams t ON t.id=m.team_id WHERE m.conversation_id=idempotency.conversation_id AND t.state='running')) AND NOT (execution_status='failed' AND execution_cause IS NOT DISTINCT FROM $4 AND starts_with(key,'team-wake:') AND EXISTS (SELECT 1 FROM agent_teams t WHERE t.state='running' AND (t.lead_conversation=idempotency.conversation_id OR EXISTS (SELECT 1 FROM agent_team_members m WHERE m.team_id=t.id AND m.conversation_id=idempotency.conversation_id)))) AND created_at<=CURRENT_TIMESTAMP-make_interval(secs=>$1::double precision) ORDER BY created_at LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Float8",
+        "Int8",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e325f5fb42a897c3c1bae1c55491198da1779cd5b7453e2afeca986897dcb5e0"
+}

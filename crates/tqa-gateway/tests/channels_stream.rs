@@ -48,7 +48,7 @@ impl Events {
         ))
     }
 
-    /// The next event's `id` (when it has one) and data, skipping keep-alive comments; within 10 s.
+    /// The next event's `id` (when it has one) and data, skipping the signs of life; within 10 s.
     async fn next(&mut self) -> Result<(Option<u64>, Value)> {
         tokio::time::timeout(Duration::from_secs(10), self.read()).await?
     }
@@ -65,7 +65,7 @@ impl Events {
 }
 
 impl Events {
-    /// The first complete event in the buffer, skipping comments; `None` until one is complete.
+    /// The first complete event in the buffer, skipping the signs of life; `None` until one is complete.
     fn take(&mut self) -> Result<Option<(Option<u64>, Value)>> {
         while let Some(end) = self.buffer.find("\n\n") {
             let record: String = self.buffer.drain(..end + 2).collect();
@@ -77,8 +77,11 @@ impl Events {
     }
 }
 
-/// One record's `id` and data; `None` for a comment.
+/// One record's `id` and data; `None` for a sign of life.
 fn parse(record: &str) -> Result<Option<(Option<u64>, Value)>> {
+    if record.lines().any(|line| line == "event: alive") {
+        return Ok(None);
+    }
     let mut id = None;
     let mut data = String::new();
     for line in record.lines() {
@@ -197,6 +200,44 @@ async fn gw_i_101_the_stream_replays_then_goes_live_in_seq_order(pool: PgPool) -
         // A stranger can't tell the channel exists.
         let (status, _) = Events::open(f, &stranger, &id, None).await?;
         assert_eq!(status, 404);
+        Ok(())
+    })
+    .await
+}
+
+// TEST: GW-I-867
+/// The fixture's `stream_keepalive` is one second.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_867_a_quiet_channel_tells_its_page_that_it_lives(pool: PgPool) -> TestResult {
+    support::run(pool, async |f| {
+        let (_, cookie) = f.admin().await?;
+        let (status, made) = call(
+            f,
+            Method::POST,
+            "/api/v1/channels",
+            &cookie,
+            (Some(json!({"name": "quiet", "rule": "majority"})), None),
+        )
+        .await?;
+        assert_eq!(status, 201, "{made}");
+        let id = made["id"].as_str().ok_or("id")?;
+        let mut body = support::stream_client()?
+            .get(f.url(&format!("/api/v1/channels/{id}/events?stream=1")))
+            .header("cookie", &cookie)
+            .send()
+            .await?
+            .bytes_stream();
+        let mut text = String::new();
+        let quiet = tokio::time::Instant::now() + Duration::from_millis(3500);
+        while let Ok(Some(chunk)) = tokio::time::timeout_at(quiet, body.next()).await {
+            text.push_str(&String::from_utf8_lossy(&chunk?));
+        }
+        let signs = text
+            .matches("event: alive\ndata: {\"type\":\"alive\"}\n\n")
+            .count();
+        assert!(signs >= 2, "{signs} in 3.5 s: {text:?}");
+        assert!(!text.contains("id:"), "nothing was written: {text:?}");
         Ok(())
     })
     .await

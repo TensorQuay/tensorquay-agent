@@ -21,6 +21,8 @@ import "./turns-catalogue";
 
 /** After this long with nothing from the model, the live line says the model hasn't started answering (WEB-U-099). */
 const WAITING_AFTER_MS = 10_000;
+/** After this long it says what a person can do meanwhile (WEB-U-957). */
+const STILL_NOTHING_AFTER_MS = 120_000;
 
 /** The reader's clock, rechecked each second while `ticking`. */
 function useNow(ticking: boolean): number {
@@ -57,7 +59,12 @@ export function ActivityGroup({
   const since = (stamp: string | null) =>
     stamp === null ? null : now - onReaderClock(stamp, turn.clockOffset);
   const waited = since(turn.waitingSince);
-  const waiting = waited !== null && waited >= WAITING_AFTER_MS;
+  const modelWords =
+    waited === null || waited < WAITING_AFTER_MS
+      ? "activity.thinkingLive"
+      : waited < STILL_NOTHING_AFTER_MS
+        ? "activity.waitingFirst"
+        : "activity.stillNothing";
   // The step the run is on: the running call's, timed from its own start (17.3); else the model's, from the step's.
   const step = turn.liveTool;
   const elapsed = since(step ? step.startedAt : turn.liveSince);
@@ -78,7 +85,16 @@ export function ActivityGroup({
     };
   }, [running, named]);
   const stepSaid = step && named ? named(step, t) : null;
-  const liveElapsed = elapsed === null ? null : secondsLabel(elapsed, t);
+  // A busy server is asked again at a known time: counted down, and nobody is asked before it (WEB-U-958).
+  const busy = running ? turn.retries.at(-1) : undefined;
+  const busySince = since(busy?.waitsFrom ?? null);
+  const busyLeft =
+    busy && busySince !== null
+      ? Math.ceil((busy.delayMs - Math.max(0, busySince)) / 1000)
+      : 0;
+  const counting = busyLeft > 0;
+  const liveElapsed =
+    elapsed === null || counting ? null : secondsLabel(elapsed, t);
   // The thinking shows itself while the model thinks (17.3); folding it is the person's choice, kept for the turn.
   const [thinkingOpen, setThinkingOpen] = useState(true);
   // The card's code loads on the intent to open a step (a UI review before 17.0), never just because the turn shows:
@@ -95,15 +111,17 @@ export function ActivityGroup({
       ? choice.open
       : turn.status !== "completed" || opened;
   // The live words while the run works, the model not writing its answer (17.3): the running call's step, else
-  // thinking, or waiting for the model's first word. The open group ends with them; a folded one is headed by them.
+  // thinking, or waiting for the model's first word. A wait for a busy server is counted down beside half an answer too: the
+  // words it holds stand still (WEB-U-958). The open group ends with them; a folded one is headed by them.
   const liveWords = turn.loadsEarlier
     ? // The group's own line says it; folded, it is what heads the group.
       open
       ? null
       : turn.activityLabel
-    : running && !turn.writing && (!step || stepSaid)
-      ? (stepSaid ??
-        t(waiting ? "activity.waitingFirst" : "activity.thinkingLive"))
+    : running && (counting || !turn.writing) && (!step || stepSaid)
+      ? counting
+        ? t("activity.busyWait", { seconds: busyLeft })
+        : (stepSaid ?? t(modelWords))
       : null;
   // The latest tool's card opens with the group; earlier ones stay folded.
   // A call waiting for approval stays folded: the approval card says the same, once.
@@ -211,7 +229,7 @@ export function ActivityGroup({
             </ul>
           </section>
         )}
-        <Retries turn={turn} id={retriesId} />
+        <Retries turn={turn} id={retriesId} counting={counting} />
         {/* While the model writes its words, they stream with their caret: no live line speaks over them (17.3). */}
         {liveWords !== null && (
           <LiveLine
@@ -364,7 +382,16 @@ function retriesTitle(
  * the provider's own when it gave any; once it is done, only how many, in one quiet line. Codes stay in the tooltip, after their words.
  * Once done, the tooltip's words and codes are also the step's last line, which describes its toggle (WEB-U-304).
  */
-function Retries({ turn, id }: { turn: TurnView; id: string }) {
+function Retries({
+  turn,
+  id,
+  counting,
+}: {
+  turn: TurnView;
+  id: string;
+  /** The live line counts the wait down and says why: here stand the provider's own words alone. */
+  counting: boolean;
+}) {
   const t = useT();
   const last = turn.retries.at(-1);
   if (!last) return null;
@@ -380,19 +407,22 @@ function Retries({ turn, id }: { turn: TurnView; id: string }) {
         )}
       </p>
     );
+  if (counting && !last.provider) return null;
   return (
     <p className="type-small muted activity-retries">
-      <span title={retriesTitle(t, [last.reason])}>
-        {last.reason === "gateway_link"
-          ? // The runtime's link to the gateway dropped (a restart, say) and came back. The model call it was waiting on
-            // is gone with it, so the step is asked again from the start: the line says so, never a bare "reconnected"
-            // that hides the work starting over (a first-hour check). No attempt was spent, so it isn't a failure
-            // either.
-            t("notice.askedAgain", {
-              seconds: Math.max(1, Math.round(last.delayMs / 1000)),
-            })
-          : t("activity.retrying", { reason: t(retryWords(last.reason)) })}
-      </span>
+      {!counting && (
+        <span title={retriesTitle(t, [last.reason])}>
+          {last.reason === "gateway_link"
+            ? // The runtime's link to the gateway dropped (a restart, say) and came back. The model call it was waiting on
+              // is gone with it, so the step is asked again from the start: the line says so, never a bare "reconnected"
+              // that hides the work starting over (a first-hour check). No attempt was spent, so it isn't a failure
+              // either.
+              t("notice.askedAgain", {
+                seconds: Math.max(1, Math.round(last.delayMs / 1000)),
+              })
+            : t("activity.retrying", { reason: t(retryWords(last.reason)) })}
+        </span>
+      )}
       {last.provider && (
         <>
           {" "}

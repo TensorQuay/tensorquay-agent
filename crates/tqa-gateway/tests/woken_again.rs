@@ -12,6 +12,7 @@ use channel_agent::{Agent, channel, notices, post, text};
 use reqwest::Method;
 use serde_json::json;
 use sqlx::PgPool;
+use std::sync::atomic::Ordering;
 use support::{Fixture, TestResult, call};
 use tqa_types::{ConversationId, ErrorCode, Event, ServerFrame};
 use uuid::Uuid;
@@ -720,4 +721,98 @@ async fn gw_i_635_a_helper_past_its_share_of_the_budget_has_no_next_try(
         Ok(())
     })
     .await
+}
+
+// TEST: GW-I-847
+/// A channel's wake whose environment didn't start went with that start, and its key kept every later post from waking the
+/// agent: it goes again at the next look, then after a growing pause, and a new post brings it at once.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_847_a_channels_wake_dropped_with_a_failed_start_goes_again(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let mut analyst = Agent::new(f, owner.id, "Pricing analyst").await?;
+        let id = channel(f, &cookie, "pricing", &[(&analyst, "member")]).await?;
+        f.backend.fail_create.store(true, Ordering::SeqCst);
+        post(f, &cookie, &id, text("What should we charge?"), None).await?;
+        dropped_wake(f, &analyst.id).await?;
+        // Not at every look; half a minute later it is tried again.
+        let tried = f.backend.creates.load(Ordering::SeqCst);
+        for _ in 0..3 {
+            f.gateway.channel_wakes_now().await?;
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        assert_eq!(f.backend.creates.load(Ordering::SeqCst), tried, "not at every look");
+        sqlx::query(
+            "UPDATE idempotency SET updated_at = updated_at - interval '31 seconds' WHERE conversation_id = $1",
+        )
+        .bind(analyst.uuid)
+        .execute(&f.pool)
+        .await?;
+        f.gateway.channel_wakes_now().await?;
+        let until = tokio::time::Instant::now() + support::liveness();
+        while f.backend.creates.load(Ordering::SeqCst) == tried {
+            assert!(tokio::time::Instant::now() < until, "it was never tried again");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        dropped_wake(f, &analyst.id).await?;
+        // A new post doesn't wait for the pause.
+        f.backend.fail_create.store(false, Ordering::SeqCst);
+        post(f, &cookie, &id, text("Are you there?"), None).await?;
+        analyst.woken(f, &id, 0).await?;
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-847
+/// An engine that is away fails many tasks in one moment. Their tries don't come in one moment again: a few at a time.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_847_the_tries_of_many_tasks_are_spread(pool: PgPool) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let mut agents = Vec::new();
+        for n in 1..=7 {
+            agents.push(Agent::new(f, owner.id, &format!("Agent {n}")).await?);
+        }
+        let members: Vec<(&Agent, &str)> = agents.iter().map(|agent| (agent, "member")).collect();
+        let id = channel(f, &cookie, "pricing", &members).await?;
+        f.backend.fail_create.store(true, Ordering::SeqCst);
+        post(f, &cookie, &id, text("What should we charge?"), None).await?;
+        for agent in &agents {
+            dropped_wake(f, &agent.id).await?;
+        }
+        let tried = f.backend.creates.load(Ordering::SeqCst);
+        sqlx::query("UPDATE idempotency SET updated_at = updated_at - interval '31 seconds' WHERE key LIKE 'channel-wake:%'")
+            .execute(&f.pool)
+            .await?;
+        f.gateway.channel_wakes_now().await?;
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        assert_eq!(f.backend.creates.load(Ordering::SeqCst) - tried, 4, "of seven that are due");
+        Ok(())
+    }))
+    .await
+}
+
+/// Waits until `task`'s one channel wake was dropped with its start.
+async fn dropped_wake(f: &Fixture, task: &ConversationId) -> TestResult {
+    let until = tokio::time::Instant::now() + support::liveness();
+    loop {
+        let wakes: Vec<String> = sqlx::query_scalar(
+            "SELECT execution_status FROM idempotency WHERE conversation_id = $1 AND key LIKE 'channel-wake:%'",
+        )
+        .bind(Uuid::parse_str(task.as_str())?)
+        .fetch_all(&f.pool)
+        .await?;
+        if wakes == ["failed"] {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err(format!("not one dropped wake: {wakes:?}").into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }

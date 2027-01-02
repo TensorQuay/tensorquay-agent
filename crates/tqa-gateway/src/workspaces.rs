@@ -7,6 +7,7 @@ mod endpoints;
 mod flushed;
 pub(crate) mod fork;
 mod image_copy;
+pub(crate) mod left_out;
 pub(crate) mod line;
 mod listing;
 pub(crate) mod may_run;

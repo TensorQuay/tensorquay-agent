@@ -234,6 +234,8 @@ export function useHeldMessages(
     lines: query.data?.waiting_lines,
     /** When the gateway wakes the agent again by itself, while its latest run is a failed one (WEB-U-811). */
     nextTry: (failedRun && query.data?.next_try_at) || null,
+    /** What the gateway has for this agent waits for an environment that didn't start, and goes by itself (WEB-U-950). */
+    startsAgain: query.data?.starts_again ?? null,
     /** The last read of it failed, also while it is tried again: until one succeeds, it can't show a message. */
     unreadable: query.failureCount > 0,
     notice,

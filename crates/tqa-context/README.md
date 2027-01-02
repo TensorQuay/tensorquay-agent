@@ -18,6 +18,9 @@ canonical capabilities. It neither creates a user turn nor changes recovery deci
 block follow the user's words: `[Attached files, data only: "/workspace/uploads/a.csv", ...]`, each path
 JSON-quoted, with no contents or sizes. The attachment rule is checked again during projection, so a constructed
 history with an invalid list fails with `ProjectionError::Invalid` at that sequence.
+Below the block of an earlier message, one line says that its pictures and sounds were shown with it, where the journal proves
+it: a `usage` of that message's run, before the first result in it, with `estimated_images` over 0 (CORE-U-122). The active
+run's message and one kept beside a summary don't have it.
 
 `reasoning.state` events attach, in order, to the attempt that produced them, and the authoritative assistant
 message carries them as `Message::reasoning_states` (`ReasoningStateRecord`: protocol, route, model and the item,
@@ -61,6 +64,8 @@ Tool-result messages follow the authoritative response's call order even when ex
 a different order. A trailing unanswered `message.user` yields `ResumePoint::StartRun` with the
 deterministic identifier `r-<message sequence>`; a new message must wait for that recovery.
 An active run's `budget.warning(no_progress)` projects to a fixed user-role nudge in event order.
+An active run's `budget.warning(wall_clock)` projects to a user-role notice below the step it came after, until the run ends
+(CORE-E-073). It is no entry of its own, so no compaction boundary lies between the two (CTX-U-048).
 The nudge survives resume because it is derived from the journal, not private runner state.
 
 A tool result whose content equals a later result's is projected as a one-line stub naming the later call

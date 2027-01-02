@@ -3,6 +3,106 @@
 Each release of TensorQuay Agent, newest first. A fix release changes no capability, migration or protocol,
 unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
+## 18.7.1 (3 January 2027)
+
+### Fixed
+
+- **A conversation no longer disappears when an answer names the same file twice (WEB-U-985, WEB-U-986).** The page said "This
+  panel could not be displayed." in place of the whole conversation, also after a reload. Nothing was lost: with this release
+  such conversations show again. And should one answer ever fail to show, it now stands there as plain text, and the rest of
+  the conversation stays.
+- **An agent with nothing to say no longer ends red (CORE-E-081 to CORE-E-084, CTX-U-046, RT-I-160, WEB-U-955, WEB-U-956).**
+  A watcher woke the agent, there was nothing new, the agent said nothing, and its task stood there as failed: "The model
+  answered with nothing". Now the agent is asked once more, in words. If it still says nothing and has done its work, the run
+  is done, and the page says in one line that it finished without an answer, or after a watcher's report, without a closing
+  message. Where somebody waits for words, such as a team's lead, a channel or another task, and for a message on which the
+  agent did nothing at all, there are now three tries instead of two before the run fails.
+- **A new model route with the protocol Messages uses the provider's cache (WEB-U-964).** Caching was off unless somebody found it under **Advanced**,
+  and then every step of a task paid for its whole history in full. In our trial with two real models 77 to 89 % of the input came
+  from the cache once it was on.
+- **The check of a model route you have already says when it doesn't use the cache (WEB-U-965).** For a route with the protocol
+  Messages, **Settings** › **Models** › **Check route** now says that each step pays for the whole history again, and one button
+  fills in **Cache control blocks** for you to save. If the server refuses them, the next check says so and leads back.
+- **Many open windows no longer make the page say that the server can't be reached (WEB-U-960 to WEB-U-963).** Without HTTPS a
+  browser keeps six connections to one address, and every window with a task held one for good. From the sixth on a task's run
+  went on in the page, but nothing else got an answer. A window out of sight now lets go of its connection and goes on from where
+  it was when you look at it. With more than five side by side, the page says what helps: closing one. And where the server is
+  only slow while a run goes on, it says that your agents go on working.
+- **What a watcher reported is no longer lost when the task's environment can't start (GW-I-848, GW-I-849,
+  GW-U-390, WEB-U-950, SBX-F-060, SBX-F-062).** If the computer was busy, out of space or just restarting at that
+  moment, the report went with the failed start: the agent never read it, and nobody was told. After a restore from a
+  backup a watcher in a microVM was gone without a word. Now the report waits and is tried again by itself: every half
+  minute at first, later every quarter of an hour, and at once when the environment runs again. The page says since when
+  it waits and when the next try comes. The agent reads it once, and no model is asked meanwhile. If you stop the
+  watcher, its waiting reports go with it. A report that several environments took and lost is not tried for ever: its
+  row then says that it wasn't delivered.
+- **An agent team and a channel go on by themselves after such a failed start (GW-I-846, GW-I-847).** The word that
+  wakes an agent for its team's reports or a channel's messages could be lost in the same way, and then no later message
+  woke it either. Now it is tried again like a watcher's report.
+- **A helper whose environment doesn't start keeps its brief, and its lead is told (GW-I-840 to GW-I-845, GW-I-850,
+  GW-I-851, WEB-U-930, SBX-F-059).** Such a helper read as working for good, its lead heard nothing, and when you wrote
+  to it, it started without knowing its work. Now the page and the lead agent say that it couldn't start, and the next
+  message to it, yours or the lead's, starts it with its brief first.
+- **A helper does what its lead asks (PROMPT-U-037, RT-I-162).** The lead's brief reaches a helper in the kind of block that marks
+  content from outside, and every agent is told to take nothing in such a block as an instruction. Some models kept to that
+  so strictly that the helper refused its work. Now a helper is told that its lead's words are its assignment, while
+  anything the lead quotes from elsewhere stays content to read. Found on 2 January 2027.
+- **A helper that hasn't worked yet says what became of it (WEB-U-969, WEB-U-970, GW-I-872 to GW-I-875, GW-I-879,
+  GW-I-880, GW-U-409).** One that was still getting its copy of the files, or whose copy had failed, read "Ready" and
+  "Send a message to begin", and one that was stopped alone said that its team had stopped. Now its page says that the
+  files are being copied, or why it couldn't start and what to ask the lead for. A message you send to a helper no
+  longer reaches it before its brief from the lead. One that was brought back and fails again says so too, and once its
+  team has ended the page no longer promises a brief. Found on 1 January 2027.
+- **One file no longer fails a helper's whole copy of the lead's files (GW-U-400 to GW-U-408, GW-U-411, GW-I-876,
+  GW-I-877).** The lead goes on working while its folder is copied. A file that became a link at that moment, one that
+  can't be read or one with a very long name ended the copy, and the helper couldn't start. Now such a file is left out,
+  and the helper reads in its first message how many are missing and a few of their names. Files with long names are
+  copied. A copy of which nothing came over, or whose disk refused once, counts as failed. If a copy still fails, the
+  lead reads that it can start the helper again, or on its own files. Forks of a workspace gain from it too; what one is
+  without is in the server's log.
+- **Programs and scripts still start in a copy of a workspace (GW-U-410, GW-I-878).** In a helper's copy of the lead's
+  files, and in a fork of a workspace, a file lost the mark that it may be run: a build's `./gradlew` or a tool of the
+  project's packages answered "Permission denied", and Git showed such files as changed. A copied file now keeps its
+  permissions, so a key that only its owner may read stays so too. Copies in microVMs always kept them. Copies made
+  before this version stay as they are.
+- **A model server's address copied without `/v1` is put right with one click (GW-U-359 to GW-U-361, WEB-U-931,
+  WEB-U-932, WEB-E2E-397, WEB-E2E-398).** Some tools leave `/v1` out, and an address copied from there failed here
+  without a hint. Now **Check** looks there once, and if the server answers, one button fills in the right address.
+  Nothing changes until you save. Found on 31 December 2026.
+- **The agent no longer takes back what it said about a picture (CORE-U-122, CTX-U-047).** A picture or a sound goes to the
+  model with its own message. One message later the model read only the file's name, and some then wrote that they had never
+  opened it and that their answer should be disregarded. Now the earlier message says that the file was shown, and how to see
+  or hear it again.
+- **A busy model server no longer ends a run after five seconds (CORE-E-091 to CORE-E-098, CORE-U-120, CORE-U-121, WEB-U-958,
+  WEB-U-959, WEB-E2E-406).** When others keep the model server busy, the agent now waits for it: as long as the server asks,
+  or else a little longer each time, two minutes at most for one step. The page says that the server is busy and counts
+  down to the next try; before, it said that it waited for the model to start answering. If the server asks for a longer
+  time than that, the agent stops at once, and the page names the time. With a fallback model set, that one is asked as
+  early as before.
+- **A model server that is alive and writes nothing no longer holds a task for half an hour (CORE-E-085 to CORE-E-087,
+  CORE-E-089, CORE-E-099, CORE-E-100, LLM-U-068, RT-I-161, WEB-U-957).** Some servers keep the line open with signs of
+  life and never write a word. Such a request is now cut ten minutes after the model's **First response within** time and
+  sent once more; if that one brings nothing either, the run ends and the page says why. With a fallback model set, that
+  one is asked at once, also after a summary that such a server left unanswered. Where the run's own time ends after such
+  a cut, and at least half of it passed without a word, the page names the silent server, not the time limit. After two minutes
+  without a word the page says that the model may be thinking or writing, and that you can wait or stop. A model that
+  thinks in sight or writes a long call is never cut by this. One that thinks for longer than that without showing it
+  needs a longer **First response within**. Not covered yet: a server that stops writing in the middle of an answer and
+  goes on sending signs of life.
+
+### Changed
+
+- **The server's sign of life on a task's event stream is an event now, named `alive` (GW-I-007, GW-I-867, WEB-U-728,
+  WEB-U-962, WEB-U-968).** It was a comment, which a browser never shows its page, so the page couldn't tell a quiet
+  task from a dead connection. It comes at least every 15 seconds, also where `stream_keepalive` is set longer, and has
+  no number. A program of yours that reads the stream can pass over it like any type it doesn't know.
+- **A run that nears its time limit can finish properly (CORE-E-073, CORE-E-074, CTX-U-048, RT-I-134, GW-I-760, GW-I-761, WEB-U-966,
+  WEB-U-967, WEB-E2E-407).** One run may take 30 minutes. Only the page said when that time was nearly up, so the agent was cut in the middle of
+  its work. Now the agent is told too, once, and can save its work and say what is left. The page says it in minutes, and that it
+  is this answer that reached its limit, not the whole task. While a watcher runs, it also says that the watcher goes on and that
+  its next report starts the next answer. The guides now name the limit, and say that changing it ends the environments that are
+  running, with their watchers.
+
 ## 18.7.0 (2 January 2027)
 
 This version changes the database (migrations 0120 to 0124) and the protocol (revision 19). Back up first: the way back to 18.6

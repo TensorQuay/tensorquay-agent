@@ -435,6 +435,28 @@ pub async fn drive_within<F: std::future::Future>(
     }
     Err("script did not finish within its bounded fake time".into())
 }
+/// Drives a run whose time limit counts: fake time goes on only while one of the script's own waits is pending (`ours`), never
+/// while the run waits for a real thread. [`drive`] counts those polls too, which on a busy computer are many seconds.
+pub async fn drive_by<F: std::future::Future>(
+    future: F,
+    (clock, sleeper): (&FakeClock, &FakeSleeper),
+    ours: impl Fn(Duration) -> bool,
+) -> Result<F::Output, Box<dyn Error>> {
+    tokio::pin!(future);
+    let started = std::time::Instant::now();
+    while started.elapsed() < tqa_testkit::deadline::scaled(DRIVE_REAL_FLOOR) {
+        if let std::task::Poll::Ready(result) = futures::poll!(&mut future) {
+            return Ok(result);
+        }
+        if sleeper.pending_durations().into_iter().any(&ours) {
+            clock.advance(Duration::from_millis(50))?;
+        } else {
+            std::thread::sleep(Duration::from_micros(50));
+        }
+        tokio::task::yield_now().await;
+    }
+    Err("script did not finish within its bounded real time".into())
+}
 pub fn history(events: Vec<Event>) -> Result<Vec<ServerFrame>, Box<dyn Error>> {
     let (mut run, mut step) = (None, None);
     let mut frames = Vec::new();

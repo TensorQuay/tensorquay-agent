@@ -204,6 +204,18 @@ fn assert_reason(log: &str, code: &str) {
     assert!(!log.contains(MARKER), "no summary text in the log: {log}");
 }
 
+/// CORE-E-087: a server that is alive and writes nothing takes many minutes for each request, which the run's time counts:
+/// a summary asks it once, and the run goes on with our own summary. The step's request is the second of the two that such a
+/// server gets (CORE-E-100), so it is answered here.
+// TEST: CORE-E-087
+#[tokio::test]
+async fn core_e_087_a_summary_asks_a_silent_server_once() -> TestResult {
+    let silent = failing(LlmError::Timeout(tqa_llm::TimeoutKind::FirstWord));
+    let (source, log, calls, _) = compact_with(vec![silent]).await?;
+    assert_eq!((source, calls), (CompactionSource::Fallback, 1));
+    assert_reason(&log, "no_first_word");
+    Ok(())
+}
 #[tokio::test]
 async fn ctx_u_013_an_unparseable_summary_falls_back_and_logs_parse_without_its_text() -> TestResult
 {
@@ -258,15 +270,9 @@ async fn ctx_u_013_a_non_retryable_summary_failure_falls_back_at_once_with_its_c
 #[tokio::test]
 async fn ctx_u_013_retryable_failures_are_retried_twice_then_fall_back_with_their_code()
 -> TestResult {
-    let limited = || {
-        failing(LlmError::RateLimited {
-            retry_after: Some(std::time::Duration::from_secs(3)),
-            message: None,
-            code: None,
-        })
-    };
+    let silent = || failing(LlmError::Timeout(tqa_llm::TimeoutKind::Idle));
     for (replies, code) in [
-        (vec![limited(), limited(), limited()], "rate_limited"),
+        (vec![silent(), silent(), silent()], "timeout"),
         (vec![cut(), cut(), cut()], "stream_cut"),
         (
             vec![server_error(), server_error(), server_error()],
@@ -300,6 +306,61 @@ async fn ctx_u_013_a_rate_limited_summary_call_succeeds_on_retry() -> TestResult
         compact_with(vec![limited, text(&serde_json::to_string(&summary)?)]).await?;
     assert_eq!((source, calls), (CompactionSource::Model, 2));
     assert!(!log.contains("compaction summary unusable"), "{log}");
+    Ok(())
+}
+
+/// CORE-U-120: a busy server is waited for during a summary as during a step, out of the same two minutes, so the
+/// model's own summary is used instead of our shorter one.
+// TEST: CORE-U-120
+#[tokio::test]
+async fn core_u_120_a_summary_waits_for_a_busy_server_as_a_step_does() -> TestResult {
+    let busy = || {
+        failing(LlmError::RateLimited {
+            retry_after: None,
+            message: None,
+            code: None,
+        })
+    };
+    let summary = CompactionSummary {
+        goal: "answer the requests".into(),
+        ..CompactionSummary::default()
+    };
+    let (source, log, calls, events) = compact_with(vec![
+        busy(),
+        busy(),
+        busy(),
+        text(&serde_json::to_string(&summary)?),
+    ])
+    .await?;
+    assert_eq!((source, calls), (CompactionSource::Model, 4));
+    assert!(!log.contains("compaction summary unusable"), "{log}");
+    let waits: Vec<u64> = retries_before_compaction(&events)
+        .into_iter()
+        .map(|(ms, _)| ms)
+        .collect();
+    assert_eq!(waits, [5000, 15_000, 30_000], "the page can say so");
+    // One amount for both: the step after the summary goes on with the fourth wait, not with the first.
+    let (source, _, _, events) = compact_with(vec![
+        busy(),
+        busy(),
+        busy(),
+        text(&serde_json::to_string(&summary)?),
+        busy(),
+    ])
+    .await?;
+    assert_eq!(source, CompactionSource::Model);
+    let waits: Vec<u64> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::ProviderRetry { delay_ms, .. } => Some(*delay_ms),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(waits, [5000, 15_000, 30_000, 60_000]);
+    // Busy for ever: our own summary is used, and the run goes on.
+    let (source, log, calls, _) = compact_with((0..5).map(|_| busy()).collect()).await?;
+    assert_eq!((source, calls), (CompactionSource::Fallback, 5));
+    assert_reason(&log, "rate_limited");
     Ok(())
 }
 

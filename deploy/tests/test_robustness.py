@@ -13,7 +13,8 @@ from robustness import STREAM_READ_TIMEOUT, Stream, check_stream_timeout, keepal
 
 class StreamTests(unittest.TestCase):
     def test_notice_consumes_its_record_and_leaves_the_response_at_eof(self):
-        response = io.BytesIO(b': keep-alive\n\ndata: {"type":"error","code":"restarting"}\n\n')
+        response = io.BytesIO(b': keep-alive\n\nevent: alive\ndata: {"type":"alive"}\n\n'
+                              b'data: {"type":"error","code":"restarting"}\n\n')
         stream = Stream(response)
         stream.notice("restarting")
         self.assertEqual(response.read(1), b"")

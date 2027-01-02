@@ -28,6 +28,7 @@ fn render(host_keys: &[HostKeyGrant]) -> String {
             date: time::macros::date!(2026 - 12 - 22),
             zone: "Asia/Singapore",
         },
+        team_helper: false,
     });
     let (facts, today) = prompt.rsplit_once("Today is ").unwrap_or_default();
     assert_eq!(today, "Tuesday, 22 December 2026 (Asia/Singapore).\n");
@@ -53,7 +54,7 @@ fn prompt_u_019_the_prompt_names_each_key_and_where_it_goes_never_a_placeholder(
     ];
     let without = render(&[]);
     let with = render(&keys);
-    assert_eq!(PROMPT_VERSION, 19);
+    assert_eq!(PROMPT_VERSION, 20);
     // Without keys nothing changes; with them, the lines follow the network lines.
     assert!(with.starts_with(&without), "{with}");
     assert_eq!(

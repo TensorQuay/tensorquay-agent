@@ -483,3 +483,97 @@ async fn core_u_043_a_vanished_fallback_resumes_on_the_own_route_with_a_notice()
     );
     Ok(())
 }
+
+fn failing(error: LlmError) -> ProviderReply {
+    ProviderReply {
+        delay: Duration::ZERO,
+        result: Err(error),
+    }
+}
+
+/// CORE-E-087: where a fallback route is left, a summary that was met with silence sends the step there at once: on a local
+/// route a second wait of fifteen minutes would take the rest of the run's thirty. Our own summary stays. Another failure of
+/// the summary leaves the step where it is.
+// TEST: CORE-E-087
+#[tokio::test]
+async fn core_e_087_a_silent_summary_sends_the_step_to_the_other_route() -> TestResult {
+    let silent = || failing(LlmError::Timeout(tqa_llm::TimeoutKind::FirstWord));
+    let refused = || {
+        failing(LlmError::Http {
+            status: 413,
+            body_excerpt: String::new(),
+        })
+    };
+    for (summary, leaves) in [(silent(), true), (refused(), false)] {
+        let history = long_history()?;
+        let mut h = Harness::new(vec![summary, answer()], ToolRegistry::new())?;
+        h.deps.route.context_window = Some(8192);
+        h.deps.route.max_output = Some(1024);
+        h.deps.limits.max_output_tokens = 1_000_000;
+        let wide = RouteSnapshot {
+            context_window: Some(8192),
+            max_output: Some(1024),
+            ..backup_route()
+        };
+        let backup = with_backup(&mut h, wide, vec![answer()])?;
+        // A third route is left alone: one silence moves the step on by one.
+        let third = Registry::from_toml(
+            "[[routes]]\nname='third'\nprotocol='openai_chat'\nbase_url='http://localhost'\nmodel='third-model'\nauth={kind='none'}\n",
+        )?;
+        let third = Arc::new(FakeProvider::new(
+            third.get("third").ok_or("missing route")?.clone(),
+            vec![answer()],
+            Arc::new(h.sleeper.clone()),
+        ));
+        h.deps.fallback_routes.push(RouteProvider {
+            route: RouteSnapshot {
+                name: "third".into(),
+                relay_path: "/relay/r/third".into(),
+                model: "third-model".into(),
+                ..backup_route()
+            },
+            provider: third.clone(),
+        });
+        h.sink_with(MemorySink::new(&history));
+        let (own, sink, clock) = (h.provider.clone(), h.sink.clone(), h.clock.clone());
+        let (cancel, shutdown) = (CancellationToken::new(), CancellationToken::new());
+        let outcome = drive(
+            Box::pin(Runner::new(h.deps)?.run(&history, Some(turn()), cancel, shutdown)),
+            &clock,
+        )
+        .await??;
+        assert_eq!(outcome, RunOutcome::Completed);
+        // The summary was asked for first: the step's own silence would send it to the other route too.
+        assert_eq!(
+            system_text(&own.requests()[0]),
+            tqa_prompt::COMPACTION_PROMPT
+        );
+        let asked = (own.requests().len(), backup.requests().len());
+        assert_eq!(asked, if leaves { (1, 1) } else { (2, 0) });
+        assert!(third.requests().is_empty());
+        let told: Vec<_> = sink
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Compaction { source, .. } => Some(format!("{source:?}")),
+                Event::RouteFallback { reason, .. } => Some(reason),
+                _ => None,
+            })
+            .collect();
+        let expected: &[&str] = if leaves {
+            &["Fallback", "no_first_word"]
+        } else {
+            &["Fallback"]
+        };
+        assert_eq!(told, expected);
+        // One step, started once: what was not sent is no attempt.
+        let run = &sink.events()[history.len()..];
+        let started = run
+            .iter()
+            .filter(|event| matches!(event, Event::StepStarted { .. }));
+        assert_eq!(started.count(), 1);
+        let end = tqa_context::resume_point(&sink.frames())?;
+        assert!(matches!(end, tqa_context::ResumePoint::Idle { dangling } if dangling.is_empty()));
+    }
+    Ok(())
+}

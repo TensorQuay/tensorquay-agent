@@ -67,8 +67,14 @@ pub(super) struct Execution<'a> {
     pub drawn_pages: std::sync::Mutex<super::model::DrawnPages>,
     /// The files this run's requests go without, since the model's server failed with them (CORE-U-102).
     pub held_media: super::model::HeldMedia,
+    /// The route whose server wrote no word for a summary: a step on it goes to the next one, if one is left (CORE-E-087).
+    pub unheard: Option<String>,
+    /// How long requests that were cut waited for a word since the run's last one (CORE-E-100).
+    pub silence: Duration,
     /// The step whose link waits `link_waited` totals: the budget is per step (CORE-U-062).
     pub link_step: Option<u32>,
+    /// What the step waited for a busy model server (CORE-E-092).
+    pub busy: super::busy::Busy,
     pub link_waited: std::time::Duration,
     /// The one retry with the tools declared natively after a swallowed text-protocol reply (CORE-U-065).
     pub native_retry: super::model::NativeRetry,
@@ -104,7 +110,10 @@ impl<'a> Execution<'a> {
             drawn_pages: std::sync::Mutex::default(),
             held_media: super::model::HeldMedia::default(),
             native_retry: super::model::NativeRetry::default(),
+            unheard: None,
+            silence: Duration::ZERO,
             link_step: None,
+            busy: super::busy::Busy::default(),
             link_waited: std::time::Duration::ZERO,
         }
     }
@@ -162,7 +171,7 @@ impl<'a> Execution<'a> {
             self.runner.clock.now().saturating_duration_since(start)
         })
     }
-    fn wall_limit(&self) -> Duration {
+    pub fn wall_limit(&self) -> Duration {
         Duration::from_secs(u64::from(self.runner.limits.wall_clock_secs))
     }
     pub async fn emit(&mut self, event: Event) -> Result<tqa_types::Seq, Stop> {

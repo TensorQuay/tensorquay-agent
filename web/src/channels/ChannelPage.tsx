@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { newActionKey } from "../api/action-key";
+import { whileInSight } from "../api/in-sight";
 import { pathFor } from "../api/operations";
 import { useGone } from "../api/use-gone";
 import { useSession } from "../auth/use-session";
@@ -91,8 +92,9 @@ function useChannelLog(
     const abort = new AbortController();
     let source: ChannelStream | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let resting = false;
     const follow = () => {
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || resting) return;
       source = api.stream(id, last.current);
       source.onmessage = (event) => {
         let frame: Frame;
@@ -133,8 +135,24 @@ function useChannelLog(
       if (!abort.signal.aborted) setLoaded(true);
       follow();
     }
-    void read();
+    void read().then(() => {
+      // Only now: a page whose messages are still being read has no stream to let go of (WEB-U-963).
+      if (!abort.signal.aborted)
+        leave = whileInSight(
+          () => {
+            resting = true;
+            source?.close();
+            clearTimeout(timer);
+          },
+          () => {
+            resting = false;
+            follow();
+          },
+        );
+    });
+    let leave = () => {};
     return () => {
+      leave();
       abort.abort();
       source?.close();
       clearTimeout(timer);

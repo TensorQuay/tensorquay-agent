@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE idempotency SET execution_status = CASE WHEN starts_with(key, 'watcher') THEN 'cancelled' ELSE 'failed' END, execution_error = CASE WHEN starts_with(key, 'watcher') THEN NULL ELSE execution_error END, execution_cause = $3, updated_at = CURRENT_TIMESTAMP WHERE conversation_id = ANY($1) AND execution_status = 'failed' AND execution_error = ANY($2) AND (starts_with(key, 'watcher-wake:') OR starts_with(key, 'watchers-ended:') OR starts_with(key, 'team-wake:') OR starts_with(key, 'channel-wake:'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e620d3e5c1cf8dc4205544b93e8030c8815bbbda57b3ad0f5df8f6682cd6888"
+}

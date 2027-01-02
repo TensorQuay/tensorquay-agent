@@ -41,7 +41,7 @@ async fn run(
     words: Option<&str>,
     fallback: bool,
 ) -> Result<(Told, Vec<Option<String>>), Box<dyn Error>> {
-    let script = (0..3)
+    let script = (0..6)
         .map(|_| ProviderReply {
             delay: Duration::ZERO,
             result: Err(fault(wait.map(Duration::from_secs), words.map(Into::into))),
@@ -133,9 +133,14 @@ async fn core_u_104_a_limits_words_are_told_and_change_nothing_else() -> TestRes
                 said.iter().all(|words| words.as_deref() == Some(WORDS)),
                 "{said:?}"
             );
-            // Without a fallback: two retries and the end.
-            let told = said.len() == 3 && with.did[2].ends_with(code);
-            assert!(fallback || told, "{:?}", with.did);
+            // Without a fallback: each wait for the busy server and the end (CORE-E-092, CORE-E-093).
+            let (told, end) = match wait {
+                None => (5, code.to_owned()),
+                Some(90) => (2, format!("{code}: asked to wait 90 s")),
+                Some(_) => (6, code.to_owned()),
+            };
+            let as_told = said.len() == told && with.did[told - 1].ends_with(&end);
+            assert!(fallback || as_told, "{:?}", with.did);
         }
     }
     Ok(())

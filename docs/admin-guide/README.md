@@ -117,8 +117,9 @@ proxy, such as Caddy or nginx) answers with HTTPS, and `public_origin` in `gatew
 Their browsers must trust that server's certificate. There are three ways, the best first.
 
 Without HTTPS, as on the server's own computer at `http://localhost`, a browser keeps at most six connections to one
-address, and each window with an open task uses one. Keep to five such windows: with six, every page says that the server
-could not be reached, until one is closed. With HTTPS this bound is gone.
+address, and each window with an open task or channel uses one while somebody looks at it. A window out of sight, such as a
+tab behind another, lets go of its own after ten seconds and goes on when it is looked at. So keep to five side by side: with
+six, every page says that it gets no answer, until one is closed. With HTTPS this bound is gone.
 
 1. A public certificate. Give the server a name in a domain you own, such as `agent.example.com`, and let the
    proxy get a certificate for it. The server needn't be reachable from the internet: with the [DNS

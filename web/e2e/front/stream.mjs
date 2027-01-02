@@ -32,6 +32,7 @@ import {
   desktopGapsFrames,
 } from "./screen.mjs";
 import { SLOW_RUN, SLOW_TICK_MS, slowRunEvents } from "./slow-run.mjs";
+import { stay } from "./stays.mjs";
 import { TIMED_TURNS, timedFrames } from "./timed-turns.mjs";
 
 /** Marks a frame a test sends outside the schema on purpose (a newer gateway's code); never serialized. */
@@ -103,8 +104,9 @@ export function subscribe(request, response, conversation, url) {
     if (value.seq > after) write(response, value);
   write(response, sessionFrame(conversation));
   conversation.streams.add(response);
+  // The gateway's sign of life, an event of its own, as rare as there: a faster one hid a fault (WEB-U-968).
   const heartbeat = setInterval(
-    () => response.write(": keepalive\n\n"),
+    () => response.write('event: alive\ndata: {"type":"alive"}\n\n'),
     15_000,
   );
   const deadline = setTimeout(() => response.end(), 120_000);
@@ -624,6 +626,10 @@ function beginRun(conversation, text, message = null) {
             type: "run.failed",
             code: failWith[1],
             reason: failWith[2] ?? failWith[1],
+            // A busy or silent server may answer later, and the core says so (CORE-E-093, CORE-E-086): Try again is there.
+            ...(/^(rate_limited|no_first_word)/.test(failWith[2] ?? "") && {
+              failure: "passing",
+            }),
           });
           // A code the schema doesn't know yet is the point of that test (a newer gateway's failure): not drift.
           Object.defineProperty(event, FORWARD, { value: true });
@@ -687,19 +693,8 @@ function beginRun(conversation, text, message = null) {
     for (const [index, value] of values.entries())
       value.seq = start + index + 1;
   }
-  // WEB-U-123: a model that thinks for long, out loud; the run stays in its first step until the test ends.
-  if (text === THINK) {
-    const at = values.findIndex((value) => value.event.type === "step.started");
-    values.splice(at + 1, values.length, {
-      ...values[at],
-      event: {
-        type: "reasoning.delta",
-        text: "The totals come from three sheets; I'll compare them first.",
-      },
-    });
-    for (const [index, value] of values.entries())
-      value.seq = start + index + 1;
-  }
+  // WEB-U-123, WEB-E2E-406: a run that stays in its first step until the test ends.
+  stay(text, values);
   // A refused call never ran, and a file write has no output: their calls keep only the call and its result.
   if (text === ADD_TEST || text === EDIT_TEST) {
     for (let at = values.length - 1; at >= 0; at--)
@@ -830,9 +825,6 @@ const TEAM_READ_BLOCK =
   '<signed-in-person source="person" seq="5" type="person_message" from="your person" id="b332b4cc72cc104b">\n' +
   "Use only facts you can name a source for.\n" +
   '</signed-in-person id="b332b4cc72cc104b">';
-
-/** The message whose run thinks, and goes on thinking, in its first step (WEB-U-123). */
-export const THINK = "Think it over for a while.";
 
 /** The message whose run pauses after its narration until the test resumes it (conversation.spec, WEB-E2E-004). */
 export const HOLD = "Summarize the workspace, then wait.";

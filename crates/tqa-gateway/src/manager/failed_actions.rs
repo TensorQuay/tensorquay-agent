@@ -40,10 +40,29 @@ pub(super) async fn store(
                 tracing::error!(conversation_id = %task, code, cause,
                     "the database refused why a message failed; storing the failure with less");
             }
-            written => return Ok(written?),
+            written => return Ok(briefs(pool, task, written?).await),
         }
     }
-    Ok(write(pool, task, which, plain, None).await?)
+    let failed = write(pool, task, which, plain, None).await?;
+    Ok(briefs(pool, task, failed).await)
+}
+
+/// Among them a watcher's, which goes again once an environment starts ([`crate::actions::started_again`]), and a helper's
+/// turn with its brief: it fails with it, and its lead is told (GW-I-840). What can't be stored now is finished by the
+/// members' sweep.
+async fn briefs(pool: &PgPool, task: Uuid, failed: Vec<Failed>) -> Vec<Failed> {
+    use crate::{actions::started_again, teams::first_turn};
+    for row in &failed {
+        started_again::dropped(&row.key);
+    }
+    if failed.iter().any(|row| first_turn::holds_brief(&row.key))
+        // Boxed: it would otherwise enlarge every future that can fail an action (clippy::large_futures).
+        && let Err(error) = Box::pin(first_turn::dropped(pool, task, first_turn::By::Start)).await
+    {
+        tracing::warn!(conversation_id = %task, code = error.code(),
+            "a helper's lead wasn't told yet that its environment didn't start; the next sweep tells it");
+    }
+    failed
 }
 
 async fn write(
@@ -77,4 +96,24 @@ fn refused(error: &sqlx::Error) -> bool {
         .as_database_error()
         .and_then(sqlx::error::DatabaseError::code)
         .is_some_and(|code| code == CHECK_VIOLATION)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Which, store};
+    use crate::teams::first_turn::tests::{member, told};
+
+    // TEST: GW-I-840
+    /// The failed start itself tells the lead: no sweep runs here that could do it later.
+    #[sqlx::test]
+    #[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+    async fn gw_i_840_the_failed_start_itself_tells_the_lead(
+        pool: sqlx::PgPool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let member = member(&pool, "queued").await?;
+        let failed = store(&pool, member, Which::All, "sandbox_failed", None).await?;
+        assert_eq!(failed.len(), 1);
+        assert_eq!(told(&pool, member).await?, ("failed".to_owned(), 1, 1));
+        Ok(())
+    }
 }

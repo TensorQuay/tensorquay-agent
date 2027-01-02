@@ -37,6 +37,11 @@ does what it should, for example answers in the chat, and goes idle again. Nothi
   task's environment can't start, a report isn't sent, and the task says so.
 - A watcher that prints a lot doesn't flood its task: it wakes it once in 10 seconds at most, with up to 20 lines, and says
   how many more were left out. So let it print only what matters, and keep the rest in a file.
+- Each answer to a report has its full time, 30 minutes unless your administrator set another. Shortly before the end the agent
+  is told, so that it can save its work and say what is left. One command that takes all of the remaining time is cut all the
+  same: then the task says "This answer reached its time limit". The watcher goes on. The report that was being answered isn't
+  sent again, so its work stays where it stopped until you write. What the watcher reported meanwhile, or reports next, starts
+  the next answer. While it has nothing to report, nothing starts by itself.
 - Each line must leave the program at once. Many programs hold their output back while it goes to another program and not to a
   screen: `grep`, `sed`, `awk`, `jq` and most programs in C or Perl. Such a watcher runs, and its task hears nothing. The agent
   is told this when it starts one; Python is set up for it already.

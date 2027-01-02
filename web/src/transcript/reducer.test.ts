@@ -258,7 +258,7 @@ describe("WEB-U-001 sequence and replay", () => {
 describe("WEB-U-013 attempts and interleaved calls", () => {
   it.each([
     ["steps", "At step 80 of 100: the step limit is near"],
-    ["wall_clock", "At 80 of 100 s: the time limit is near"],
+    ["wall_clock", "This answer has used 80 of its 100 seconds"],
     ["output_tokens", "Reply length: 80% of this task's limit"],
     ["no_progress", "The agent made no progress in its last 80 steps"],
   ] as const)("renders %s as a quiet notice", (budget, text) => {
@@ -282,7 +282,7 @@ describe("WEB-U-013 attempts and interleaved calls", () => {
   // WEB-U-252 (a pass over the pages before 17.0): "Time budget: 1530 of 1800 s used" read raw beside
   // "Worked for 1 643 s".
   it.each([
-    ["wall_clock", "At 1\u202f530 of 1\u202f800 s: the time limit is near"],
+    ["wall_clock", "This answer has used 1\u202f530 of its 1\u202f810 seconds"],
     ["steps", "At step 1\u202f200 of 1\u202f500: the step limit is near"],
     ["no_progress", "The agent made no progress in its last 1\u202f530 steps"],
   ] as const)("groups %s's thousands as every number does", (budget, text) => {
@@ -290,7 +290,7 @@ describe("WEB-U-013 attempts and interleaved calls", () => {
       type: "budget.warning",
       budget,
       used: budget === "steps" ? 1200 : 1530,
-      limit: budget === "steps" ? 1500 : 1800,
+      limit: budget === "steps" ? 1500 : 1810,
     });
     const state = apply(
       apply(
@@ -298,6 +298,27 @@ describe("WEB-U-013 attempts and interleaved calls", () => {
         frame(1, { type: "run.started", run_id: runId }),
       ),
       warning,
+    );
+    expect(said(state.items.at(-1))).toBe(text);
+  });
+
+  // WEB-U-966: seconds only where minutes would say nothing, and never more than was used.
+  it.each([
+    [1460, 1800, "This answer has used 24 of its 30 minutes"],
+    [1499, 1800, "This answer has used 24 of its 30 minutes"],
+    [1500, 1800, "This answer has used 25 of its 30 minutes"],
+    [240, 300, "This answer has used 4 of its 5 minutes"],
+    [239, 299, "This answer has used 239 of its 299 seconds"],
+    [192, 240, "This answer has used 192 of its 240 seconds"],
+    [250, 310, "This answer has used 250 of its 310 seconds"],
+    [50, 60, "This answer has used 50 of its 60 seconds"],
+  ])("WEB-U-966 says %i of %i s as a person would", (used, limit, text) => {
+    const state = apply(
+      apply(
+        emptyTranscript(),
+        frame(1, { type: "run.started", run_id: runId }),
+      ),
+      frame(2, { type: "budget.warning", budget: "wall_clock", used, limit }),
     );
     expect(said(state.items.at(-1))).toBe(text);
   });

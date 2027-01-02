@@ -30,7 +30,7 @@ backend = "docker"
 for a registry image, or `sha256:<64 lowercase hex digits>` for an image built on the same host. Tags alone are
 rejected. Local IDs are checked against Docker's image ID and are never pulled; registry references retain their
 manifest-digest verification. Both forms participate in administrator readiness checks.
-Durations are seconds. Session TTL accepts 60–2678400; keepalive accepts 1–300; inline event payload cap accepts
+Durations are seconds. Session TTL accepts 60–2678400; keepalive accepts 1–300, and since 18.7.1 more than 15 counts as 15; inline event payload cap accepts
 1–262144 bytes. Storage must be absolute, non-root, traversal-free and writable by the service account.
 Existing storage directories must deny group/other access; new directories use mode 0700 and blobs use mode 0600.
 Workspaces, event blobs, runtime state and runtime credentials have separate directories under the storage root.
@@ -368,7 +368,8 @@ resume cursor. Sequence values must fit PostgreSQL's signed bigint. The stream s
 committed watermark, replays bounded pages through it, then drains live frames. Only the replay overlap is discarded.
 Later gaps, duplicates or receiver lag close with `seq_gap`, allowing reconnect and durable replay.
 
-SSE responses carry `Cache-Control: no-store`, `X-Accel-Buffering: no`, and periodic `: keep-alive` comments.
+SSE responses carry `Cache-Control: no-store`, `X-Accel-Buffering: no`, and a
+periodic event `alive` without an id, data `{"type":"alive"}`, while nothing else is sent.
 Durable frames use `id: seq`. An initial bound `session.ready` precedes replay. Session-ready and unsequenced errors
 are ephemeral and have no replay guarantee. Supervisor heartbeats are never stored or streamed.
 Fan-out is process-local: use one gateway for a live conversation. Independent gateway processes do not share it.

@@ -57,11 +57,12 @@ environment…**, **Starting…**, **Stuck**, **Done**, **Stopped** or **Failed*
 else, it says that instead: a free Desktop, its turn on the lead's files, or one of your own tasks to finish. The lead
 task is told when a helper stops without reporting, gets stuck or fails, and decides what to do next.
 
-A helper shows **Failed** when its work stopped with an error, or when its environment stopped again and again (five
-times within ten minutes) and the installation stopped replacing it; the lead's row in the sidebar then ends, for
-example, "1 failed". The helper keeps its task and its place: the lead's next message to it, or yours on its page,
-starts it again, and it shows **Working…**. A helper that couldn't start at all also shows **Failed**, but it can't be
-started again, and its place is free.
+A helper shows **Failed** when its work stopped with an error, when its environment didn't start, or when that stopped
+again and again (five times within ten minutes) and the installation stopped replacing it; the lead's row in the sidebar
+then ends, for example, "1 failed". The helper keeps its task and its place: the lead's next message to it, or yours on
+its page, starts it again, and it shows **Working…**. One whose environment didn't start reads its brief first then. A
+helper that couldn't get its copy of the files also shows **Failed**, but it can't be started again, and its place is
+free.
 
 ## Step in
 - Write to the lead task as you would to any task.
@@ -83,6 +84,9 @@ and the lead task takes them into its workspace: they land in `uploads/`, with t
 them where they belong; ask it to if you want them in a certain place. One report carries at most 32 files, each no larger
 than a file you may attach yourself (25 MB, unless your administrator changed it): more files go in an archive, and a larger
 one in parts.
+
+The lead may go on working while its files are copied for a helper. A file that can't be copied at that moment is left out, and
+the helper reads how many are missing and a few of their names, so it can ask the lead for them.
 
 ## Stop
 - **Stop** in a lead task's message box stops only the lead's own step: its helpers keep working. The button says so

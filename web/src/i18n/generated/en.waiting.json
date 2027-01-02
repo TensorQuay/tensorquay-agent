@@ -7,6 +7,8 @@
     "composer.linesSend": "Send them now",
     "composer.nextTry": "The agent tries again by itself at {time}.",
     "composer.nextTrySoon": "The agent tries again by itself in a moment.",
+    "composer.startsAgain": "The environment hasn't been able to start since {since}. It's tried again by itself at {time}.",
+    "composer.startsAgainSoon": "The environment hasn't been able to start since {since}. It's tried again by itself in a moment.",
     "composer.heldList": "Messages waiting for the agent",
     "composer.waitingTitle": "Waiting to send",
     "composer.waitingGoes": "{count, plural, one {goes to the agent as one message when it finishes} other {goes to the agent as # messages when it finishes}}",

@@ -8,7 +8,7 @@ import { retryShort } from "./retry-copy";
 import { halted } from "./run-status";
 import { NOTHING_READ, TEAM_READS } from "./team-read";
 import { toolSummary } from "./tool-summary";
-import { turnSummary } from "./turn-summary";
+import { silentOutcome, turnSummary } from "./turn-summary";
 import type { FollowUp } from "./turn-summary";
 import type {
   ChangedFiles,
@@ -166,6 +166,8 @@ export type TurnView = {
   wroteKind: "created" | "updated";
   outcome: {
     reason: string;
+    /** Not in passing, though nothing went wrong: the person is to see it (WEB-U-955). */
+    seen?: boolean;
     next: string | null;
     /** The same for an administrator, who may have a step of their own (WEB-U-780). */
     admin: string | null;
@@ -173,6 +175,8 @@ export type TurnView = {
     /** A decision engine's own reason, after the plain sentence (WEB-U-328). */
     engine: string | null;
     code: string | null;
+    /** It reached its time limit: a watcher goes on, and the page says so (WEB-U-967). */
+    timeUp?: boolean;
   } | null;
 };
 type Turn = {
@@ -365,9 +369,22 @@ function presentTurn(
     followUps: status === "completed" ? summary.followUps.slice(0, 2) : [],
     wrote: terminal ? summary.wrote : null,
     wroteKind: summary.wroteKind,
-    outcome: terminal ? summary.outcome : null,
+    outcome:
+      status === "completed"
+        ? silentOutcome(turn.steps, byPerson(turn.prompt), t)
+        : terminal
+          ? summary.outcome
+          : null,
   };
 }
+
+/** A message a person wrote, not a lead's brief, the gateway's wake, a watcher's lines or another task's. */
+const byPerson = (prompt: TurnView["prompt"]) =>
+  !!prompt &&
+  !prompt.brief &&
+  !prompt.wake &&
+  !prompt.channelWake &&
+  !prompt.origin;
 
 // A terminal run also ends unfinished work, even when no final tool result was journalled.
 function terminalTool(tool: ToolView, status: RunStatus): ToolView {

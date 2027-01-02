@@ -10,6 +10,9 @@ const SAID = /^The server hasn’t answered for a while\./;
 const CUT_OFF =
   /^The server is running, but this page can’t reach it any more\./;
 
+// The page believes only what the server's sign of life proves, and that comes every 15 s: a test waits for it once or twice.
+test.describe.configure({ timeout: 90_000 });
+
 // WEB-E2E-188 (backs WEB-U-629): the Product Owner's case of 16 Dec 2026. A browser stops trusting the server's replaced
 // certificate, so every request of the open page fails and pressing Try again changes nothing. The app says so by
 // itself and offers a page load, after which the browser can ask about the certificate; what was typed is still there.
@@ -39,7 +42,8 @@ for (const [width, height] of [
     const notice = page.getByRole("alert").filter({ hasText: CUT_OFF });
     await expect(notice).toBeVisible({ timeout: 30_000 });
     await page.clock.fastForward("01:00");
-    await expect(notice).toHaveCount(1);
+    // The page's clock jumped, not the server's: its next sign of life comes within 15 s.
+    await expect(notice).toHaveCount(1, { timeout: 20_000 });
     await capture(page, `server-lost-${width}`);
     const [line, viewport] = [await notice.boundingBox(), page.viewportSize()];
     if (!line || !viewport) throw new Error("nothing to measure");
@@ -95,10 +99,10 @@ for (const [width, height] of [
     await expect(bar.getByRole("alert")).toHaveText(
       "The watchers weren’t stopped. Try again.",
     );
-    // Within seconds the app knows that no request gets through, and says so in the band above; the bar says only what
+    // With the server's next sign of life the app knows that no request gets through, and says so in the band above; the bar says only what
     // failed, and offers the reload itself once the band is closed (WEB-E2E-242).
     const notice = page.getByRole("alert").filter({ hasText: CUT_OFF });
-    await expect(notice).toHaveCount(1, { timeout: 10_000 });
+    await expect(notice).toHaveCount(1, { timeout: 25_000 });
     await expect(bar.getByRole("alert")).toHaveText(
       "The watchers weren’t stopped.",
     );

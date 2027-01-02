@@ -98,25 +98,38 @@ pub(crate) enum Cut {
     TooLarge,
 }
 
-/// The reasons not asked for yet. Kept in memory: they are asked for in the process that learnt them, at the copy's end or
-/// after the start-up that found it cut.
-static CUT: LazyLock<Mutex<HashMap<Uuid, Cut>>> = LazyLock::new(Mutex::default);
-/// More copies than this never fail unasked in one process's time without the oldest reasons being of no use.
-const CUT_KEPT: usize = 1024;
+/// What is noted of copies, in memory: it is asked for in the process that learnt it.
+pub(super) type Notes<T> = HashMap<Uuid, T>;
+/// More copies than this are never noted and unasked in one process's time without the oldest notes being of no use.
+const NOTES_KEPT: usize = 1024;
+
+/// Notes `what` of `copy`.
+pub(super) fn note<T>(notes: &Mutex<Notes<T>>, copy: Uuid, what: T) {
+    let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
+    if notes.len() >= NOTES_KEPT {
+        notes.clear();
+    }
+    notes.insert(copy, what);
+}
+
+/// What was noted of `copy`, if anything.
+pub(super) fn noted<T: Clone>(notes: &Mutex<Notes<T>>, copy: Uuid) -> Option<T> {
+    notes
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&copy)
+        .cloned()
+}
+
+/// Why copies failed: asked for at the copy's end, or after the start-up that found it cut.
+static CUT: LazyLock<Mutex<Notes<Cut>>> = LazyLock::new(Mutex::default);
 
 /// Notes why `copy` failed.
 pub(super) fn note_cut(copy: Uuid, why: Cut) {
-    let mut cut = CUT.lock().unwrap_or_else(PoisonError::into_inner);
-    if cut.len() >= CUT_KEPT {
-        cut.clear();
-    }
-    cut.insert(copy, why);
+    note(&CUT, copy, why);
 }
 
 /// Why `copy` failed, if that is known.
 pub(crate) fn why_cut(copy: Uuid) -> Option<Cut> {
-    CUT.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(&copy)
-        .copied()
+    noted(&CUT, copy)
 }

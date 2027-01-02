@@ -619,6 +619,29 @@ impl Fixture {
         tokio::time::timeout(liveness(), self.wait_for_release(id)).await?
     }
 
+    /// Waits (bounded) until the clean-up after a failed start has measured the task's workspace, which it does in the background and
+    /// after the record is gone.
+    pub async fn until_measured(&self, id: &ConversationId) -> TestResult {
+        self.until_released(id).await?;
+        let task = uuid::Uuid::parse_str(id.as_str())?;
+        let deadline = tokio::time::Instant::now() + liveness();
+        while !sqlx::query_scalar::<_, Option<bool>>(
+            "SELECT w.size_measured_at > (SELECT max(i.updated_at) FROM idempotency i WHERE i.conversation_id = c.id \
+             AND i.execution_status = 'failed') FROM conversations c JOIN workspaces w ON w.id = c.workspace_id WHERE c.id = $1",
+        )
+        .bind(task)
+        .fetch_one(&self.pool)
+        .await?
+        .unwrap_or(false)
+        {
+            if tokio::time::Instant::now() > deadline {
+                return Err("the workspace wasn't measured after the failed start".into());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(())
+    }
+
     async fn wait_for_release(&self, id: &ConversationId) -> TestResult {
         let uuid = uuid::Uuid::parse_str(id.as_str())?;
         while sqlx::query_scalar::<_, i64>(

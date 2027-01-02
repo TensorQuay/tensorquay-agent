@@ -52,6 +52,7 @@ export function ConversationControls({
   teamSeen = false,
   teamStopped = false,
   helperStopped = false,
+  helperStart = null,
 }: {
   conversation: Conversation;
   transcript: Transcript;
@@ -81,6 +82,8 @@ export function ConversationControls({
   teamStopped?: boolean;
   /** A helper stopped before it ran: Stopped, not Ready (WEB-U-425). */
   helperStopped?: boolean;
+  /** A helper that hasn't worked yet: what became of it, not Ready (WEB-U-969). */
+  helperStart?: { word: string; tone: string } | null;
 }) {
   const cache = useQueryClient();
   const current = useQuery({
@@ -219,6 +222,7 @@ export function ConversationControls({
             storedAt={current.data.last_activity_at}
             teamStopped={teamStopped}
             helperStopped={helperStopped}
+            helperStart={helperStart}
             team={
               current.data.team?.state === "running"
                 ? current.data.team.role

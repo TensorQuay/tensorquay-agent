@@ -17,6 +17,7 @@ fn render(network: &NetworkSnapshot) -> String {
             date: time::macros::date!(2026 - 12 - 22),
             zone: "Asia/Singapore",
         },
+        team_helper: false,
     });
     let (facts, today) = prompt.rsplit_once("Today is ").unwrap_or_default();
     assert_eq!(today, "Tuesday, 22 December 2026 (Asia/Singapore).\n");

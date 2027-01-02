@@ -59,7 +59,13 @@ export type KeyUseView = {
 };
 
 /** A model request the agent retried within a step: why (the runtime's code), the wait, and the provider's words. */
-export type RetryView = { reason: string; delayMs: number; provider?: string };
+export type RetryView = {
+  reason: string;
+  delayMs: number;
+  provider?: string;
+  /** When a wait for a busy server began, by its frame's stamp: the page counts it down (WEB-U-958). */
+  waitsFrom?: string;
+};
 
 export type StepView = {
   kind: "step";

@@ -9,6 +9,8 @@
 //! - GW-I-693: five reports behind a run whose model is down are five turns, one after the other, each once, then quiet.
 //! - GW-I-687: what the person writes after pressing Stop goes before the report that waits, and a second Stop drops none
 //!   of it.
+//! - GW-I-760: the report whose own run was cut at its time limit isn't sent again, also when a later one goes.
+//! - GW-I-761: after such a run nothing starts by itself, however long nobody writes and the watcher says nothing.
 //!
 //! A person's own words from before such an end are dropped as before (GW-I-130), which each case shows beside it.
 #[path = "support/screen_page.rs"]
@@ -657,4 +659,94 @@ async fn fails(
     };
     runtime.send(&event(seq + 1, failed)).await?;
     f.until_sequence(id, seq + 1).await
+}
+
+/// A task whose watcher `w1` runs, and whose report "the first order" started run `r-1`: sequences 1 to 3.
+async fn a_report_s_run(f: &Fixture, id: &ConversationId, runtime: &mut Runtime) -> TestResult {
+    // Timed now: a watcher from before its sandbox would be an earlier one's, and wouldn't keep it.
+    let now =
+        time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?;
+    runtime
+        .send(&ServerFrame::Event {
+            seq: 1.into(),
+            run_id: None,
+            step: None,
+            ts: now,
+            event: Event::WatcherStarted {
+                watcher: "w1".into(),
+                command: "tail -f orders.log".into(),
+            },
+        })
+        .await?;
+    runtime.send_live(&wake(2, "w1", "the first order")).await?;
+    let (text, origin) = turn(runtime).await?.ok_or("the report started no run")?;
+    assert_eq!(origin, Some(watcher("w1")), "{text}");
+    assert!(text.contains("the first order"), "{text}");
+    let run_id = "r-1".parse()?;
+    runtime
+        .send(&event(3, Event::RunStarted { run_id }))
+        .await?;
+    f.until_sequence(id, 3).await
+}
+
+// TEST: GW-I-760
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_760_the_report_of_a_run_cut_at_its_limit_is_not_sent_twice(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let task = f.conversation(owner.id).await?;
+        let mut runtime = f.runtime(&task).await?;
+        a_report_s_run(f, &task.id, &mut runtime).await?;
+        runtime
+            .send_live(&wake(4, "w1", "the second order"))
+            .await?;
+        f.until_sequence(&task.id, 4).await?;
+        ends(f, &cookie, (&task.id, &mut runtime), (End::TimeLimit, 5)).await?;
+        let (text, origin) = turn(&mut runtime)
+            .await?
+            .ok_or("the second report was lost")?;
+        assert_eq!(origin, Some(watcher("w1")), "{text}");
+        assert!(text.contains("the second order"), "{text}");
+        assert!(!text.contains("the first order"), "sent twice: {text}");
+        runs_it(f, (&task.id, &mut runtime), ("r-2", 6)).await?;
+        assert!(
+            runtime.try_action(QUIET).await?.is_none(),
+            "a run that ended well brought the cut one's report back"
+        );
+        Ok(())
+    }))
+    .await
+}
+
+// TEST: GW-I-761
+/// A lead or a channel's agent is woken again after a failure, with pauses of up to 15 minutes. A plain task with a
+/// watcher isn't: it doesn't keep trying by itself (decided on 29 Dec 2026). What the person writes then goes, alone.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL; run with --run-ignored all and TQA_DATABASE_URL set"]
+async fn gw_i_761_after_a_run_cut_at_its_limit_nothing_starts_by_itself(
+    pool: PgPool,
+) -> TestResult {
+    Box::pin(support::run(pool, async |f| {
+        let (owner, cookie) = f.admin().await?;
+        let task = f.conversation(owner.id).await?;
+        f.clock.freeze();
+        let mut runtime = f.runtime(&task).await?;
+        a_report_s_run(f, &task.id, &mut runtime).await?;
+        ends(f, &cookie, (&task.id, &mut runtime), (End::TimeLimit, 4)).await?;
+        assert!(runtime.try_action(QUIET).await?.is_none(), "at once");
+        // Past the longest pause, minute by minute, so that the link's pings are answered on the way.
+        for minute in 1..=20 {
+            f.clock.advance(Duration::from_mins(1));
+            let came = runtime.try_action(Duration::from_millis(100)).await?;
+            assert!(came.is_none(), "after {minute} min: {came:?}");
+        }
+        says(f, &cookie, &task.id).await?;
+        let (text, origin) = turn(&mut runtime).await?.ok_or("the person's words")?;
+        assert_eq!((text.as_str(), origin), (WORDS, None));
+        Ok(())
+    }))
+    .await
 }

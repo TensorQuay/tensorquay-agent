@@ -45,6 +45,8 @@ and repository content, so it must never act as an instruction.
   events. A reply that does not parse, or breaks the summary bounds, falls back at once to a deterministic summary
   built from the replaced events. The runtime logs the final reason as one bounded code, never the reply's text
   (amended 2026-09-26: a single rate-limited summary call silently degraded compaction, CTX-U-013).
+  Amended 1 Jan 2027 (CORE-U-120): a model server that says it is busy is waited for as in a step, and the summary and
+  its step share the two minutes.
   Amended 26 Dec 2026 (CORE-E-050): with a real model and a Max output of 2048, ten of 18 summaries were cut at that limit,
   and the deterministic one that took their place grew each time. The request now says, behind the conversation, how many
   characters the summary may have. One that is cut is asked for once more, shorter; the deterministic one keeps to the same

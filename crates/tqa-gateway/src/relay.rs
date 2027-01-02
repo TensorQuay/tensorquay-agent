@@ -37,6 +37,9 @@ mod probe_strict_tests;
 mod probe_tests;
 #[cfg(test)]
 mod probe_thinking_tests;
+mod probe_v1;
+#[cfg(test)]
+mod probe_v1_tests;
 mod rate;
 #[cfg(test)]
 mod rate_tests;

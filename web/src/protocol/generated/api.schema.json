@@ -3366,6 +3366,9 @@
         "lead_brief": {
           "const": true
         },
+        "goes_again": {
+          "const": true
+        },
         "origin": {
           "oneOf": [
             {
@@ -3445,11 +3448,32 @@
         "next_try_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "starts_again": {
+          "$ref": "#/definitions/StartsAgain"
         }
       },
       "required": [
         "items"
       ]
+    },
+    "StartsAgain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "since",
+        "next_at"
+      ],
+      "properties": {
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "next_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
     },
     "WaitingLines": {
       "type": "object",
@@ -3934,6 +3958,17 @@
             "stopped",
             "failed",
             "unknown"
+          ]
+        },
+        "start": {
+          "type": "string",
+          "enum": [
+            "copying",
+            "starting",
+            "copy_failed",
+            "copy_too_large",
+            "copy_restart",
+            "no_brief"
           ]
         },
         "can_stop": {

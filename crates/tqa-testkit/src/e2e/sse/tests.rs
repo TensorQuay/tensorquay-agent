@@ -23,7 +23,7 @@ fn wire(seq: u64, ending: &str) -> Result<String, serde_json::Error> {
 fn tk_u_006_frames_survive_any_chunking_and_keep_alives_are_skipped()
 -> Result<(), Box<dyn std::error::Error>> {
     let text = format!(
-        ": keep-alive\n\n{}{}: keep-alive\n\n{}",
+        ": keep-alive\n\n{}{}event: alive\ndata: {{\"type\":\"alive\"}}\n\n{}",
         wire(1, "\n")?,
         wire(2, "\r\n")?,
         wire(3, "\n")?

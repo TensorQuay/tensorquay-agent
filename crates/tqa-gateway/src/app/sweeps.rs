@@ -6,6 +6,7 @@ use std::sync::Arc;
 pub(super) fn start(state: &Arc<State>) {
     crate::actions::start_retention(state);
     crate::actions::no_room::start(state);
+    crate::actions::started_again::start(state);
     crate::telemetry::start_upkeep(state.telemetry.clone(), state.cancel.clone(), &state.tasks);
     state.events.start_hub_sweep(&state.tasks);
     crate::settings::follow(state);

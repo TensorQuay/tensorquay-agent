@@ -40,7 +40,7 @@ test("WEB-E2E-040 the route form says what to enter, and a hosted route without 
   const form = routePage(page);
   const address = form.getByLabel("Address", { exact: true });
   await expect(address).toHaveAccessibleDescription(
-    "The provider's API address, such as https://api.openai.com/v1.",
+    "The provider's API address, such as https://api.openai.com/v1. Some tools leave /v1 out: add it here.",
   );
   await expect(
     form.getByLabel("Model", { exact: true }),
@@ -54,7 +54,7 @@ test("WEB-E2E-040 the route form says what to enter, and a hosted route without 
   // Something else opens every setting: the usage box is there, ticked and described; no Quirks field (WEB-U-293).
   await form.getByRole("radio", { name: "Something else" }).check();
   await expect(address).toHaveAccessibleDescription(
-    "The server's API address, usually ending in /v1.",
+    "The server's API address, usually ending in /v1. Some tools leave /v1 out: add it here.",
   );
   const usage = form.getByRole("checkbox", {
     name: "Ask the server for token usage",

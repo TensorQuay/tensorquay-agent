@@ -7,7 +7,11 @@
 //! each failure in a row ([`crate::woken_again`], GW-I-618). Only a running team wakes anyone: a wake is stored only while
 //! its team runs with the reader in it, under the team's row lock, so a stop never meets a wake made after it began
 //! (GW-I-395).
-use crate::{GatewayError, app::State};
+use crate::{
+    GatewayError,
+    actions::started_again::{Again, Turns, again},
+    app::State,
+};
 use tqa_types::{ClientFrame, ConversationId, TeamWake};
 use uuid::Uuid;
 
@@ -94,24 +98,50 @@ pub(crate) async fn team(state: &State, team: Uuid) -> Result<(), GatewayError> 
         if waits {
             continue;
         }
+        // A helper whose environment didn't start hasn't read its brief: that goes first (GW-I-841, GW-I-851).
+        if !reader.lead {
+            use super::first_turn::{For, Owed};
+            match super::first_turn::again(state, reader.conversation, For::Message(reader.after))
+                .await
+            {
+                Ok(Owed::No) => {}
+                Ok(Owed::Yes | Owed::Busy) => continue,
+                Err(GatewayError::Cancelled) => return Err(GatewayError::Cancelled),
+                Err(error) => {
+                    tracing::warn!(team = %team, conversation_id = %reader.conversation, code = error.code(),
+                        "a helper's brief wasn't sent again; next pass");
+                    continue;
+                }
+            }
+        }
         let user = super::first_turn::person(state, reader.owner).await?;
         let id: ConversationId = reader
             .conversation
             .to_string()
             .parse()
             .map_err(|_| GatewayError::StoreUnavailable)?;
+        // Its wake went with an environment that didn't start: the same one waits again once its next try is due (GW-I-846).
+        let key = key(reader.conversation, reader.after, reader.failed);
+        let unread = crate::woken_again::Unread::Team {
+            channel: reader.channel,
+            after: reader.after,
+            lead: reader.lead,
+        };
+        match again(state, &id, Turns::Wake(&key), (Some(team), Some(unread))).await {
+            Ok(Again::None) => {}
+            Ok(Again::Waits | Again::Goes)
+            | Err(GatewayError::TeamEnded(_) | GatewayError::Busy) => continue,
+            Err(GatewayError::Cancelled) => return Err(GatewayError::Cancelled),
+            Err(error) => {
+                tracing::warn!(team = %team, conversation_id = %id, code = error.code(),
+                    "an agent team's wake still waits for an environment; next pass");
+                continue;
+            }
+        }
         let turn = turn(reader.lead, reader.after)?;
         // Read as running above; stored only while the team still runs with the reader in it, so a stop that began
         // since refuses it (GW-I-395).
-        match crate::actions::send_turn(
-            state,
-            &user,
-            &id,
-            (&key(reader.conversation, reader.after, reader.failed), turn),
-            Some(team),
-        )
-        .await
-        {
+        match crate::actions::send_turn(state, &user, &id, (&key, turn), Some(team)).await {
             Ok(_) | Err(GatewayError::TeamEnded(_)) => {}
             // The team's row was held (a post, a read, a stop): the next pass wakes this reader.
             Err(GatewayError::Busy) => {
@@ -200,15 +230,8 @@ pub(crate) async fn unread(
     if !state.config.agent_teams.enabled {
         return Ok(Vec::new());
     }
-    let teams = sqlx::query_scalar!(
-        "SELECT t.id FROM agent_teams t WHERE t.state = 'running' AND (t.lead_conversation = $1 \
-         OR EXISTS (SELECT 1 FROM agent_team_members m WHERE m.team_id = t.id AND m.conversation_id = $1))",
-        task
-    )
-    .fetch_all(&state.pool)
-    .await?;
     let mut unread = Vec::new();
-    for team in teams {
+    for team in running(state, task).await? {
         unread.extend(
             readers(state, team)
                 .await?
@@ -222,6 +245,38 @@ pub(crate) async fn unread(
         );
     }
     Ok(unread)
+}
+
+/// The keys of the wakes that [`team`] would send `task` now, as a team's lead or helper.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn keys(state: &State, task: Uuid) -> Result<Vec<String>, GatewayError> {
+    if !state.config.agent_teams.enabled {
+        return Ok(Vec::new());
+    }
+    let mut keys = Vec::new();
+    for team in running(state, task).await? {
+        keys.extend(
+            readers(state, team)
+                .await?
+                .into_iter()
+                .filter(|reader| reader.conversation == task)
+                .map(|reader| key(reader.conversation, reader.after, reader.failed)),
+        );
+    }
+    Ok(keys)
+}
+
+/// The running teams that `task` leads or helps in.
+async fn running(state: &State, task: Uuid) -> Result<Vec<Uuid>, GatewayError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT t.id FROM agent_teams t WHERE t.state = 'running' AND (t.lead_conversation = $1 \
+         OR EXISTS (SELECT 1 FROM agent_team_members m WHERE m.team_id = t.id AND m.conversation_id = $1))",
+        task
+    )
+    .fetch_all(&state.pool)
+    .await?)
 }
 
 /// [`team`] in the background, after a commit that may have addressed someone: a failure is logged, and the next pass

@@ -37,3 +37,26 @@ pub(crate) async fn unread(state: &State, task: Uuid) -> Result<Vec<Unread>, Gat
     }
     Ok(unread)
 }
+
+/// The keys of the wakes that the channels' pass would send `task` now.
+///
+/// # Errors
+/// Storage failure.
+pub(crate) async fn keys(state: &State, task: Uuid) -> Result<Vec<String>, GatewayError> {
+    let channels = sqlx::query_scalar!(
+        "SELECT channel_id FROM channel_members WHERE conversation_id = $1",
+        task
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let mut keys = Vec::new();
+    for channel in channels {
+        let (due, refused) = unread_by(state, Some(channel)).await?;
+        keys.extend(
+            due.into_iter()
+                .filter(|due| due.member == task && !refused.contains(&task))
+                .map(|due| super::key(due.channel, due.member, due.read_seq, due.failed)),
+        );
+    }
+    Ok(keys)
+}

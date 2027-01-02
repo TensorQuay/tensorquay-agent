@@ -48,6 +48,11 @@ const REFUSALS: Readonly<Record<string, Failure>> = {
     reason: "refuse.copyFailed",
     next: "refuse.copyFailedNext",
   },
+  // A helper that failed before its brief reached it would work without it (GW-I-873).
+  helper_not_started: {
+    reason: "refuse.helperNotStarted",
+    next: "refuse.helperNotStartedNext",
+  },
   // The person's own waiting messages fill the task, not another run (GW-I-627).
   messages_waiting: {
     reason: "refuse.messagesWaiting",

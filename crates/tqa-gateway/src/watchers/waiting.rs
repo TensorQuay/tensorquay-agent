@@ -150,20 +150,28 @@ struct Line {
     origin: Option<Box<TurnOrigin>>,
 }
 
-/// The newest lines that wait, the newest first.
+/// The newest lines that wait, the newest first; `dropped`, also those that wait for an environment
+/// ([`crate::actions::started_again`]). Their rows are taken the oldest first, as everyone takes a task's turns (GW-I-871).
 async fn newest(
     connection: &mut PgConnection,
     conversation: Uuid,
+    dropped: bool,
 ) -> Result<Vec<Line>, GatewayError> {
     let rows = sqlx::query!(
-        "SELECT key,user_id,queued_frame,created_at FROM idempotency WHERE conversation_id=$1 AND execution_status='waiting' \
-         ORDER BY ordinal DESC LIMIT $2 FOR UPDATE",
+        "SELECT key,user_id,queued_frame,created_at FROM idempotency WHERE conversation_id=$1 \
+         AND (execution_status='waiting' OR ($3 AND execution_status='failed' AND execution_error=ANY($4) \
+         AND starts_with(key,'watcher-wake:'))) AND ordinal IN (SELECT n.ordinal FROM idempotency n WHERE n.conversation_id=$1 \
+         AND (n.execution_status='waiting' OR ($3 AND n.execution_status='failed' AND n.execution_error=ANY($4) \
+         AND starts_with(n.key,'watcher-wake:'))) ORDER BY n.ordinal DESC LIMIT $2) ORDER BY ordinal FOR UPDATE",
         conversation,
-        READ
+        READ,
+        dropped,
+        &crate::actions::held::START_FAILED.map(str::to_owned)
     )
     .fetch_all(connection)
     .await?;
     rows.into_iter()
+        .rev()
         .map(|row| {
             let bytes = row.queued_frame.ok_or(GatewayError::StoreUnavailable)?;
             match ClientFrame::parse(&bytes).map_err(|_| GatewayError::StoreUnavailable)? {
@@ -267,7 +275,7 @@ async fn release(
     }
     // The lock of the places, then the rows, as a cancel takes them (GW-I-734).
     crate::db::queue(&mut *connection, crate::db::Queue::Key(PLACES)).await?;
-    let lines = newest(&mut *connection, conversation).await?;
+    let lines = newest(&mut *connection, conversation, false).await?;
     let stops = stops(&mut *connection, conversation).await?;
     let (stopped, mut lines): (Vec<_>, Vec<_>) = lines.into_iter().partition(|line| {
         stopped_watcher((&line.key, line.origin.as_deref()), line.stored, &stops)
@@ -550,12 +558,9 @@ async fn withdraw_of(
     let conversation = uuid(id)?;
     crate::io::bounded(state.config.io_timeout(), &state.cancel, async {
         let mut transaction = state.pool.begin().await?;
-        if count(&mut transaction, conversation).await? == 0 {
-            return Ok(false);
-        }
         // The lock of the places before the rows, as whoever lets them go or throws them away (GW-I-754).
         crate::db::queue(&mut transaction, crate::db::Queue::Key(PLACES)).await?;
-        let mut lines = newest(&mut transaction, conversation).await?;
+        let mut lines = newest(&mut transaction, conversation, true).await?;
         lines.retain(|line| {
             !line.key.starts_with(ENDED_KEY)
                 && matches!(line.origin.as_deref(), Some(TurnOrigin::Watcher { watcher: own }) if own == watcher)

@@ -13,8 +13,9 @@ is [ARCHITECTURE §9](ARCHITECTURE.md#9-wire-protocol-tqa-protocol-v1); the HTTP
   `Last-Event-ID` (or `after=<seq>`) replays from PostgreSQL, then continues live: every event exactly once (ADR-0005).
 - Client inputs are exact (unknown fields and malformed values are refused); server frames ignore unknown fields, so
   additive changes keep older readers working. The runtime link carries a revision (ADR-0026).
-- Frames have a size cap; `tool.output` is chunked; the stream sends a keep-alive comment every 15 s. Actions carry an
-  idempotency key.
+- Frames have a size cap; `tool.output` is chunked. Actions carry an idempotency key.
+- A quiet stream sends the event `alive` at least every 15 s (`stream_keepalive`; since 18.7.1 more than 15 counts as 15), without an `id:` and with the data `{"type":"alive"}`: a sign that the
+  connection lives, which a reader skips. Before 18.7.1 it was a comment.
 - **Retired** frames and codes (ADR-0035 removed approvals) are read only from histories written before it; a runtime
   that sends one is refused.
 

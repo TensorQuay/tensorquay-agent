@@ -48,6 +48,7 @@ fn render(environment: &Environment, network: &NetworkSnapshot, today: Today<'_>
         commands: &["python3", "python", "node", "npm", "go", "git"],
         host_keys: &[],
         today,
+        team_helper: false,
     })
 }
 

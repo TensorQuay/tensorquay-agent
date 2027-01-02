@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT seq, body FROM channel_messages WHERE channel_id = $1 AND to_conversation = $2 AND type = 'assign' ORDER BY CASE WHEN $3 > 1 THEN -seq ELSE seq END LIMIT 1",
+  "query": "SELECT seq, body, created_at FROM channel_messages WHERE channel_id = $1 AND to_conversation = $2 AND type = 'assign' AND jsonb_typeof(body->'brief') = 'object' ORDER BY CASE WHEN $3 THEN -seq ELSE seq END LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -24,19 +24,31 @@
             "name": "body"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "channel_messages",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
         "Uuid",
         "Uuid",
-        "Int4"
+        "Bool"
       ]
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "8ee1b930e430980f31353b8429ae4d618246c35a20001abf956b01fa16d3d1cb"
+  "hash": "7a655f41d99c770511aa049308c325ca75b58f9b711e182aa33bc3bc7c05a96d"
 }

@@ -19,7 +19,7 @@ pub(crate) struct Step {
     pub(crate) completed: bool,
     pub(crate) ended: bool,
     /// The failure code of an unreadable text-protocol reply that this step retried, and what exactly was wrong when
-    /// the retry says (ADR-0007).
+    /// the retry says (ADR-0007); or [`EMPTY_RETRY`](super::EMPTY_RETRY) after an empty one.
     pub(crate) nudge: Option<(String, Option<FallbackProblem>)>,
     /// The decision engine acted in this step instead of the model (ADR-0013 point 2): its attempt is complete once its
     /// call is journaled, and it reaches the model as a user-role note.

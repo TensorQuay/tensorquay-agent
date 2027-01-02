@@ -29,7 +29,7 @@ export type RouteOpening = { name: string; paste?: boolean; preset?: Preset };
 
 /** Whether a save changed what a check proves: where the model is, which one, how it is asked and with which key. */
 const asksOtherwise = (before: RouteItem, after: RouteItem) =>
-  (["protocol", "base_url", "model", "key_ref"] as const).some(
+  (["protocol", "base_url", "model", "key_ref", "cache_hint"] as const).some(
     (field) => (before[field] ?? null) !== (after[field] ?? null),
   ) || JSON.stringify(before.auth) !== JSON.stringify(after.auth);
 

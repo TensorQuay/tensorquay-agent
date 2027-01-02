@@ -15,6 +15,7 @@ import {
   type ShownFile,
 } from "./place-files";
 import type { ShownFiles as ShownList } from "./ShownFiles";
+import { WordsInstead } from "./WordsInstead";
 import "../i18n/deferred-catalogue";
 
 // Only "~~" strikes text out: a model writes a single "~" for "about" ("~30%", "~$5K"), and GitHub's single-tilde
@@ -235,18 +236,21 @@ function caretAfterLastWord() {
   };
 }
 
+/** An answer as Markdown, or as its plain words where that can't be drawn (WordsInstead). */
+export function AssistantMarkdown(props: { text: string; caret?: boolean }) {
+  return (
+    <WordsInstead text={props.text} writing={props.caret ?? false}>
+      <Drawn {...props} />
+    </WordsInstead>
+  );
+}
+
 /**
  * Renders a partial answer through an element allow-list; HTML and images from elsewhere remain inert text, and the files
  * of the answer's own task show as themselves (AnswerFiles). While `caret`, the text is still arriving and the caret
  * follows its last word.
  */
-export function AssistantMarkdown({
-  text,
-  caret = false,
-}: {
-  text: string;
-  caret?: boolean;
-}) {
+function Drawn({ text, caret = false }: { text: string; caret?: boolean }) {
   const t = useT();
   const renderers = useMemo(() => components(t), [t]);
   const showsFiles = useContext(AnswerFilesContext) !== null;

@@ -9,7 +9,7 @@ use tqa_types::{BudgetKind, ErrorCode, Event, ToolStatus};
 
 #[tokio::test]
 async fn core_e_009_transient_status_retries_with_bounded_event_reason() -> TestResult {
-    let h = Harness::new(vec![http(503), answer()], ToolRegistry::new())?;
+    let h = Harness::new(vec![http(502), answer()], ToolRegistry::new())?;
     let runner = Runner::new(h.deps)?;
     assert_eq!(
         drive(
@@ -28,7 +28,7 @@ async fn core_e_009_transient_status_retries_with_bounded_event_reason() -> Test
     assert!(h.sink.events().contains(&Event::ProviderRetry {
         attempt: 1,
         delay_ms: 1500,
-        reason: "http 503".into(),
+        reason: "http 502".into(),
         provider_message: Some("private-response-marker".into()),
         provider_code: None,
         fallback_problem: None,
@@ -40,7 +40,7 @@ async fn core_e_009_transient_status_retries_with_bounded_event_reason() -> Test
 }
 #[tokio::test]
 async fn core_e_010_provider_exhaustion_and_nonretryable_statuses() -> TestResult {
-    for (status, attempts) in [(503, 3), (400, 1), (401, 1), (404, 1)] {
+    for (status, attempts) in [(502, 3), (400, 1), (401, 1), (404, 1)] {
         let h = Harness::new((0..3).map(|_| http(status)).collect(), ToolRegistry::new())?;
         let runner = Runner::new(h.deps)?;
         let outcome = drive(
@@ -104,10 +104,11 @@ async fn core_e_011_stream_cut_retries_without_projecting_partial_text() -> Test
     Ok(())
 }
 #[tokio::test]
-async fn core_e_029_empty_or_reasoning_only_response_retries_once() -> TestResult {
+async fn core_e_029_empty_or_reasoning_only_response_retries_twice() -> TestResult {
     for reasoning in [false, true] {
         let h = Harness::new(
             vec![
+                empty_response(reasoning),
                 empty_response(reasoning),
                 empty_response(reasoning),
                 answer(),
@@ -131,7 +132,7 @@ async fn core_e_029_empty_or_reasoning_only_response_retries_once() -> TestResul
                 reason: "empty_response".into()
             }
         );
-        assert_eq!(h.provider.requests().len(), 2);
+        assert_eq!(h.provider.requests().len(), 3);
         assert_eq!(tqa_context::project(&h.sink.frames())?.len(), 1);
     }
     Ok(())
@@ -408,7 +409,8 @@ async fn core_e_029_shutdown_during_empty_retry_never_resumes_as_a_completed_ans
         h.sink.types().last().map(String::as_str),
         Some("provider.retry")
     );
-    assert_eq!(tqa_context::project(&frames)?.len(), 1);
+    // The message, and the notice that the resumed try is told of (CTX-U-046).
+    assert_eq!(tqa_context::project(&frames)?.len(), 2);
     let mut resumed = Harness::new(vec![answer()], ToolRegistry::new())?;
     resumed.sink_with(MemorySink::new(&frames));
     assert_eq!(

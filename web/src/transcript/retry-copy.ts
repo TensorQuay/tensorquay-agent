@@ -1,5 +1,13 @@
 import type { MessageKey } from "../i18n/translate";
 
+/** A wait shorter than this is over before its countdown is read. */
+const COUNTED_MS = 3000;
+
+/** Whether a retry waits for a busy server long enough to count down (WEB-U-958). */
+export const waitsForBusy = (reason: string, delayMs: number) =>
+  delayMs >= COUNTED_MS &&
+  /^(rate_limited|unavailable|http (429|503|529))$/.test(reason);
+
 /** The same, as a phrase inside the step's summary line ("the model was slow, retried twice"). */
 export function retryShort(reason: string): MessageKey {
   const long = retryWords(reason);
@@ -40,6 +48,9 @@ export function retryWords(reason: string): MessageKey {
       return "retry.unavailable";
     case "timeout":
       return "retry.timeout";
+    // Alive, and not a word in the time it has (CORE-E-085): it wasn't slow to answer, so it isn't a timeout's words.
+    case "no_first_word":
+      return "retry.noFirstWord";
     case "stream_cut":
       return "retry.streamCut";
     case "malformed":
