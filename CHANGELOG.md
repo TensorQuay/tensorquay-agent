@@ -7,6 +7,10 @@ unless its first lines say so ([DEV-PLAN §7](docs/DEV-PLAN.md)).
 
 ### Fixed
 
+- **A conversation no longer disappears when an answer names the same file twice (WEB-U-985, WEB-U-986).** The page said "This
+  panel could not be displayed." in place of the whole conversation, also after a reload. Nothing was lost: with this release
+  such conversations show again. And should one answer ever fail to show, it now stands there as plain text, and the rest of
+  the conversation stays.
 - **An agent with nothing to say no longer ends red (CORE-E-081 to CORE-E-084, CTX-U-046, RT-I-160, WEB-U-955, WEB-U-956).**
   A watcher woke the agent, there was nothing new, the agent said nothing, and its task stood there as failed: "The model
   answered with nothing". Now the agent is asked once more, in words. If it still says nothing and has done its work, the run

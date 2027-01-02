@@ -449,7 +449,7 @@ async fn gw_i_851_a_full_workspace_keeps_the_brief_back_and_never_the_person(
         .await?;
         mended(f);
         // The failed start's clean-up measures the workspace: only what is set after it stays.
-        f.until_released(&b.helper).await?;
+        f.until_measured(&b.helper).await?;
         sized(f, &b.helper, i64::MAX).await?;
         let path = format!("/api/v1/conversations/{}/messages", b.helper);
         let sent = f
@@ -495,7 +495,7 @@ async fn gw_i_851_a_helper_given_a_new_brief_never_gets_the_old_one(pool: PgPool
         .await?;
         mended(f);
         // The failed start's clean-up measures the workspace: only what is set after it stays.
-        f.until_released(&b.helper).await?;
+        f.until_measured(&b.helper).await?;
         // The person's words go alone, and the helper's run ends well.
         sized(f, &b.helper, i64::MAX).await?;
         let path = format!("/api/v1/conversations/{}/messages", b.helper);

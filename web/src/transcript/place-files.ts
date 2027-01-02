@@ -162,7 +162,15 @@ class Placer {
     return [
       ...(fresh.length ? [row(fresh)] : []),
       ...(again.length
-        ? [{ type: "element", tagName: "p", children: again }]
+        ? // react-markdown reads every element's properties: one without them took the page's conversation (WEB-U-985).
+          [
+            {
+              type: "element",
+              tagName: "p",
+              properties: {},
+              children: again,
+            },
+          ]
         : []),
     ];
   }

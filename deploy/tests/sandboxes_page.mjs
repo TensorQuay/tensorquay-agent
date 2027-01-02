@@ -7,6 +7,8 @@
 // It prints one JSON line: {"texts": {width: text}} for a read, {"said": text} for a stop,
 // {"texts": text, "missing": [words]} for a message. Screenshots go to `out`
 // as <name>-<width>.png. Light theme, reduced motion; a console error or a failed request fails the step, but not one that a change of the host's network cut (`cut`).
+// A page that such a cut kept from loading shows a note outside `main`, with a link that loads it again: the step follows it
+// once, as a person would, and names the page in `reloaded`. Without a cut, or a second time, the note is a problem.
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -19,6 +21,18 @@ const problems = [];
 // tasks start and stop): kept apart from the page's own errors, as web/e2e/queue-stack.ts does. The texts are read all the same.
 const CUT = "net::ERR_NETWORK_CHANGED";
 const cut = [];
+const reloaded = [];
+const NOT_LOADED = "#page-not-live";
+
+/** Waits until the page has read its answer: its loading line is gone. */
+const loaded = (page) => page.getByText(/^Loading/).first().waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
+
+/** The page's note that it didn't finish loading (web/src/shell/live-script.ts; after 10 s). */
+async function noted(page, where) {
+  await loaded(page);
+  const note = page.locator(NOT_LOADED);
+  if (await note.isVisible()) problems.push(`${where} didn't load: ${await note.innerText()}`);
+}
 
 /** Whether `url` is a question the page asks by itself, never to start an environment. */
 const ifAwake = (url) => URL.canParse(url) && new URL(url).searchParams.get("if_awake") === "true";
@@ -48,7 +62,17 @@ async function open(width, path) {
     if (why === CUT) cut.push(request.url());
     else if (why !== "net::ERR_ABORTED") problems.push(`request failed: ${request.url()} ${why}`);
   });
+  const before = cut.length;
   await page.goto(input.origin + path, { waitUntil: "networkidle" });
+  if (cut.length > before) {
+    await loaded(page);
+    const note = page.locator(NOT_LOADED);
+    if (await note.isVisible()) {
+      reloaded.push(`${path} at ${width}`);
+      await Promise.all([page.waitForEvent("load"), note.getByRole("link").click()]);
+      await page.waitForLoadState("networkidle");
+    }
+  }
   return { context, page };
 }
 
@@ -57,8 +81,7 @@ try {
     const texts = {};
     for (const width of input.widths ?? [1280, 390]) {
       const { context, page } = await open(width, input.path);
-      // The page has read its answer when its loading line is gone.
-      await page.getByText(/^Loading/).first().waitFor({ state: "detached", timeout: 15000 }).catch(() => {});
+      await noted(page, `${input.name} at ${width}`);
       await page.waitForTimeout(500);
       // What the task did stands folded under "Worked for …".
       if (input.unfold) for (const steps of await page.getByRole("button", { name: /Worked for/ }).all()) await steps.click();
@@ -68,7 +91,7 @@ try {
       await page.screenshot({ path: join(input.out, `${input.name}-${width}.png`), fullPage: true });
       await context.close();
     }
-    console.log(JSON.stringify({ texts, problems, cut }));
+    console.log(JSON.stringify({ texts, problems, cut, reloaded }));
   } else if (input.step === "stop") {
     const { context, page } = await open(1280, "/settings/sandboxes");
     await page.getByRole("button", { name: `More actions for ${input.email}'s sandbox` }).click();
@@ -82,7 +105,7 @@ try {
     await said.waitFor({ timeout: 10000 });
     const text = await said.first().innerText();
     await context.close();
-    console.log(JSON.stringify({ said: text, asked, problems, cut }));
+    console.log(JSON.stringify({ said: text, asked, problems, cut, reloaded }));
   } else if (input.step === "say") {
     // The person is on the task's page while it works: what they see comes live, not from its history.
     const { context, page } = await open(input.widths?.[0] ?? 1280, input.path);
@@ -98,7 +121,7 @@ try {
     const texts = await page.locator("main").innerText();
     await page.screenshot({ path: join(input.out, `${input.name}.png`), fullPage: true });
     await context.close();
-    console.log(JSON.stringify({ before, texts, missing, problems, cut }));
+    console.log(JSON.stringify({ before, texts, missing, problems, cut, reloaded }));
   } else {
     throw new Error(`unknown step ${input.step}`);
   }
